@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenTelemetry &amp; Grafana Alloy - DevOps/SRE Reference</title>
+    <meta name="description" content="OpenTelemetry SDKs, OTLP, the Collector and Operator, Grafana Alloy, Prometheus/Tempo/Loki backends, sampling, cardinality, scenarios and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/opentelemetry.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="OpenTelemetry &amp; Grafana Alloy">
+    <meta property="og:description" content="OpenTelemetry SDKs, OTLP, the Collector and Operator, Grafana Alloy, Prometheus/Tempo/Loki backends, sampling, cardinality, scenarios and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/opentelemetry.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Application</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">OpenTelemetry &amp; Alloy</span></nav>
+
+        <h1>OpenTelemetry &amp; Grafana Alloy</h1>
+        <p class="subtitle">Instrument services once with OpenTelemetry, route traces, metrics and logs through the Collector or Grafana Alloy, and send them to Prometheus, Tempo, Jaeger, Loki or any OTLP backend.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: OpenTelemetry Collector 0.167 · Grafana Alloy 1.23 · Prometheus 3.17 · Kubernetes 1.37</p>
+
+        <!-- ============================================ -->
+        <!-- 1. What OpenTelemetry is -->
+        <!-- ============================================ -->
+        <h2 id="what-is-opentelemetry">1. What OpenTelemetry Is</h2>
+
+        <p>OpenTelemetry (OTel) is a CNCF project that standardises how software produces and ships telemetry: traces, metrics and logs. It is not a backend. You instrument code once with OTel, then send the data to whichever store you choose (Prometheus, Tempo, Jaeger, Loki, a vendor) by changing configuration, not code. For the theory of the three signals and SLOs, see <a href="../devops/observability.html">Observability (DevOps)</a>.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">The OpenTelemetry pieces and where data flows</div>
+            <pre>
+  +---------------------- your service ----------------------+
+  |  app code --calls--&gt; OTel API  (no-op until an SDK is set) |
+  |                         |                                |
+  |                   OTel SDK: samplers, processors,        |
+  |                   resource (service.name ...), exporters |
+  +-------------------------+--------------------------------+
+                            | OTLP (gRPC :4317 or HTTP :4318)
+                            v
+  +----------------------------------------------------------+
+  |  OpenTelemetry Collector  (or Grafana Alloy)             |
+  |  receivers -&gt; processors -&gt; exporters   (+ connectors)   |
+  +------+-------------------+------------------+------------+
+         |                   |                  |
+      traces              metrics              logs
+         v                   v                  v
+   Tempo / Jaeger      Prometheus / Mimir     Loki / vendor
+            </pre>
+        </div>
+
+        <h3 id="otel-building-blocks">The building blocks</h3>
+        <table>
+            <tr><th>Piece</th><th>What it is</th><th>Why it matters</th></tr>
+            <tr><td>Specification</td><td>The cross-language rules: data model, API and SDK behaviour, environment variables, OTLP</td><td>Every language SDK behaves the same way, so one runbook covers Java, Go and Python</td></tr>
+            <tr><td>API</td><td>Interfaces your code and libraries call (<code>tracer.start_span</code>, <code>meter.create_counter</code>). Without an SDK, calls are no-ops</td><td>Libraries can depend on the API safely: no cost and no behaviour unless the application installs an SDK</td></tr>
+            <tr><td>SDK</td><td>The implementation the application installs: sampling, batching, resource detection, exporters</td><td>Configuration lives here (in code or <code>OTEL_*</code> variables), not in every library</td></tr>
+            <tr><td>Semantic conventions</td><td>Standard attribute names: <code>http.request.method</code>, <code>http.route</code>, <code>db.system.name</code>, <code>k8s.pod.name</code>, <code>service.name</code></td><td>Dashboards, alerts and backends can rely on the same names across teams and languages</td></tr>
+            <tr><td>OTLP</td><td>The OpenTelemetry Protocol: protobuf over gRPC (port 4317) or HTTP (port 4318, paths <code>/v1/traces</code>, <code>/v1/metrics</code>, <code>/v1/logs</code>)</td><td>One wire format accepted by the Collector, Prometheus, Tempo, Jaeger, Loki and most vendors</td></tr>
+            <tr><td>Collector</td><td>A standalone Go binary that receives, processes and exports telemetry</td><td>Keeps credentials, retries, sampling and routing out of application code</td></tr>
+        </table>
+
+        <h3 id="signal-status">Signal status (as of December 2026)</h3>
+        <table>
+            <tr><th>Signal</th><th>Spec and OTLP</th><th>Notes</th></tr>
+            <tr><td>Traces</td><td><span class="tag tag-green">Stable</span></td><td>Stable SDKs in all major languages</td></tr>
+            <tr><td>Metrics</td><td><span class="tag tag-green">Stable</span></td><td>Stable in Java, Go, .NET, Python, JavaScript, C++, PHP; still Development in Ruby, Erlang, Swift</td></tr>
+            <tr><td>Logs</td><td><span class="tag tag-green">Stable</span></td><td>The logs <em>SDK</em> is stable in Java, Go, .NET, C++, PHP and Rust, but still Development in JavaScript, Python, Ruby, Erlang, Swift and Kotlin. OTel logs usually bridge an existing logger (Log4j, logback, Python <code>logging</code>) rather than replace it</td></tr>
+            <tr><td>Profiles</td><td><span class="tag tag-orange">Development</span></td><td>Continuous profiling as a fourth signal; not for production pipelines yet</td></tr>
+        </table>
+
+        <div class="card card-info">
+            <h4>Why vendor neutrality matters</h4>
+            <ul>
+                <li><strong>No re-instrumentation on a backend change:</strong> moving from a vendor agent to Tempo or another vendor is an exporter change in the Collector, not a code change in 200 services.</li>
+                <li><strong>One set of names:</strong> semantic conventions mean <code>http.route</code> means the same thing everywhere, so cross-service dashboards work.</li>
+                <li><strong>Libraries ship instrumentation:</strong> frameworks and clients can call the OTel API directly because it has no vendor lock-in and no cost without an SDK.</li>
+                <li><strong>Negotiating power and cost control:</strong> you can send 100% of data to a cheap store and a sampled subset to a premium tool, and switch either side.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 2. Instrumenting services -->
+        <!-- ============================================ -->
+        <h2 id="instrumenting-services">2. Instrumenting Services</h2>
+
+        <h3 id="zero-code">Zero-code (automatic) instrumentation</h3>
+        <p>Zero-code instrumentation hooks common frameworks (HTTP servers and clients, gRPC, JDBC, Redis, Kafka) at start-up, so you get server and client spans and HTTP metrics without editing code. Start here, then add manual spans for business logic.</p>
+        <table>
+            <tr><th>Language</th><th>How it attaches</th><th>Default OTLP protocol</th></tr>
+            <tr><td>Java</td><td><code>-javaagent:opentelemetry-javaagent.jar</code> (bytecode instrumentation)</td><td>http/protobuf, port 4318 (agent 2.x)</td></tr>
+            <tr><td>Python</td><td><code>opentelemetry-instrument python app.py</code> (monkey-patching)</td><td>http/protobuf, port 4318 when installed by the Operator; set it explicitly otherwise</td></tr>
+            <tr><td>Node.js</td><td><code>--require @opentelemetry/auto-instrumentations-node/register</code></td><td>Set <code>OTEL_EXPORTER_OTLP_PROTOCOL</code> explicitly</td></tr>
+            <tr><td>.NET</td><td>CLR profiler loaded by <code>instrument.sh</code>, or the <code>OpenTelemetry.AutoInstrumentation</code> NuGet package</td><td>http/protobuf, port 4318</td></tr>
+            <tr><td>Go</td><td>eBPF agent (privileged sidecar), or manual SDK. Go has no runtime hook, so most teams instrument manually</td><td>http/protobuf, port 4318</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">java.sh</span><span class="tag tag-blue">Java</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+curl -fsSL -o opentelemetry-javaagent.jar \
+  https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar
+
+export OTEL_SERVICE_NAME="checkout"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=2.4.1"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+java -javaagent:./opentelemetry-javaagent.jar -jar checkout.jar
+# In containers, set JAVA_TOOL_OPTIONS="-javaagent:/otel/opentelemetry-javaagent.jar" instead of editing the entrypoint.
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">python.sh</span><span class="tag tag-blue">Python</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+pip install opentelemetry-distro opentelemetry-exporter-otlp
+opentelemetry-bootstrap -a install     # installs instrumentations for the libraries it finds
+
+export OTEL_SERVICE_NAME="payments"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4317"
+export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
+export OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED="true"   # adds trace_id/span_id to log records
+opentelemetry-instrument python app.py
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">node.sh</span><span class="tag tag-blue">Node.js</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+npm install --save @opentelemetry/api @opentelemetry/auto-instrumentations-node
+
+export OTEL_SERVICE_NAME="frontend"
+export OTEL_TRACES_EXPORTER="otlp"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+export OTEL_NODE_RESOURCE_DETECTORS="env,host,os"
+export NODE_OPTIONS="--require @opentelemetry/auto-instrumentations-node/register"
+node app.js
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">dotnet.sh</span><span class="tag tag-blue">.NET</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+# The official getting-started page also verifies the installer with "gh attestation verify".
+version="v1.21.0"
+curl -fsSL -o otel-dotnet-auto-install.sh \
+  "https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases/download/${version}/otel-dotnet-auto-install.sh"
+VERSION="$version" sh ./otel-dotnet-auto-install.sh
+chmod +x "$HOME/.otel-dotnet-auto/instrument.sh"
+# shellcheck source=/dev/null
+. "$HOME/.otel-dotnet-auto/instrument.sh"
+OTEL_SERVICE_NAME=orders OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging ./Orders
+</pre>
+        </div>
+
+        <h3 id="manual-spans">Manual spans and attributes (Python)</h3>
+        <p>Add a span where a business step matters (charging a card, publishing a message), set attributes that help debugging, and record errors on the span. The current span is held in a context, so a new span automatically becomes a child of the HTTP server span that auto-instrumentation created.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">checkout.py</span><span class="tag tag-blue">Python</span></div>
+<pre>
+from opentelemetry import trace, baggage
+from opentelemetry.propagate import inject, extract
+from opentelemetry.trace import Status, StatusCode, SpanKind
+
+tracer = trace.get_tracer("checkout")
+
+
+def charge(order_id: str, amount_cents: int) -&gt; None:
+    # Child of whatever span is current (for example the HTTP server span).
+    with tracer.start_as_current_span("payment.charge", kind=SpanKind.CLIENT) as span:
+        span.set_attribute("order.id", order_id)          # fine on a span, never on a metric
+        span.set_attribute("payment.amount_cents", amount_cents)
+        try:
+            headers = {}
+            inject(headers)   # writes traceparent (and baggage) for the outgoing call
+            call_payment_api(headers)
+        except Exception as exc:
+            span.record_exception(exc)
+            span.set_status(Status(StatusCode.ERROR, str(exc)))
+            raise
+
+
+def handle_message(msg_headers: dict, body: bytes) -&gt; None:
+    # Queue consumer: continue the producer's trace from the message headers.
+    parent = extract(msg_headers)
+    with tracer.start_as_current_span("orders process", context=parent,
+                                      kind=SpanKind.CONSUMER) as span:
+        span.set_attribute("tenant.id", baggage.get_baggage("tenant.id", parent) or "unknown")
+
+
+def call_payment_api(headers: dict) -&gt; None:
+    ...
+</pre>
+        </div>
+
+        <h3 id="propagation">Context propagation: W3C traceparent and baggage</h3>
+        <p>A trace survives a network hop only if the caller writes the trace context into the request and the callee reads it. The default propagators are <code>tracecontext,baggage</code> (W3C). Auto-instrumentation does this for HTTP and gRPC; for queues, custom protocols and anything a proxy rewrites, check it yourself.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">headers.txt</span><span class="tag tag-purple">W3C</span></div>
+<pre>
+traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+             |  |                                |                |
+             |  trace-id (16 bytes, 32 hex)      parent span-id   flags (01 = sampled)
+             version
+tracestate:  vendor1=abc,vendor2=xyz          (optional, vendor-specific)
+baggage:     tenant.id=acme,feature.flag=new-cart   (key=value pairs sent to every downstream hop)
+</pre>
+        </div>
+        <div class="card card-warning">
+            <h4>Baggage is not attributes, and it is not private</h4>
+            <p>Baggage travels in headers to every downstream service, including third parties you call. It is not added to spans unless you copy it (as the consumer above does). Never put secrets or personal data in it, and keep it small: every hop pays for it.</p>
+        </div>
+
+        <h3 id="resource-attributes">Resource attributes</h3>
+        <p>A <strong>resource</strong> describes the thing producing telemetry and is attached to every span, metric and log it sends. Set at least:</p>
+        <ul>
+            <li><code>service.name</code>: the logical service (<code>checkout</code>). Without it the SDK reports <code>unknown_service</code> and every dashboard breaks.</li>
+            <li><code>service.version</code> and <code>service.namespace</code> (team or system).</li>
+            <li><code>deployment.environment.name</code>: <code>production</code>, <code>staging</code>, <code>test</code> or <code>development</code>. This is the current, stable name; the older <code>deployment.environment</code> is deprecated, so filters on the old name silently match nothing after an SDK upgrade.</li>
+            <li>Kubernetes attributes (<code>k8s.namespace.name</code>, <code>k8s.pod.name</code>, <code>k8s.deployment.name</code>): add them in the Collector with <code>k8s_attributes</code> rather than in every app.</li>
+        </ul>
+
+        <h3 id="otel-env-vars">OTEL_* environment variables</h3>
+        <p>Every SDK reads the same variables, so platform teams can configure instrumentation without touching code.</p>
+        <table>
+            <tr><th>Variable</th><th>Example</th><th>Meaning</th></tr>
+            <tr><td><code>OTEL_SERVICE_NAME</code></td><td><code>checkout</code></td><td>Sets <code>service.name</code> (wins over <code>OTEL_RESOURCE_ATTRIBUTES</code>)</td></tr>
+            <tr><td><code>OTEL_RESOURCE_ATTRIBUTES</code></td><td><code>deployment.environment.name=prod,service.version=2.4.1</code></td><td>Extra resource attributes, comma-separated</td></tr>
+            <tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td><code>http://otel-agent:4318</code></td><td>Base URL; for HTTP the SDK appends <code>/v1/traces</code> etc. The per-signal <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> is used as-is</td></tr>
+            <tr><td><code>OTEL_EXPORTER_OTLP_PROTOCOL</code></td><td><code>grpc</code>, <code>http/protobuf</code>, <code>http/json</code></td><td>Must match the port: 4317 is gRPC, 4318 is HTTP</td></tr>
+            <tr><td><code>OTEL_TRACES_SAMPLER</code> / <code>_ARG</code></td><td><code>parentbased_traceidratio</code> / <code>0.1</code></td><td>Head sampling (below)</td></tr>
+            <tr><td><code>OTEL_PROPAGATORS</code></td><td><code>tracecontext,baggage,b3multi</code></td><td>Add <code>b3multi</code> only while services still use Zipkin B3 headers</td></tr>
+            <tr><td><code>OTEL_TRACES_EXPORTER</code>, <code>OTEL_METRICS_EXPORTER</code>, <code>OTEL_LOGS_EXPORTER</code></td><td><code>otlp</code>, <code>console</code>, <code>none</code></td><td>Turn a signal off with <code>none</code></td></tr>
+            <tr><td><code>OTEL_METRIC_EXPORT_INTERVAL</code></td><td><code>60000</code></td><td>Milliseconds between metric exports (default 60 s)</td></tr>
+            <tr><td><code>OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE</code></td><td><code>cumulative</code>, <code>delta</code>, <code>lowmemory</code></td><td>Keep <code>cumulative</code> when the backend is Prometheus</td></tr>
+            <tr><td><code>OTEL_SDK_DISABLED</code></td><td><code>true</code></td><td>Kill switch: the SDK becomes a no-op</td></tr>
+        </table>
+
+        <h3 id="head-vs-tail-sampling">Head sampling vs tail sampling</h3>
+        <div class="grid-2">
+            <div class="card">
+                <h4>Head sampling (in the SDK)</h4>
+                <p><code>OTEL_TRACES_SAMPLER=parentbased_traceidratio</code>, <code>OTEL_TRACES_SAMPLER_ARG=0.1</code>: the first service keeps 10% of new traces, decided from the trace ID; every downstream service follows the parent's sampled flag, so traces stay complete.</p>
+                <p><strong>Pros:</strong> cheap, drops data before it leaves the process. <strong>Cons:</strong> decided before anything happens, so it throws away 90% of errors and slow requests too.</p>
+            </div>
+            <div class="card">
+                <h4>Tail sampling (in the Collector)</h4>
+                <p>The <code>tail_sampling</code> processor buffers each trace for <code>decision_wait</code>, then keeps it by policy: all errors, all traces over 500 ms, 10% of the rest.</p>
+                <p><strong>Pros:</strong> keeps what is interesting. <strong>Cons:</strong> memory for every in-flight trace, and all spans of a trace must reach the same Collector instance (section 8).</p>
+            </div>
+        </div>
+        <p>Common pattern: SDKs export 100% (or a high head rate), agents forward everything, a gateway tier tail-samples. Span metrics are computed <em>before</em> sampling so request rates stay accurate.</p>
+
+        <!-- ============================================ -->
+        <!-- 3. The Collector -->
+        <!-- ============================================ -->
+        <h2 id="collector">3. The OpenTelemetry Collector (0.167.0)</h2>
+
+        <h3 id="distributions">Distributions</h3>
+        <table>
+            <tr><th>Image</th><th>Contents</th><th>Use it when</th></tr>
+            <tr><td><code>otel/opentelemetry-collector:0.167.0</code></td><td>Core: OTLP receiver and exporters, debug, memory_limiter, batch and a few more</td><td>Pure OTLP forwarding</td></tr>
+            <tr><td><code>otel/opentelemetry-collector-contrib:0.167.0</code></td><td>Core plus more than 200 community components (k8s_attributes, tail_sampling, span_metrics, Kafka, cloud exporters)</td><td>Learning, and most real pipelines</td></tr>
+            <tr><td>Your own build (OpenTelemetry Collector Builder, <code>ocb</code>)</td><td>Only the components you list in a manifest</td><td>Production: smaller image, smaller attack surface, fewer CVE reports</td></tr>
+        </table>
+        <p>Image tags have no <code>v</code> prefix. The Helm chart (<code>opentelemetry-collector</code> 0.185.0 at <code>https://open-telemetry.github.io/opentelemetry-helm-charts</code>) requires you to set <code>mode</code> and <code>image.repository</code>.</p>
+
+        <h3 id="components">Components and pipelines</h3>
+        <table>
+            <tr><th>Kind</th><th>Role</th><th>Examples</th></tr>
+            <tr><td>Receivers</td><td>Get data in (push or pull)</td><td><code>otlp</code>, <code>prometheus</code>, <code>file_log</code>, <code>kubelet_stats</code>, <code>host_metrics</code></td></tr>
+            <tr><td>Processors</td><td>Change data in flight, in the order listed</td><td><code>memory_limiter</code>, <code>k8s_attributes</code>, <code>resource_detection</code>, <code>filter</code>, <code>transform</code>, <code>tail_sampling</code></td></tr>
+            <tr><td>Exporters</td><td>Send data out, each with its own queue and retries</td><td><code>otlp_grpc</code>, <code>otlp_http</code>, <code>prometheus_remote_write</code>, <code>debug</code>, <code>load_balancing</code></td></tr>
+            <tr><td>Connectors</td><td>Exporter of one pipeline and receiver of another; can change signal type</td><td><code>span_metrics</code> (traces to metrics), <code>service_graph</code>, <code>forward</code>, <code>routing</code></td></tr>
+            <tr><td>Extensions</td><td>Not in the data path: health, auth, storage</td><td><code>health_check</code>, <code>pprof</code>, <code>zpages</code>, <code>file_storage</code>, <code>bearertokenauth</code></td></tr>
+        </table>
+        <p>A component is only active if a pipeline under <code>service.pipelines</code> uses it. Each pipeline has one signal type (<code>traces</code>, <code>metrics</code>, <code>logs</code>), and named pipelines such as <code>traces/sampled</code> let you build several per signal.</p>
+
+        <div class="card card-warning">
+            <h4>Names changed in 2026: snake_case, and the batch processor is deprecated</h4>
+            <ul>
+                <li>Component types moved to snake_case: <code>k8sattributes</code> is now <code>k8s_attributes</code>, <code>resourcedetection</code> is <code>resource_detection</code>, <code>spanmetrics</code> is <code>span_metrics</code>, <code>servicegraph</code> is <code>service_graph</code>. The OTLP exporters became <code>otlp_grpc</code> (was <code>otlp</code>) and <code>otlp_http</code> (was <code>otlphttp</code>) in 0.144.0. The old names still load in 0.167.0 as deprecated aliases, so most blog posts still work; new configs should use the new names. The <code>otlp</code> <em>receiver</em> keeps its name.</li>
+                <li>The <code>batch</code> processor is deprecated in 0.167.0 (it still works and logs a warning). Batch in the exporter instead with <code>sending_queue.batch.enabled: true</code>, or use the <code>queue_batch</code> processor. The project plans to turn exporter batching on by default in 0.171.0 and remove <code>batch</code> in 0.177.0.</li>
+            </ul>
+        </div>
+
+        <h3 id="processor-order">Processor order</h3>
+        <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">memory_limiter first</div>It checks heap usage every <code>check_interval</code>. Above the soft limit (<code>limit</code> minus <code>spike_limit</code>) it refuses new data, so receivers return a retryable error and senders back off; above the hard limit it forces garbage collection. Placed later, the processors before it have already allocated the memory.</div></div>
+        <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">Drop early: filter, then sampling</div>Every span you drop before <code>k8s_attributes</code> and <code>transform</code> is work those processors do not do.</div></div>
+        <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Enrich and rewrite: k8s_attributes, resource_detection, transform</div><code>k8s_attributes</code> must run on the agent (it matches spans to pods by the sender's IP); behind a gateway the connection IP is the agent's, not the pod's.</div></div>
+        <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">Batch last</div>Now done by the exporter's <code>sending_queue.batch</code>. With the old <code>batch</code> processor, it went last because batching before a filter wastes work, and a batch processor before <code>tail_sampling</code> mixes traces.</div></div>
+
+        <h3 id="key-processors">The processors you will use most</h3>
+        <table>
+            <tr><th>Processor</th><th>What it does</th><th>Key settings</th></tr>
+            <tr><td><code>k8s_attributes</code></td><td>Looks up the sending pod in the Kubernetes API and adds <code>k8s.pod.name</code>, <code>k8s.namespace.name</code>, <code>k8s.deployment.name</code>, labels, annotations</td><td><code>filter.node_from_env_var</code> (watch only this node's pods), <code>pod_association</code>, <code>extract.metadata</code>. Needs a ClusterRole to get, list and watch pods, namespaces, nodes and ReplicaSets</td></tr>
+            <tr><td><code>resource_detection</code></td><td>Adds host and cloud attributes</td><td><code>detectors: [env, system, eks, ec2, gcp, aks, azure]</code>, <code>override: false</code></td></tr>
+            <tr><td><code>tail_sampling</code></td><td>Keeps whole traces by policy after a wait</td><td><code>decision_wait</code>, <code>num_traces</code>, <code>expected_new_traces_per_sec</code>, <code>policies</code> (<code>status_code</code>, <code>latency</code>, <code>probabilistic</code>, <code>string_attribute</code>, <code>and</code>, <code>composite</code>)</td></tr>
+            <tr><td><code>filter</code></td><td>Drops telemetry matching OTTL conditions</td><td><code>trace_conditions</code>, <code>metric_conditions</code>, <code>log_conditions</code>, <code>error_mode: ignore</code></td></tr>
+            <tr><td><code>transform</code></td><td>Rewrites telemetry with OTTL statements</td><td><code>trace_statements</code>, <code>metric_statements</code>, <code>log_statements</code>: <code>set</code>, <code>delete_key</code>, <code>replace_pattern</code>, <code>truncate_all</code></td></tr>
+        </table>
+
+        <h3 id="key-exporters">Exporters and connectors</h3>
+        <ul>
+            <li><code>otlp_grpc</code>: OTLP over gRPC to another Collector, Tempo, Jaeger or a vendor. <code>otlp_http</code>: OTLP over HTTP; the <code>endpoint</code> is a base URL and the exporter appends <code>/v1/traces</code>, <code>/v1/metrics</code>, <code>/v1/logs</code>.</li>
+            <li><code>prometheus_remote_write</code>: Prometheus remote-write to Prometheus (with <code>--web.enable-remote-write-receiver</code>), Mimir, Thanos or Cortex. Use it for backends without OTLP; for Prometheus 3, OTLP to <code>/api/v1/otlp</code> is simpler.</li>
+            <li><code>debug</code>: prints telemetry to the Collector's log (<code>verbosity: basic | normal | detailed</code>). Use it in a test pipeline, never at <code>detailed</code> in production.</li>
+            <li><code>span_metrics</code> connector: turns spans into RED metrics (<code>traces.span.metrics.calls</code> and <code>traces.span.metrics.duration</code>, dimensions <code>service.name</code>, <code>span.name</code>, <code>span.kind</code>, <code>status.code</code> plus the ones you add), with exemplars that link a latency bucket to a trace ID.</li>
+            <li><code>service_graph</code> connector: pairs client and server spans into edges and emits <code>traces_service_graph_request_total</code>, <code>traces_service_graph_request_failed_total</code> and latency histograms, which Grafana draws as a service map.</li>
+        </ul>
+
+        <h3 id="agent-vs-gateway">Agent (DaemonSet) vs gateway (Deployment)</h3>
+        <div class="diagram">
+            <div class="diagram-label">Two-tier Collector deployment on Kubernetes</div>
+            <pre>
+  Node A                         Node B
+  +--------+  +--------+         +--------+
+  | pod    |  | pod    |         | pod    |      apps export OTLP to the node-local agent
+  +---+----+  +---+----+         +---+----+      (status.hostIP:4317, or a Service with
+      |           |                  |            internalTrafficPolicy: Local)
+      v           v                  v
+  +---------------------+       +---------------------+
+  | agent (DaemonSet)   |       | agent (DaemonSet)   |   memory_limiter, k8s_attributes,
+  +----------+----------+       +----------+----------+   resource_detection; small, local
+             |                             |
+             +-------------+---------------+
+                           v   OTLP
+            +-------------------------------+
+            | gateway (Deployment, 3+ pods) |   tail_sampling, span_metrics, transform,
+            | headless Service              |   credentials for the backends, HPA
+            +------+-------------+----------+
+                   v             v          v
+                 Tempo       Prometheus    Loki
+            </pre>
+        </div>
+        <table>
+            <tr><th></th><th>Agent (DaemonSet)</th><th>Gateway (Deployment)</th></tr>
+            <tr><td>Job</td><td>Accept from local pods, add pod metadata, scrape node and kubelet metrics, tail node log files</td><td>Central processing, sampling, routing, export with backend credentials</td></tr>
+            <tr><td>Scaling</td><td>One per node, automatically</td><td>Horizontal (HPA on CPU or memory); stateful features need a load-balancing tier</td></tr>
+            <tr><td>Failure blast radius</td><td>One node's telemetry</td><td>Everything, so run 3+ replicas with a PodDisruptionBudget</td></tr>
+        </table>
+
+        <h3 id="gateway-config">A full gateway config</h3>
+        <p>This config was validated with <code>otelcol-contrib validate</code> 0.167.0. It filters probe spans, scrubs secrets, derives span metrics and a service graph from 100% of traffic, then tail-samples what it stores.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">gateway-config.yaml</span><span class="tag tag-green">Collector 0.167</span></div>
+<pre>
+# Gateway tier (Deployment, 3+ replicas). Receives OTLP from agents.
+extensions:
+  health_check:
+    endpoint: ${env:MY_POD_IP}:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MY_POD_IP}:4317   # receivers default to localhost since 0.104
+      http:
+        endpoint: ${env:MY_POD_IP}:4318
+
+processors:
+  memory_limiter:                 # always first
+    check_interval: 1s
+    limit_percentage: 80          # of the container memory limit
+    spike_limit_percentage: 20    # soft limit = 80% - 20% = 60%
+  filter/drop-probes:
+    error_mode: ignore
+    trace_conditions:
+      - span.attributes["url.path"] == "/healthz"
+      - span.attributes["url.path"] == "/readyz"
+  transform/scrub:
+    error_mode: ignore
+    trace_statements:
+      - delete_key(span.attributes, "http.request.header.authorization")
+      - replace_pattern(span.attributes["url.full"], "token=[^&amp;]+", "token=REDACTED")
+    metric_statements:
+      - delete_key(datapoint.attributes, "user.id")
+  tail_sampling:
+    decision_wait: 10s            # wait this long after a trace's first span
+    num_traces: 100000            # traces held in memory while waiting
+    expected_new_traces_per_sec: 2000
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-slow
+        type: latency
+        latency:
+          threshold_ms: 500
+      - name: sample-rest
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+connectors:
+  forward/sampling: {}
+  span_metrics:
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s]
+    dimensions:
+      - name: http.request.method
+      - name: http.response.status_code
+    exemplars:
+      enabled: true
+    aggregation_cardinality_limit: 5000
+  service_graph:
+    latency_histogram_buckets: [10ms, 50ms, 100ms, 500ms, 1s, 5s]
+    store:
+      ttl: 2s
+      max_items: 10000
+
+exporters:
+  otlp_grpc/tempo:
+    endpoint: tempo-distributor.observability.svc:4317
+    tls:
+      insecure: true              # in-cluster demo only; use TLS across trust boundaries
+    sending_queue:
+      enabled: true
+      sizer: items
+      queue_size: 200000
+      batch:
+        enabled: true
+        sizer: items
+        min_size: 8192
+        flush_timeout: 200ms
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 300s
+  otlp_http/prometheus:
+    endpoint: http://prometheus.observability.svc:9090/api/v1/otlp
+    sending_queue:
+      batch:
+        enabled: true
+  otlp_http/loki:
+    endpoint: http://loki-gateway.observability.svc/otlp
+    sending_queue:
+      batch:
+        enabled: true
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:                       # every span: RED metrics see 100% of traffic
+      receivers: [otlp]
+      processors: [memory_limiter, filter/drop-probes, transform/scrub]
+      exporters: [span_metrics, service_graph, forward/sampling]
+    traces/sampled:               # then tail sampling decides what is stored
+      receivers: [forward/sampling]
+      processors: [tail_sampling]
+      exporters: [otlp_grpc/tempo]
+    metrics:
+      receivers: [otlp, span_metrics, service_graph]
+      processors: [memory_limiter, transform/scrub]
+      exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]
+</pre>
+        </div>
+        <p>Check a config before you ship it, using the same image version that will run it:</p>
+        <div class="cmd">docker run --rm -e MY_POD_IP=127.0.0.1 -v "$PWD/gateway-config.yaml:/etc/otelcol/config.yaml:ro" otel/opentelemetry-collector-contrib:0.167.0 validate --config=/etc/otelcol/config.yaml</div>
+        <div class="cmd">docker run --rm otel/opentelemetry-collector-contrib:0.167.0 components</div>
+
+        <!-- ============================================ -->
+        <!-- 4. OpenTelemetry Operator -->
+        <!-- ============================================ -->
+        <h2 id="operator">4. OpenTelemetry Operator (v0.165.0)</h2>
+        <p>The Operator manages Collectors and injects auto-instrumentation into pods. It needs cert-manager for its admission webhooks (or the chart's self-signed option).</p>
+        <div class="cmd">kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml</div>
+        <div class="cmd">kubectl apply -f https://github.com/open-telemetry/opentelemetry-operator/releases/download/v0.165.0/opentelemetry-operator.yaml</div>
+        <p>Or with Helm (chart 0.132.0 ships Operator 0.165.0). The chart's default Collector image is the <code>opentelemetry-collector-k8s</code> distribution 0.165.0 from <code>ghcr.io</code>; set <code>spec.image</code> on each OpenTelemetryCollector to run a different one, as the example below does.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">install-operator.sh</span><span class="tag tag-blue">Helm 4</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm repo update
+helm install opentelemetry-operator open-telemetry/opentelemetry-operator \
+  --version 0.132.0 \
+  --namespace opentelemetry-operator-system --create-namespace \
+  --set admissionWebhooks.certManager.enabled=false \
+  --set admissionWebhooks.autoGenerateCert.enabled=true
+</pre>
+        </div>
+
+        <h3 id="otelcol-resource">The OpenTelemetryCollector resource</h3>
+        <p><code>apiVersion: opentelemetry.io/v1beta1</code>. Since Operator 0.164.0 the old <code>v1alpha1</code> version is no longer served, so old manifests fail with a 404. In <code>v1beta1</code>, <code>spec.config</code> is a YAML object (not a string). <code>spec.mode</code> is <code>deployment</code>, <code>daemonset</code>, <code>statefulset</code> or <code>sidecar</code>.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">otel-agent.yaml</span><span class="tag tag-purple">CRD</span></div>
+<pre>
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: otel-agent
+  namespace: observability
+spec:
+  mode: daemonset
+  image: otel/opentelemetry-collector-contrib:0.167.0
+  serviceAccount: otel-agent              # bound to the ClusterRole below
+  env:
+    - name: K8S_NODE_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { memory: 512Mi }
+  config:
+    receivers:
+      otlp:
+        protocols:
+          grpc: { endpoint: 0.0.0.0:4317 }
+          http: { endpoint: 0.0.0.0:4318 }
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 20
+      k8s_attributes:
+        auth_type: serviceAccount
+        filter:
+          node_from_env_var: K8S_NODE_NAME
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+          - sources:
+              - from: connection
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.pod.uid, k8s.deployment.name, k8s.node.name]
+      resource_detection:
+        detectors: [env, system]
+        override: false
+    exporters:
+      otlp_grpc:
+        endpoint: otel-gateway-collector-headless.observability.svc:4317
+        tls: { insecure: true }
+        sending_queue:
+          batch: { enabled: true }
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, k8s_attributes, resource_detection]
+          exporters: [otlp_grpc]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, k8s_attributes, resource_detection]
+          exporters: [otlp_grpc]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, k8s_attributes, resource_detection]
+          exporters: [otlp_grpc]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-agent
+  namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-agent
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "namespaces", "nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-agent
+subjects:
+  - kind: ServiceAccount
+    name: otel-agent
+    namespace: observability
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-agent
+</pre>
+        </div>
+        <p>The Operator creates a DaemonSet named <code>otel-agent-collector</code>, a Service, and a ConfigMap from <code>spec.config</code>, and rolls the pods when the config changes. With <code>mode: statefulset</code> and <code>spec.targetAllocator.enabled: true</code> it also runs a Target Allocator, which splits Prometheus scrape targets across Collector replicas.</p>
+
+        <h3 id="instrumentation-resource">The Instrumentation resource and auto-injection</h3>
+        <p><code>Instrumentation</code> is still <code>opentelemetry.io/v1alpha1</code>. It sets the exporter, propagators, sampler and per-language images. A pod annotation tells the Operator's webhook to add an init container that copies the agent into the pod and sets <code>OTEL_*</code> variables.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">instrumentation.yaml</span><span class="tag tag-purple">CRD</span></div>
+<pre>
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata:
+  name: default
+  namespace: shop
+spec:
+  exporter:
+    endpoint: http://otel-agent-collector.observability.svc:4318   # Java, Python, .NET use http/protobuf
+  propagators: [tracecontext, baggage]
+  sampler:
+    type: parentbased_traceidratio
+    argument: "0.25"
+  resource:
+    resourceAttributes:
+      deployment.environment.name: production
+  python:
+    env:
+      - name: OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED
+        value: "true"
+  nodejs:
+    env:
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT          # the Node.js image exports over gRPC
+        value: http://otel-agent-collector.observability.svc:4317
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">checkout-deployment.yaml</span><span class="tag tag-blue">K8s</span></div>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: checkout
+      annotations:
+        instrumentation.opentelemetry.io/inject-java: "true"        # "true" = the Instrumentation in this namespace
+        instrumentation.opentelemetry.io/container-names: "app"     # only this container
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/shop/checkout:2.4.1
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits:   { memory: 1Gi }
+        - name: envoy-sidecar
+          image: envoyproxy/envoy:v1.40.2
+</pre>
+        </div>
+        <table>
+            <tr><th>Annotation</th><th>Value</th></tr>
+            <tr><td><code>instrumentation.opentelemetry.io/inject-java</code>, <code>-nodejs</code>, <code>-python</code>, <code>-dotnet</code>, <code>-go</code>, <code>-sdk</code></td><td><code>"true"</code> (the one Instrumentation in the namespace), <code>"name"</code>, <code>"other-ns/name"</code> or <code>"false"</code></td></tr>
+            <tr><td><code>instrumentation.opentelemetry.io/container-names</code></td><td>Comma-separated containers to instrument (default: the first container)</td></tr>
+            <tr><td><code>instrumentation.opentelemetry.io/otel-dotnet-auto-runtime</code></td><td><code>linux-musl-x64</code> for Alpine-based .NET images</td></tr>
+            <tr><td><code>instrumentation.opentelemetry.io/otel-python-platform</code></td><td><code>musl</code> for Alpine-based Python images</td></tr>
+            <tr><td><code>instrumentation.opentelemetry.io/otel-go-auto-target-exe</code></td><td>Path of the Go binary. Go injection adds an eBPF sidecar that runs <code>privileged</code> as root, which many clusters' Pod Security rules block</td></tr>
+        </table>
+        <div class="card card-warning">
+            <h4>Injection happens only at pod creation</h4>
+            <p>The webhook runs when a pod is created. Adding the annotation or the Instrumentation later does nothing until you restart the workload (<code>kubectl rollout restart deployment/checkout -n shop</code>). If the Instrumentation does not exist when the pod starts, the pod runs uninstrumented. Check with <code>kubectl get otelinst -n shop</code> and look for the <code>opentelemetry-auto-instrumentation-*</code> init container.</p>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 5. Backends -->
+        <!-- ============================================ -->
+        <h2 id="backends">5. Backends</h2>
+
+        <h3 id="prometheus-otlp">Prometheus 3: native OTLP ingestion</h3>
+        <p>Prometheus 3 accepts OTLP metrics directly: start it with <code>--web.enable-otlp-receiver</code> and send to <code>/api/v1/otlp/v1/metrics</code> (in the Collector, <code>otlp_http</code> with <code>endpoint: http://prometheus:9090/api/v1/otlp</code>). This is push into Prometheus, so there is no scrape and no <code>up</code> metric for these series. For scraping, PromQL and Alertmanager, see <a href="prometheus-grafana.html">Prometheus &amp; Grafana</a>.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">prometheus.yml</span><span class="tag tag-orange">Prometheus 3.17</span></div>
+<pre>
+otlp:
+  # Copy these resource attributes onto every series as labels. Default: none.
+  promote_resource_attributes:
+    - service.name
+    - service.namespace
+    - service.instance.id
+    - deployment.environment.name
+    - k8s.namespace.name
+    - k8s.deployment.name
+    - k8s.cluster.name
+  # Default: UnderscoreEscapingWithSuffixes (http.server.request.duration becomes
+  # http_server_request_duration_seconds). NoUTF8EscapingWithSuffixes keeps dots;
+  # NoTranslation keeps names exactly (experimental, collision risk).
+  translation_strategy: UnderscoreEscapingWithSuffixes
+  keep_identifying_resource_attributes: false   # true: also copy service.* onto target_info
+  convert_histograms_to_nhcb: false             # true: explicit-bucket histograms become native histograms
+
+storage:
+  tsdb:
+    out_of_order_time_window: 30m   # OTLP pushes from many senders arrive slightly out of order
+</pre>
+        </div>
+        <ul>
+            <li><strong>job and instance:</strong> Prometheus sets <code>job</code> to <code>service.namespace/service.name</code> (or just <code>service.name</code>) and <code>instance</code> to <code>service.instance.id</code>. All other resource attributes go onto one <code>target_info</code> series per resource, which you join at query time: <code>rate(http_server_request_duration_seconds_count[2m]) * on (job, instance) group_left (k8s_cluster_name) target_info</code>.</li>
+            <li><strong>Promote all, carefully:</strong> <code>promote_all_resource_attributes: true</code> with an <code>ignore_resource_attributes</code> list is the alternative to an allow-list. It is easy to promote a per-pod or per-process attribute and multiply series (scenario 3).</li>
+            <li><strong>Delta temporality:</strong> Prometheus stores cumulative counters. Prefer cumulative in SDKs (the default). For delta sources, either convert in the Collector with the <code>delta_to_cumulative</code> processor (stateful: the same series must always reach the same Collector), or use Prometheus 3.17's experimental <code>--enable-feature=otlp-native-delta-ingestion</code>, which stores raw deltas that you query with <code>sum_over_time()</code> rather than <code>rate()</code>. The older <code>otlp-deltatocumulative</code> flag is deprecated in 3.17.</li>
+        </ul>
+
+        <h3 id="tracing-backends">Tracing backends: Tempo 3.x and Jaeger v2</h3>
+        <div class="grid-2">
+            <div class="card">
+                <h4>Grafana Tempo 3.1 (<code>grafana/tempo:3.1.2</code>)</h4>
+                <p>Object-storage trace store queried with TraceQL (<code>{ resource.service.name = "checkout" &amp;&amp; status = error }</code>). Accepts OTLP on 4317 and 4318. Tempo 3 rebuilt the write path around a Kafka-compatible ingest queue, so size and tune it from the 3.x docs, not 2.x guides; 3.1 writes vParquet5 blocks by default. As of December 2026 the <code>tempo</code> and <code>tempo-distributed</code> Helm charts still default to the 2.9.0 image: set the image tag explicitly.</p>
+            </div>
+            <div class="card">
+                <h4>Jaeger v2 (<code>jaegertracing/jaeger:2.23.0</code>)</h4>
+                <p>Jaeger v2 is one binary built on the OpenTelemetry Collector, configured with Collector-style YAML and accepting OTLP natively. Jaeger v1 (agent, collector, query images) reached end of life on 2025-12-31. Helm repo <code>https://jaegertracing.github.io/helm-charts</code>, chart <code>jaeger</code> 4.21.0.</p>
+            </div>
+        </div>
+
+        <h3 id="loki-otlp">Loki: native OTLP</h3>
+        <p>Loki 3.x (3.7.11 as of December 2026) accepts OTLP logs at <code>/otlp</code>; the <code>otlp_http</code> exporter appends <code>/v1/logs</code>. It needs structured metadata enabled (<code>allow_structured_metadata: true</code>, the default since Loki 3.0, with a TSDB v13 schema). Loki turns a default list of 17 resource attributes into index labels (dots become underscores, so <code>service.name</code> becomes <code>service_name</code>; the list includes <code>service.namespace</code>, <code>deployment.environment.name</code>, <code>k8s.namespace.name</code>, <code>k8s.deployment.name</code> and <code>k8s.cluster.name</code>) and stores everything else, including trace and span IDs, as structured metadata. Loki's own docs now advise new users to move two defaults, <code>k8s.pod.name</code> and <code>service.instance.id</code>, to structured metadata because of their cardinality. Change the mapping per tenant with <code>limits_config.otlp_config</code>, and never promote a high-cardinality attribute to a label. More on Loki in <a href="logging-stacks.html">Logging Stacks</a>.</p>
+
+        <h3 id="vendor-backends">Vendor backends</h3>
+        <p>Most commercial observability platforms accept OTLP directly, so switching to one is an exporter block with an endpoint and an auth header, usually in the gateway so credentials stay out of applications. Fan out by listing two exporters in one pipeline (for example Tempo plus a vendor during a migration); each exporter has its own queue, so a slow vendor does not block Tempo.</p>
+
+        <!-- ============================================ -->
+        <!-- 6. Grafana Alloy -->
+        <!-- ============================================ -->
+        <h2 id="grafana-alloy">6. Grafana Alloy (v1.23.0)</h2>
+        <p>Grafana Alloy is Grafana Labs' distribution of the OpenTelemetry Collector (1.23.0 is built on Collector 0.166), plus Prometheus and Loki pipelines, configured in the Alloy configuration syntax instead of YAML. It replaces Grafana Agent and Promtail: <strong>Promtail reached end of life on 2026-03-02</strong>, so new log collection should use Alloy (or the Collector).</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="how-alloy-differs-from-the-collector" class="heading-sm">How Alloy differs from the Collector</h3>
+                <ul>
+                    <li>Components are blocks with a label (<code>otelcol.receiver.otlp "default"</code>); you wire them by referencing exports (<code>otelcol.exporter.otlp.gateway.input</code>) instead of listing pipelines.</li>
+                    <li>One binary covers OTel (<code>otelcol.*</code>), Prometheus (<code>prometheus.*</code>), Loki (<code>loki.*</code>) and discovery (<code>discovery.*</code>).</li>
+                    <li>A web UI on port 12345 shows the live component graph and each component's health.</li>
+                    <li>Clustering spreads scrape targets across Alloy replicas without a separate Target Allocator.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h3 id="when-to-choose-which" class="heading-sm">When to choose which</h3>
+                <ul>
+                    <li><strong>Collector:</strong> vendor-neutral, standard YAML that every OTel doc uses, Operator support.</li>
+                    <li><strong>Alloy:</strong> you run the Grafana stack (Loki, Mimir, Tempo, Grafana Cloud), want one agent for Prometheus scraping, logs and OTLP, and are replacing Promtail or Grafana Agent.</li>
+                    <li>They interoperate: Alloy agents can send OTLP to a Collector gateway, and the reverse.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="alloy-components">Core components</h3>
+        <table>
+            <tr><th>Component</th><th>Does</th><th>Exports or wiring</th></tr>
+            <tr><td><code>otelcol.receiver.otlp</code></td><td>OTLP server (<code>grpc</code> block, default 4317; <code>http</code> block, default 4318)</td><td><code>output { traces = [...] metrics = [...] logs = [...] }</code></td></tr>
+            <tr><td><code>otelcol.processor.batch</code></td><td>Batches before export (still the normal pattern in Alloy 1.23)</td><td><code>input</code>; <code>output { ... }</code></td></tr>
+            <tr><td><code>otelcol.exporter.otlp</code></td><td>OTLP over gRPC (<code>client { endpoint, tls, auth }</code>)</td><td><code>input</code></td></tr>
+            <tr><td><code>discovery.kubernetes</code></td><td>Kubernetes service discovery (<code>role</code>: pod, service, endpoints, node...)</td><td><code>targets</code> with <code>__meta_kubernetes_*</code> labels</td></tr>
+            <tr><td><code>prometheus.scrape</code></td><td>Scrapes targets</td><td><code>forward_to = [prometheus.remote_write.X.receiver]</code></td></tr>
+            <tr><td><code>prometheus.remote_write</code></td><td>Remote-writes to Prometheus, Mimir, Thanos (<code>endpoint { url }</code>)</td><td><code>receiver</code></td></tr>
+            <tr><td><code>loki.source.kubernetes</code></td><td>Tails pod logs through the Kubernetes API (no host mounts)</td><td><code>forward_to = [loki.write.X.receiver]</code></td></tr>
+            <tr><td><code>loki.write</code></td><td>Pushes logs to Loki (<code>endpoint { url }</code>)</td><td><code>receiver</code></td></tr>
+        </table>
+
+        <h3 id="alloy-config">config.alloy for a Kubernetes node</h3>
+        <p>Validated with <code>alloy validate</code> 1.23.0. It runs as a DaemonSet: each instance handles only the pods on its own node.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">config.alloy</span><span class="tag tag-orange">Alloy 1.23</span></div>
+<pre>
+// One Alloy per node (DaemonSet). NODE_NAME comes from the downward API (spec.nodeName).
+
+// 1. Pods on this node only.
+discovery.kubernetes "pods" {
+  role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("NODE_NAME")
+  }
+}
+
+// 2. A few useful labels for logs (keep this list short: labels are Loki's index).
+discovery.relabel "pod_logs" {
+  targets = discovery.kubernetes.pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    target_label  = "app"
+  }
+}
+
+// 3. Container logs through the Kubernetes API, to Loki.
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pod_logs.output
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki-gateway.observability.svc/loki/api/v1/push"
+  }
+}
+
+// 4. Scrape pods annotated prometheus.io/scrape: "true".
+discovery.relabel "scrape" {
+  targets = discovery.kubernetes.pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"]
+    regex         = "true"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+}
+
+prometheus.scrape "pods" {
+  targets         = discovery.relabel.scrape.output
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.default.receiver]
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "http://prometheus.observability.svc:9090/api/v1/write"
+  }
+}
+
+// 5. OTLP from apps on this node, batched, to the gateway Collector.
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.default.input]
+    traces  = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    metrics = [otelcol.exporter.otlp.gateway.input]
+    logs    = [otelcol.exporter.otlp.gateway.input]
+    traces  = [otelcol.exporter.otlp.gateway.input]
+  }
+}
+
+otelcol.exporter.otlp "gateway" {
+  client {
+    endpoint = "otel-gateway-collector-headless.observability.svc:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+</pre>
+        </div>
+        <p>Prometheus must run with <code>--web.enable-remote-write-receiver</code> to accept <code>/api/v1/write</code>. <code>loki.source.kubernetes</code> reads through the API server, which is simple but adds API-server load in large clusters; there, mount <code>/var/log/pods</code> and use <code>loki.source.file</code> (what <code>alloy convert</code> produces from a Promtail config).</p>
+
+        <h3 id="alloy-helm">Install with Helm</h3>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">alloy-values.yaml</span><span class="tag tag-blue">Helm</span></div>
+<pre>
+controller:
+  type: daemonset
+alloy:
+  configMap:
+    create: true
+    content: ""          # filled from config.alloy with --set-file below
+  extraEnv:
+    - name: NODE_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName
+  extraPorts:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+      protocol: TCP
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+      protocol: TCP
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">install-alloy.sh</span><span class="tag tag-blue">Helm 4</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+helm repo add grafana https://grafana.github.io/helm-charts
+helm repo update
+alloy validate config.alloy          # fails on unknown components, arguments or references
+helm install alloy grafana/alloy --version 1.17.0 \
+  --namespace observability --create-namespace \
+  -f alloy-values.yaml --set-file alloy.configMap.content=config.alloy
+</pre>
+        </div>
+        <p>Chart <code>alloy</code> 1.17.0 ships image <code>grafana/alloy:v1.23.0</code> (Alloy tags keep the <code>v</code>).</p>
+
+        <h3 id="alloy-convert">Migrating from Promtail with alloy convert</h3>
+        <div class="cmd">alloy convert --source-format=promtail --output=config.alloy --report=convert-report.txt promtail.yaml</div>
+        <ul>
+            <li><code>--source-format</code> (<code>-f</code>) is required: <code>promtail</code>, <code>prometheus</code>, <code>static</code> (Grafana Agent static mode) or <code>otelcol</code> (a Collector YAML).</li>
+            <li><code>--report</code> (<code>-r</code>) writes the warnings: for Promtail it warns that tracing settings are not migrated and that Alloy's own metrics differ from Promtail's, so dashboards and alerts on <code>promtail_*</code> metrics need changing.</li>
+            <li><code>--bypass-errors</code> (<code>-b</code>) converts what it can when some settings are unsupported; read the report before you trust the output.</li>
+            <li>Mind the read positions: <code>loki.source.file</code> keeps its offsets under Alloy's <code>--storage.path</code>, and with no stored position it reads each file from the start (<code>tail_from_end = false</code> by default), so a cut-over can resend logs already shipped. Set <code>tail_from_end = true</code> for the switch, or try <code>legacy_positions_file</code> (documented for Grafana Agent static mode), and keep the storage path on a hostPath or volume so restarts do not repeat it.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 7. Correlating signals -->
+        <!-- ============================================ -->
+        <h2 id="correlating-signals">7. Correlating Signals</h2>
+        <p>The point of one telemetry system is to jump from a symptom in one signal to the cause in another. Each jump needs a shared key.</p>
+        <div class="diagram">
+            <div class="diagram-label">From an alert to the line of code</div>
+            <pre>
+  Alert: p99 latency on checkout          (metric from span_metrics)
+     |  exemplar: trace_id=4bf92f35...    (a sample request inside the slow bucket)
+     v
+  Trace in Tempo                          (which span was slow: payment.charge, 2.3 s)
+     |  trace_id + service.name + time window
+     v
+  Logs in Loki   {service_name="payments"} | trace_id="4bf92f35..."
+     |  error: "card processor timeout after 2s, retrying"
+     v
+  Fix the timeout and retry budget
+            </pre>
+        </div>
+        <table>
+            <tr><th>Link</th><th>How it works</th><th>What to configure</th></tr>
+            <tr><td>Trace IDs in logs</td><td>OTel log bridges (Java agent, Python logging instrumentation, .NET) put <code>trace_id</code> and <code>span_id</code> on each log record emitted inside a span</td><td>Use the bridge, or add the IDs to JSON stdout logs. In Loki, OTLP logs keep them as structured metadata</td></tr>
+            <tr><td>Exemplars</td><td>A metric sample carries the trace ID of one request it counted</td><td><code>exemplars.enabled: true</code> in <code>span_metrics</code>; Prometheus started with <code>--enable-feature=exemplar-storage</code>; exemplars switched on in the Grafana Prometheus data source with a link to Tempo</td></tr>
+            <tr><td>Span metrics</td><td>RED metrics computed from 100% of spans before sampling</td><td><code>span_metrics</code> connector before <code>tail_sampling</code> (gateway config above), or Tempo's metrics-generator</td></tr>
+            <tr><td>Service graph</td><td>Edges from paired client and server spans</td><td><code>service_graph</code> connector; Tempo data source "Service graph" pointed at the Prometheus data source</td></tr>
+            <tr><td>Grafana data-source links</td><td>Click from one data source to another with the same IDs and time</td><td>Tempo data source: "Trace to logs" (Loki, filter by trace ID) and "Trace to metrics". Loki data source: a derived field matching <code>trace_id</code> that links to Tempo</td></tr>
+        </table>
+        <div class="card card-info">
+            <h3 id="resource-attributes-are-the-join-key" class="heading-sm">Resource attributes are the join key</h3>
+            <p>Correlation only works if all three signals carry the same <code>service.name</code>, <code>deployment.environment.name</code> and Kubernetes attributes. Set them once (SDK resource plus <code>k8s_attributes</code> in the agent) instead of per signal, and check that Prometheus promotes and Loki indexes the same ones.</p>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 8. Production -->
+        <!-- ============================================ -->
+        <h2 id="production">8. Running It in Production</h2>
+
+        <h3 id="cardinality">Cardinality control</h3>
+        <ul>
+            <li><strong>Every unique attribute combination on a metric is a new series.</strong> <code>user.id</code>, <code>order.id</code>, raw <code>url.path</code> (with IDs in it), <code>k8s.pod.uid</code> and <code>service.instance.id</code> as labels multiply series. Put them on spans and logs, not metrics.</li>
+            <li>Use <code>http.route</code> (<code>/orders/{id}</code>), not <code>url.path</code> (<code>/orders/81723</code>), for metric dimensions.</li>
+            <li>Limit at every layer: SDK metric views and the SDK's per-metric cardinality limit (2000 streams by default in the spec), <code>aggregation_cardinality_limit</code> on <code>span_metrics</code>, <code>transform</code> with <code>delete_key</code> in the gateway, a short <code>promote_resource_attributes</code> list in Prometheus.</li>
+            <li>Watch <code>prometheus_tsdb_head_series</code> and alert on its growth rate, not only on its size.</li>
+        </ul>
+
+        <h3 id="sampling-strategy">Sampling strategy</h3>
+        <table>
+            <tr><th>Traffic</th><th>Typical choice</th></tr>
+            <tr><td>Low (under a few hundred requests per second)</td><td>Keep 100%; sampling saves little and loses evidence</td></tr>
+            <tr><td>Medium</td><td>Tail sampling in the gateway: all errors, all slow traces, 5 to 20% of the rest</td></tr>
+            <tr><td>High (tens of thousands per second)</td><td>Head sampling in SDKs (<code>parentbased_traceidratio</code>) to cap volume, plus tail sampling for errors among what is left; span metrics from the agent tier if you need exact rates</td></tr>
+        </table>
+
+        <h3 id="queues-retries">Queues, retries and back-pressure</h3>
+        <ul>
+            <li>Each exporter has a <code>sending_queue</code> (default <code>queue_size: 1000</code> requests, <code>num_consumers: 10</code>) and <code>retry_on_failure</code> (exponential back-off from 5 s up to 30 s, giving up after <code>max_elapsed_time</code>, 300 s by default).</li>
+            <li>When you move batching from the <code>batch</code> processor into <code>sending_queue.batch</code>, the queue now holds small, unbatched requests: raise <code>queue_size</code>, or size it in <code>items</code> or <code>bytes</code> with <code>sizer</code>.</li>
+            <li>A full queue drops data by default. <code>block_on_overflow: true</code> pushes back to the receiver instead, which is right when senders retry (SDKs, agents), wrong when they cannot (a single log tailer).</li>
+            <li>For outages longer than the queue, add a persistent queue: <code>sending_queue.storage: file_storage</code> with the <code>file_storage</code> extension on a volume.</li>
+        </ul>
+
+        <h3 id="scaling-gateways">Scaling gateways and the load-balancing exporter</h3>
+        <p>Stateless gateways scale with an HPA behind a normal Service. Stateful processing does not: <code>tail_sampling</code> needs every span of a trace on one instance, and <code>span_metrics</code> or <code>delta_to_cumulative</code> need each series on one instance (two gateways emitting the same series cause duplicate and out-of-order samples in Prometheus). Put a routing tier in front:</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">routing-tier.yaml</span><span class="tag tag-green">Collector 0.167</span></div>
+<pre>
+exporters:
+  load_balancing:
+    routing_key: traceID          # all spans of a trace go to the same backend pod
+    protocol:
+      otlp:
+        tls:
+          insecure: true
+        sending_queue:
+          batch:
+            enabled: true
+    resolver:
+      k8s:                        # watches the EndpointSlices of this Service
+        service: otel-sampler.observability
+        ports: [4317]
+receivers:
+  otlp:
+    protocols:
+      grpc: {}
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [load_balancing]
+</pre>
+        </div>
+        <p>The <code>k8s</code> resolver needs RBAC to get, list and watch <code>discovery.k8s.io/v1</code> EndpointSlices in the target namespace (without it the exporter has no endpoints); a <code>dns</code> resolver against a headless Service also works. When the sampler tier scales, the hash ring changes and in-flight traces split across two pods for one <code>decision_wait</code>: scale it slowly (HPA <code>behavior</code> with a stabilisation window) and keep replicas steady at peak.</p>
+
+        <h3 id="tls-auth">TLS and authentication</h3>
+        <ul>
+            <li>Receivers: <code>tls: { cert_file, key_file, client_ca_file }</code> for TLS or mutual TLS; <code>auth: { authenticator: bearertokenauth }</code> or <code>basicauth</code> to require credentials. Never expose an unauthenticated OTLP port outside the cluster: anyone could write data or exhaust memory.</li>
+            <li>Exporters: <code>tls.ca_file</code>, <code>headers</code> (for API keys from <code>${env:VENDOR_API_KEY}</code>, never literal secrets in a ConfigMap), or an <code>auth</code> extension (OAuth2 client credentials, bearer token, SigV4 for AWS).</li>
+            <li>Inside the cluster, a NetworkPolicy that allows 4317 and 4318 only from application namespaces is cheap insurance.</li>
+        </ul>
+
+        <h3 id="self-monitoring">Collector self-monitoring</h3>
+        <p>The Collector exposes its own metrics (configured under <code>service.telemetry.metrics</code>; port 8888 in the gateway example). Alert on:</p>
+        <table>
+            <tr><th>Metric</th><th>Meaning when it rises</th></tr>
+            <tr><td><code>otelcol_receiver_refused_spans</code> (and <code>_metric_points</code>, <code>_log_records</code>)</td><td>The memory limiter or a downstream error is pushing back</td></tr>
+            <tr><td><code>otelcol_exporter_queue_size</code> / <code>otelcol_exporter_queue_capacity</code></td><td>Queue filling: the backend is slow or down. Alert above 80%</td></tr>
+            <tr><td><code>otelcol_exporter_enqueue_failed_spans</code></td><td>Queue full: data is being dropped now</td></tr>
+            <tr><td><code>otelcol_exporter_send_failed_spans</code></td><td>Exports failing after retries</td></tr>
+            <tr><td><code>otelcol_process_memory_rss</code></td><td>Compare with the container limit</td></tr>
+        </table>
+        <p>Counters get a <code>_total</code> suffix when Prometheus scrapes them. Also expose the <code>health_check</code> extension (13133) for liveness and readiness probes, and use <code>pprof</code> (1777) and <code>zpages</code> (55679) for live debugging.</p>
+
+        <h3 id="cost">Cost</h3>
+        <ul>
+            <li>Biggest levers, in order: drop what nobody queries (health-check spans, debug logs, unused metrics), sample traces, cut metric cardinality, then shorten retention.</li>
+            <li>Keep compression on (<code>gzip</code> is the OTLP exporter default); cross-zone and egress traffic for telemetry is a real bill item.</li>
+            <li>Run the agent tier with small requests (100m CPU, 256Mi) and give memory to the gateway, where batching and sampling happen.</li>
+            <li>Measure ingest by team with <code>service.namespace</code> before arguing about budgets.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 9. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">9. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128295;</span><span class="title">Scenario 1: Traces split in two between services</span></div>
+            <div class="scenario-body">
+                <div class="scenario-step"><span class="step-num">1.</span><span><strong>Symptom:</strong> in Tempo, the <code>frontend</code> trace ends at its client span to <code>orders</code>, and <code>orders</code> shows a separate trace with its own root span at the same time. Service graph shows no edge between them.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Check what arrives.</strong> Run a debug echo server or enable header logging on <code>orders</code> and call through the same path. If <code>traceparent</code> is missing, something in between dropped it.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Proxy:</strong> an API gateway or ingress that rebuilds requests may forward only an allow-list of headers, or start its own trace with B3 headers. Allow <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code>, or enable the proxy's OpenTelemetry tracing so it becomes a span in the same trace.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>Propagator mismatch:</strong> one side uses <code>b3</code> and the other <code>tracecontext</code>. During a migration set <code>OTEL_PROPAGATORS=tracecontext,baggage,b3multi</code> on both, so each writes and reads both formats.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Queue:</strong> for Kafka, SQS or RabbitMQ, the producer must <code>inject()</code> the context into message headers and the consumer must <code>extract()</code> it (section 2). Check the client library's instrumentation is installed on both sides, and that a batch consumer links each message's context instead of dropping it.</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span><span><strong>Verify:</strong> one trace now spans both services, and <code>traces_service_graph_request_total{client="frontend",server="orders"}</code> starts counting.</span></div>
+                <div class="cmd">curl -s -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" -o /dev/null -w "%{http_code}\n" https://shop.example.com/api/orders</div>
+                <p>Then search Tempo for trace ID <code>4bf92f3577b34da6a3ce929d0e0e4736</code>: every service on the path should appear in it.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128165;</span><span class="title">Scenario 2: The gateway Collector is OOMKilled under load</span></div>
+            <div class="scenario-body">
+                <div class="scenario-step"><span class="step-num">1.</span><span><strong>Confirm:</strong> the pod restarts with reason <code>OOMKilled</code> (exit code 137) during traffic peaks, and Tempo shows gaps.</span></div>
+                <div class="cmd">kubectl -n observability get pods -l app.kubernetes.io/name=otel-gateway-collector</div>
+                <div class="cmd">kubectl -n observability describe pod otel-gateway-collector-7c9d8b6f5-x2k4q</div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Is <code>memory_limiter</code> there and first?</strong> Missing, or placed after <code>tail_sampling</code>, it cannot stop the allocation. Use <code>limit_percentage</code> so it follows the container limit.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Set <code>GOMEMLIMIT</code></strong> to about 80% of the container limit (the Collector Helm chart does this with <code>useGOMEMLIMIT: true</code>), so Go collects garbage before the kernel kills the process.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>Size tail sampling:</strong> memory grows with <code>num_traces</code> times the average trace size. As a rough estimate, 100,000 traces of 50 spans at about 1 KB per span is about 5 GB. Lower <code>decision_wait</code> (10 s is usually enough), lower <code>num_traces</code>, or add replicas behind the load-balancing exporter.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Check the queues:</strong> a backend outage fills every exporter queue in memory. Size queues in <code>bytes</code> (<code>sizer: bytes</code>) so they have a hard memory bound, or move them to <code>file_storage</code>.</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span><span><strong>Verify:</strong> under the same load, <code>otelcol_receiver_refused_spans</code> may rise briefly (back-pressure working, SDKs retry) but the pod no longer restarts. Alert on refused spans and queue fill so you scale before data is lost.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128200;</span><span class="title">Scenario 3: A new attribute explodes the Prometheus series count</span></div>
+            <div class="scenario-body">
+                <div class="scenario-step"><span class="step-num">1.</span><span><strong>Symptom:</strong> after a release, <code>prometheus_tsdb_head_series</code> jumps from 1.2 million to 9 million, Prometheus memory doubles and queries time out.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Find the metric and the label</strong> with the TSDB status API:</span></div>
+                <div class="cmd">curl -s http://prometheus.observability.svc:9090/api/v1/status/tsdb | jq '.data.seriesCountByMetricName[:5], .data.labelValueCountByLabelName[:5]'</div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Typical causes:</strong> a developer added <code>user.id</code> or <code>url.path</code> as a metric attribute; someone added <code>http.url</code> to <code>span_metrics</code> dimensions; or <code>promote_all_resource_attributes: true</code> promoted <code>service.instance.id</code> or <code>k8s.pod.uid</code>, so every restart creates new series.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>Stop it at the gateway now</strong> (no app release needed): <code>delete_key(datapoint.attributes, "user.id")</code> in a <code>transform</code> processor's <code>metric_statements</code>, roll the gateway, and watch the series count flatten.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Fix at the source:</strong> move the ID to span attributes, use <code>http.route</code>, and add an SDK view or a lower cardinality limit for that instrument. In Prometheus, return to an explicit <code>promote_resource_attributes</code> list.</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span><span><strong>Prevent it:</strong> alert on <code>deriv(prometheus_tsdb_head_series[1h])</code>, and review new metric attributes in code review like schema changes. New series stop at once, but the existing ones stay in Prometheus's in-memory head block until the next head compaction, typically within a few hours.</span></div>
+            </div>
+        </div>
+
+        <p>Related: <a href="../kubernetes-core/observability.html">Kubernetes Observability</a> covers kube-state-metrics, metrics-server and cluster-level monitoring; <a href="microservices.html">Microservices</a> covers the call patterns (sync, async, sagas) whose traces this page collects.</p>
+
+        <!-- ============================================ -->
+        <!-- 10. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">10. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: What is the difference between the OpenTelemetry API and the SDK, and why are they separate?</div>
+            <div class="a"><p>The API is the set of interfaces code calls to create spans and record metrics; on its own every call is a no-op. The SDK is the implementation the application installs: sampling, processors, resource, exporters. Libraries depend only on the API, so they can ship instrumentation with zero cost and no vendor choice; the application owner decides, by installing and configuring the SDK, whether and where data goes.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Why run a Collector at all instead of exporting straight from the SDK to the backend?</div>
+            <div class="a"><p>The Collector moves cross-cutting work out of every service: retries and queues during backend outages, credentials, Kubernetes metadata, PII scrubbing, tail sampling, span metrics and fan-out to several backends. A backend change becomes one config change instead of a redeploy of every service. Direct export is fine for a single service or local development.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: Agent versus gateway Collectors: what goes where?</div>
+            <div class="a"><p>The agent (DaemonSet) is node-local: it receives from local pods, adds pod metadata with <code>k8s_attributes</code> (which must see the pod's own IP), scrapes kubelet and host metrics and tails node logs. The gateway (Deployment, 3+ replicas) does central work: tail sampling, span metrics, transforms and export with backend credentials. Agents keep app export cheap and local; gateways keep state and secrets in one place.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: Why must <code>memory_limiter</code> be the first processor?</div>
+            <div class="a"><p>It protects the process by refusing data when heap usage passes the soft limit, which makes receivers return retryable errors so senders back off. If processors run before it, they have already allocated memory for the data it would refuse. Pair it with <code>GOMEMLIMIT</code> at about 80% of the container limit so Go garbage-collects before the kernel OOM-kills the pod.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: Head sampling versus tail sampling: trade-offs?</div>
+            <div class="a"><p>Head sampling (<code>parentbased_traceidratio</code>) decides at the first span from the trace ID; downstream services honour the sampled flag, so traces stay complete and dropped data never leaves the process. But it cannot know about errors or latency, so it drops interesting traces at the same rate. Tail sampling waits for the whole trace in the Collector and keeps by outcome (errors, slow, a percentage of the rest), at the cost of buffering every trace and needing all spans of a trace on one instance. Compute span metrics before either, or your request rates are wrong.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: You scale the tail-sampling gateway to 5 replicas and traces become incomplete. Why, and how do you fix it?</div>
+            <div class="a"><p>A normal Service spreads spans of one trace across replicas, so each replica sees fragments and decides separately. Put a routing tier in front using the <code>load_balancing</code> exporter with <code>routing_key: traceID</code> and a <code>k8s</code> or <code>dns</code> resolver against the samplers' headless Service: consistent hashing sends every span of a trace to the same sampler. Scale the sampler tier slowly, because each ring change splits in-flight traces for one decision window.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: How does W3C trace context propagate, and where does it usually break?</div>
+            <div class="a"><p>The caller writes <code>traceparent</code> (version, 16-byte trace ID, parent span ID, flags) and optionally <code>tracestate</code> and <code>baggage</code> headers; the callee extracts them and creates child spans. It breaks at proxies that strip or rewrite headers, at queues where nobody injects the context into message headers, at thread pools and async code that lose the in-process context, and when services use different propagators (B3 versus W3C).</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: How does Prometheus 3 ingest OTLP, and what happens to resource attributes?</div>
+            <div class="a"><p>With <code>--web.enable-otlp-receiver</code>, Prometheus accepts pushes at <code>/api/v1/otlp/v1/metrics</code>. Names are translated by <code>otlp.translation_strategy</code> (default <code>UnderscoreEscapingWithSuffixes</code>, adding units and <code>_total</code>). <code>service.name</code> (with <code>service.namespace</code>) becomes <code>job</code> and <code>service.instance.id</code> becomes <code>instance</code>; other resource attributes go to <code>target_info</code> unless listed in <code>promote_resource_attributes</code>. Set <code>out_of_order_time_window</code> (30m is the guide's suggestion) because pushes arrive out of order.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: What is a connector? Give two examples.</div>
+            <div class="a"><p>A connector is an exporter in one pipeline and a receiver in another, so it can join pipelines and change signal type. <code>span_metrics</code> reads traces and emits RED metrics (calls and duration histograms with exemplars); <code>service_graph</code> pairs client and server spans into request and latency metrics per edge; <code>forward</code> chains two pipelines of the same type, for example to compute span metrics on all traces before a sampling pipeline.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: What is Grafana Alloy and how would you migrate from Promtail?</div>
+            <div class="a"><p>Alloy is Grafana's distribution of the OpenTelemetry Collector plus Prometheus and Loki components, configured in the Alloy syntax, and it replaces Grafana Agent and Promtail (end of life 2026-03-02). Migrate with <code>alloy convert --source-format=promtail --output=config.alloy --report=report.txt promtail.yaml</code>, read the report (tracing is not migrated, self-metrics differ), plan the cut-over so already-shipped logs are not re-read (Alloy does not use Promtail's positions file; <code>tail_from_end</code> helps), run it side by side on a few nodes, then update dashboards and alerts that used <code>promtail_*</code> metrics.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: A team adds <code>user.id</code> to a metric and Prometheus falls over. Walk through the response.</div>
+            <div class="a"><p>Confirm with <code>prometheus_tsdb_head_series</code> and <code>/api/v1/status/tsdb</code> (top metrics and label value counts). Mitigate centrally at once: a gateway <code>transform</code> with <code>delete_key(datapoint.attributes, "user.id")</code>. Then fix the source (IDs belong on spans and logs; use bounded attributes such as <code>http.route</code>), add an SDK cardinality limit or view, and alert on the growth rate of head series so the next one is caught in minutes.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: How does the Operator's auto-instrumentation work, and what are its gotchas?</div>
+            <div class="a"><p>You create an <code>Instrumentation</code> resource (<code>opentelemetry.io/v1alpha1</code>) with exporter, propagators and sampler, and annotate pods (<code>instrumentation.opentelemetry.io/inject-java: "true"</code>). A mutating webhook adds an init container that copies the agent into a shared volume and sets <code>JAVA_TOOL_OPTIONS</code> or the language equivalent plus <code>OTEL_*</code> variables. Gotchas: it only acts at pod creation (restart workloads), it injects into the first container unless you set <code>container-names</code>, Python, .NET and Go images default to http/protobuf on 4318, musl images need the platform annotation, and Go needs a privileged eBPF sidecar.</p></div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 11. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">11. Official Documentation</h2>
+        <ul>
+            <li><a href="https://opentelemetry.io/docs/collector/">OpenTelemetry Collector</a>: architecture, configuration, deployment patterns, internal telemetry</li>
+            <li><a href="https://opentelemetry.io/status/">OpenTelemetry status</a>: maturity of each signal per language</li>
+            <li><a href="https://opentelemetry.io/docs/specs/semconv/">Semantic conventions</a>: standard attribute names for HTTP, databases, Kubernetes and resources</li>
+            <li><a href="https://opentelemetry.io/docs/zero-code/java/agent/getting-started/">Java agent getting started</a>: download, flags and configuration of the zero-code Java agent</li>
+            <li><a href="https://opentelemetry.io/docs/platforms/kubernetes/operator/automatic/">Operator auto-instrumentation</a>: the Instrumentation resource and injection annotations</li>
+            <li><a href="https://opentelemetry.io/blog/2026/collector-batching-migration/">Collector batching migration</a>: moving from the batch processor to exporter batching</li>
+            <li><a href="https://github.com/open-telemetry/opentelemetry-collector-contrib">opentelemetry-collector-contrib</a>: README and options for every contrib component</li>
+            <li><a href="https://prometheus.io/docs/guides/opentelemetry/">Prometheus: using Prometheus as an OpenTelemetry backend</a>: OTLP receiver, translation, resource attributes, delta temporality</li>
+            <li><a href="https://grafana.com/docs/loki/latest/send-data/otel/">Loki: ingesting logs with OpenTelemetry</a>: the OTLP endpoint and how attributes become labels or structured metadata</li>
+            <li><a href="https://grafana.com/docs/alloy/latest/reference/cli/convert/">Grafana Alloy: convert</a>: migrating Promtail, Prometheus, Grafana Agent and Collector configs to Alloy</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

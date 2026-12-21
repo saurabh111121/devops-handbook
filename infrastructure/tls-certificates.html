@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TLS & Certificates - DevOps/SRE Reference</title>
+    <title>TLS &amp; Certificates - DevOps/SRE Reference</title>
+    <meta name="description" content="TLS 1.2 and 1.3 handshakes, certificate chains, revocation, ACME and 45-day certs, cert-manager with Gateway API, private PKI, mTLS and OpenSSL, with Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/tls-certificates.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="TLS &amp; Certificates">
+    <meta property="og:description" content="TLS 1.2 and 1.3 handshakes, certificate chains, revocation, ACME and 45-day certs, cert-manager with Gateway API, private PKI, mTLS and OpenSSL, with Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/tls-certificates.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,21 +23,20 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Infrastructure</a> &gt; TLS & Certificates
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">TLS &amp; Certificates</span></nav>
 
         <h1>TLS & Certificates</h1>
         <p class="subtitle">TLS handshake, certificate management, cert-manager in Kubernetes, mTLS, and OpenSSL operations</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · cert-manager 1.22 · Gateway API 1.7 · Istio 1.32 · OpenSSL 3.5</p>
 
         <!-- ============================================ -->
         <!-- 1. TLS/SSL Basics -->
         <!-- ============================================ -->
-        <h2>1. TLS/SSL Basics</h2>
+        <h2 id="tls-ssl-basics">1. TLS/SSL Basics</h2>
 
         <div class="grid-2">
             <div class="card card-info">
-                <h4>Symmetric Encryption</h4>
+                <h3 id="symmetric-encryption" class="heading-sm">Symmetric Encryption</h3>
                 <ul>
                     <li><strong>Same key</strong> for encryption and decryption</li>
                     <li><strong>Fast:</strong> AES-256-GCM is hardware-accelerated</li>
@@ -38,7 +46,7 @@
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>Asymmetric Encryption</h4>
+                <h3 id="asymmetric-encryption" class="heading-sm">Asymmetric Encryption</h3>
                 <ul>
                     <li><strong>Key pair:</strong> Public key (encrypt) + Private key (decrypt)</li>
                     <li><strong>Slow:</strong> 1000x slower than symmetric</li>
@@ -50,11 +58,11 @@
         </div>
 
         <div class="card">
-            <h4>How TLS Combines Both</h4>
+            <h3 id="how-tls-combines-both" class="heading-sm">How TLS Combines Both</h3>
             <p>TLS uses <strong>asymmetric encryption</strong> during the handshake to securely exchange a <strong>session key</strong>, then switches to <strong>symmetric encryption</strong> for the actual data transfer. This gives you the security of asymmetric key exchange with the speed of symmetric data encryption.</p>
         </div>
 
-        <h3>Certificate Chain</h3>
+        <h3 id="certificate-chain">Certificate Chain</h3>
 
         <div class="diagram">
             <div class="diagram-label">Certificate Chain of Trust</div>
@@ -67,13 +75,13 @@
   |   Signs: Intermediate CAs      |
   +===============+================+
                   |
-                  | Signs (cross-signs)
+                  | Signs
                   v
   +===============+================+
   |     INTERMEDIATE CA            |    Online, handles day-to-day signing
   |   (Signed by Root CA)          |    If compromised, only it is revoked (not root)
   |                                |
-  |   Validity: 5-10 years         |    Examples: Let's Encrypt R1x/E-series (e.g. R11, E6), DigiCert G2
+  |   Validity: typically 3-10 yrs |    Examples: Let's Encrypt R1x/E-series (e.g. R11, E6), DigiCert G2
   |   Signs: Leaf certificates     |
   +===============+================+
                   |
@@ -85,7 +93,8 @@
   |                                |
   |   Validity: max 200 days       |    Presented to clients during TLS handshake
   |   CN/SAN: *.example.com        |    Public max: 200d (2026), 100d (2027), 47d (2029)
-  |                                |    (CA/B Forum SC-081); Let's Encrypt issues 90d
+  |                                |    (CA/B Forum SC-081); Let's Encrypt: 90d today,
+  |                                |    64d from 2027-02-10, 45d from 2028-02-16
   +================================+
 
   VERIFICATION (client-side):
@@ -93,14 +102,15 @@
   2. Client verifies: Leaf signed by Intermediate? (check signature)
   3. Client verifies: Intermediate signed by Root? (check signature)
   4. Client checks: Root in local trust store? --> TRUSTED
-  5. Client checks: Not expired? Not revoked (CRL/OCSP)?
+  5. Client checks: Not expired? Not revoked? (CRLs, or browser-pushed
+     revocation sets such as Chrome CRLSets / Firefox CRLite)
             </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 2. TLS Handshake -->
         <!-- ============================================ -->
-        <h2>2. TLS Handshake</h2>
+        <h2 id="tls-handshake">2. TLS Handshake</h2>
 
         <div class="diagram">
             <div class="diagram-label">TLS 1.2 Handshake (2 Round Trips)</div>
@@ -132,7 +142,7 @@
     |<---------------------------------------------------|
     |                                                    |
     |  6. ClientKeyExchange                            |
-    |    - Pre-main secret (encrypted with             |
+    |    - Pre-master secret (encrypted with           |
     |      server's public key) OR DH public value     |
     |--------------------------------------------------->|
     |                                                    |
@@ -152,12 +162,12 @@
     |                                                    |
     |  ======= Application Data (Encrypted) =======    |
     |         Using symmetric session key               |
-    |         (derived from pre-main secret +          |
+    |         (derived from pre-master secret +        |
     |          client_random + server_random)            |
             </pre>
         </div>
 
-        <h3>TLS 1.2 vs TLS 1.3</h3>
+        <h3 id="tls-1-2-vs-tls-1-3">TLS 1.2 vs TLS 1.3</h3>
 
         <table>
             <thead>
@@ -176,7 +186,7 @@
                 <tr>
                     <td><strong>Key Exchange</strong></td>
                     <td>RSA, DHE, ECDHE</td>
-                    <td>ECDHE only (forward secrecy mandatory)</td>
+                    <td>(EC)DHE or PSK; forward secrecy mandatory except PSK-only resumption. Common default group as of December 2026: hybrid post-quantum <code>X25519MLKEM768</code> (default in OpenSSL 3.5+ and Go 1.24+)</td>
                 </tr>
                 <tr>
                     <td><strong>Cipher Suites</strong></td>
@@ -219,7 +229,7 @@
         <!-- ============================================ -->
         <!-- 3. Certificate Types -->
         <!-- ============================================ -->
-        <h2>3. Certificate Types</h2>
+        <h2 id="certificate-types">3. Certificate Types</h2>
 
         <table>
             <thead>
@@ -236,7 +246,7 @@
                     <td><strong>DV (Domain Validated)</strong></td>
                     <td>Domain ownership only</td>
                     <td>Minutes (automated)</td>
-                    <td>Padlock icon</td>
+                    <td>Standard browser lock/"tune" icon</td>
                     <td>Blogs, APIs, internal services</td>
                 </tr>
                 <tr>
@@ -250,13 +260,13 @@
                     <td><strong>EV (Extended Validation)</strong></td>
                     <td>Domain + extensive org verification</td>
                     <td>Weeks (strict process)</td>
-                    <td>Padlock (green bar removed)</td>
+                    <td>None: browsers show DV, OV and EV the same (Chrome 117 replaced the padlock with a neutral "tune" icon)</td>
                     <td>Banks, e-commerce (declining use)</td>
                 </tr>
             </tbody>
         </table>
 
-        <h3>Special Certificate Types</h3>
+        <h3 id="special-certificate-types">Special Certificate Types</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -284,7 +294,7 @@
         <!-- ============================================ -->
         <!-- 4. Certificate Authorities -->
         <!-- ============================================ -->
-        <h2>4. Certificate Authorities</h2>
+        <h2 id="certificate-authorities">4. Certificate Authorities</h2>
 
         <div class="diagram">
             <div class="diagram-label">How CA Trust Works</div>
@@ -315,40 +325,85 @@
   |                                                |
   |  Also checks:                                  |
   |  - Expiration (notBefore/notAfter)             |
-  |  - Revocation (CRL or OCSP stapling)          |
+  |  - Revocation (CRLs; OCSP only where the CA    |
+  |    still runs it)                              |
   |  - Domain match (SAN contains requested host)  |
   |  - Key usage constraints                       |
   +================================================+
 
-  REVOCATION CHECKING:
-  +------------------+    +------------------+
-  |  CRL             |    |  OCSP            |
-  |  (Certificate    |    |  (Online         |
-  |   Revocation     |    |   Certificate    |
-  |   List)          |    |   Status         |
-  |                  |    |   Protocol)      |
-  |  - Periodic      |    |  - Real-time     |
-  |    download      |    |    per-cert      |
-  |  - Can be large  |    |    query         |
-  |  - Cached        |    |  - OCSP Stapling |
-  +------------------+    |    (server       |
-                          |    fetches and    |
-                          |    sends status)  |
-                          +------------------+
+  REVOCATION CHECKING (as of December 2026):
+  +--------------------+    +--------------------+
+  |  CRL (primary)     |    |  OCSP (legacy)     |
+  |  (Certificate      |    |  (Online           |
+  |   Revocation       |    |   Certificate      |
+  |   List)            |    |   Status           |
+  |                    |    |   Protocol)        |
+  |  - Required of     |    |  - Optional for    |
+  |    public CAs by   |    |    public CAs      |
+  |    the CA/B Forum  |    |  - Let's Encrypt   |
+  |  - Browsers fold   |    |    turned its OCSP |
+  |    CRLs into       |    |    off 2025-08-06  |
+  |    CRLSets/CRLite  |    |  - Stapling and    |
+  |  - Cached          |    |    Must-Staple are |
+  +--------------------+    |    on the way out  |
+                            +--------------------+
+            </pre>
+        </div>
+
+        <h3 id="caa-records-and-certificate-transparency">CAA Records and Certificate Transparency</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>CAA (Certification Authority Authorization)</h4>
+                <ul>
+                    <li><strong>What:</strong> a DNS record listing which CAs may issue for your domain. Public CAs must check it before issuing</li>
+                    <li><strong>No CAA record:</strong> any CA may issue</li>
+                    <li><strong><code>issue</code></strong> allows normal certificates, <strong><code>issuewild</code></strong> wildcards, <strong><code>iodef</code></strong> names where CAs report refused requests</li>
+                    <li><strong>Tighter:</strong> <code>accounturi=</code> (RFC 8657) limits issuance to one ACME account; Let's Encrypt supports it</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Certificate Transparency (CT)</h4>
+                <ul>
+                    <li><strong>What:</strong> public, append-only logs of every publicly trusted certificate</li>
+                    <li><strong>SCTs:</strong> the CA logs the certificate and embeds Signed Certificate Timestamps; Chrome and Safari reject public certificates without enough of them</li>
+                    <li><strong>Use it:</strong> monitor the logs for certificates issued for your domains that you did not request (mis-issuance, phishing look-alikes)</li>
+                    <li><strong>Side effect:</strong> every hostname on a public certificate becomes public; use a wildcard or a private CA for names you do not want listed</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">CAA records and CT lookups</span>
+                <span class="tag tag-blue">DNS</span>
+            </div>
+            <pre>
+# Zone file: only Let's Encrypt and Amazon may issue; no wildcards; report refusals
+example.com.  3600  IN  CAA  0 issue "letsencrypt.org"
+example.com.  3600  IN  CAA  0 issue "amazon.com"
+example.com.  3600  IN  CAA  0 issuewild ";"
+example.com.  3600  IN  CAA  0 iodef "mailto:security@example.com"
+
+# Check what is published
+dig +short CAA example.com
+
+# Every certificate logged for a domain and its subdomains (crt.sh search)
+curl -s 'https://crt.sh/?q=%25.example.com&amp;output=json' | jq -r '.[].name_value' | sort -u
             </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 5. Let's Encrypt -->
         <!-- ============================================ -->
-        <h2>5. Let's Encrypt & ACME</h2>
+        <h2 id="let-s-encrypt-acme">5. Let's Encrypt & ACME</h2>
 
         <div class="card card-info">
-            <h4>ACME Protocol (Automatic Certificate Management Environment)</h4>
-            <p>ACME automates the entire certificate lifecycle: domain verification, certificate issuance, and renewal. Let's Encrypt is the largest ACME-based CA, issuing free DV certificates with 90-day validity.</p>
+            <h3 id="acme-protocol-automatic-certificate-management-environment" class="heading-sm">ACME Protocol (Automatic Certificate Management Environment)</h3>
+            <p>ACME automates the entire certificate lifecycle: domain verification, certificate issuance, and renewal. Let's Encrypt is the largest ACME-based CA, issuing free DV certificates. As of December 2026 its default (classic) certificates last 90 days; that drops to 64 days on 2027-02-10 and 45 days on 2028-02-16. The opt-in <code>tlsserver</code> profile already issues 45-day certificates and <code>shortlived</code> 6-day ones. Authorization reuse (how long a validated domain can be reissued without a new challenge) shrinks from 30 days to 10 days (2027-02-10) and 7 hours (2028-02-16).</p>
         </div>
 
-        <h3>Challenge Types</h3>
+        <h3 id="challenge-types">Challenge Types</h3>
 
         <table>
             <thead>
@@ -419,18 +474,56 @@
        |----------------------------->|                            |
        |                              |                            |
        | 8. Return signed certificate |                            |
-       |   (valid 90 days)            |                            |
+       |   (90 days today; 45 by 2028)|                            |
        |<-----------------------------|                            |
        |                              |                            |
-       | 9. Auto-renew at 60 days                                 |
+       | 9. Auto-renew in the window the CA suggests (ARI,         |
+       |   RFC 9773), or at about 2/3 of the lifetime              |
        |   (repeat process)                                        |
             </pre>
+        </div>
+
+        <h3 id="operating-short-lived-certificates">Operating Short-Lived Certificates</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Maximum public TLS lifetime (CA/B Forum SC-081)</th>
+                    <th>From</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>200 days</td><td>2026-03-15 (in force now)</td></tr>
+                <tr><td>100 days</td><td>2027-03-15</td></tr>
+                <tr><td>47 days</td><td>2029-03-15</td></tr>
+            </tbody>
+        </table>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>What changes for operators</h4>
+                <ul>
+                    <li><strong>Manual renewal stops scaling:</strong> a 47-day certificate renewed by hand means a ticket every month per hostname. Automate every certificate (ACME, cert-manager, ACM), including the ones on appliances and legacy load balancers</li>
+                    <li><strong>Renew by fraction, not by date:</strong> renew at about 2/3 of the lifetime, so the same rule works for 90, 45 and 6-day certificates</li>
+                    <li><strong>ARI (ACME Renewal Information, RFC 9773):</strong> the CA publishes a suggested renewal window per certificate and can move it earlier, for example before a mass revocation. Use a client that supports it</li>
+                    <li><strong>Revalidation:</strong> with Let's Encrypt's authorization reuse dropping to 7 hours (2028), almost every renewal solves a fresh challenge, so port 80 or DNS automation must always work</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h4>What breaks first</h4>
+                <ul>
+                    <li><strong>Certificate pinning</strong> of a leaf key or a specific intermediate: pin to a CA you control, or not at all</li>
+                    <li><strong>Copies of the certificate</strong> in places the automation does not reach (a CDN upload, a Java keystore, a vendor appliance)</li>
+                    <li><strong>Processes that cache the certificate</strong> and need a reload to pick up the renewed Secret or file</li>
+                    <li><strong>Day-count alerts</strong> ("30 days left") that are permanently red; alert on renewal failure instead (see Common Issues)</li>
+                </ul>
+            </div>
         </div>
 
         <!-- ============================================ -->
         <!-- 6. cert-manager in Kubernetes -->
         <!-- ============================================ -->
-        <h2>6. cert-manager in Kubernetes</h2>
+        <h2 id="cert-manager-in-kubernetes">6. cert-manager in Kubernetes</h2>
 
         <div class="diagram">
             <div class="diagram-label">cert-manager Architecture</div>
@@ -441,7 +534,7 @@
   |  +--- cert-manager namespace ---+     +--- your-app namespace ---+        |
   |  |                              |     |                           |        |
   |  |  +------------------+        |     |  +------------------+    |        |
-  |  |  | cert-manager     |        |     |  | Ingress          |    |        |
+  |  |  | cert-manager     |        |     |  | Gateway/Ingress  |    |        |
   |  |  | controller       |        |     |  | (annotated for   |    |        |
   |  |  | - watches Cert   |        |     |  |  auto TLS)       |    |        |
   |  |  |   resources      |        |     |  +------------------+    |        |
@@ -472,16 +565,17 @@
 
   Flow:
   1. Create ClusterIssuer (configures Let's Encrypt)
-  2. Create Certificate resource (or annotate Ingress)
+  2. Create Certificate resource (or annotate a Gateway or Ingress)
   3. cert-manager creates CertificateRequest -> Order -> Challenge
-  4. Solves challenge (creates temp Ingress/DNS record)
+  4. Solves challenge (creates a temp HTTPRoute or Ingress, or a DNS record)
   5. Gets signed cert from CA
   6. Stores in Kubernetes Secret (tls.crt + tls.key)
-  7. Auto-renews before expiry (default: 30 days before)
+  7. Auto-renews before expiry (default: 2/3 of the way through the
+     certificate's actual lifetime; tune with renewBeforePercentage)
             </pre>
         </div>
 
-        <h3>ClusterIssuer (Let's Encrypt)</h3>
+        <h3 id="clusterissuer-let-s-encrypt">ClusterIssuer (Let's Encrypt)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -497,15 +591,21 @@ spec:
   acme:
     # Let's Encrypt production endpoint
     server: https://acme-v02.api.letsencrypt.org/directory
+    # Contact for the ACME account. Let's Encrypt no longer sends expiry
+    # emails (since 2025): monitor renewals instead (see Common Failures)
     email: platform-team@example.com
     # Secret to store ACME account private key
     privateKeySecretRef:
       name: letsencrypt-prod-account-key
     solvers:
-    # HTTP-01 solver using ingress
+    # HTTP-01 solver using Gateway API: cert-manager creates a temporary
+    # HTTPRoute attached to this Gateway's port-80 listener
     - http01:
-        ingress:
-          class: nginx
+        gatewayHTTPRoute:
+          parentRefs:
+          - name: web
+            namespace: production
+            kind: Gateway
       selector:
         dnsZones:
         - "example.com"
@@ -534,12 +634,16 @@ spec:
       name: letsencrypt-staging-account-key
     solvers:
     - http01:
-        ingress:
-          class: nginx
+        gatewayHTTPRoute:
+          parentRefs:
+          - name: web
+            namespace: production
+            kind: Gateway
+    # With an Ingress controller instead: http01: ingress: ingressClassName: &lt;your-class&gt;
             </pre>
         </div>
 
-        <h3>Certificate Resource</h3>
+        <h3 id="certificate-resource">Certificate Resource</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -558,9 +662,12 @@ spec:
   # Secret where cert will be stored
   secretName: app-tls-secret
 
-  # Certificate details
-  duration: 2160h    # 90 days
-  renewBefore: 720h  # Renew 30 days before expiry
+  # Renewal: renew when 33% of the issued lifetime is left. A percentage
+  # follows the certificate the CA actually issues (with Let's Encrypt the
+  # CA picks the lifetime, not spec.duration: 90 days today, 45 by 2028),
+  # so it cannot loop the way a fixed renewBefore: 720h would on a
+  # shorter cert.
+  renewBeforePercentage: 33
 
   # Domains
   dnsNames:
@@ -587,62 +694,180 @@ spec:
             </pre>
         </div>
 
-        <h3>Ingress Auto-Provisioning</h3>
+        <h3 id="gateway-and-ingress-auto-provisioning">Gateway and Ingress Auto-Provisioning</h3>
+
+        <p>Annotate a Gateway (or an Ingress) with an issuer and cert-manager creates the Certificate for you: one per <code>certificateRefs</code> Secret, with <code>dnsNames</code> taken from each HTTPS listener's <code>hostname</code>. Listeners need a hostname, <code>tls.mode: Terminate</code> and a Secret in the Gateway's namespace; others are skipped. Gateway API support must be switched on in cert-manager (Helm: <code>--set config.gatewayAPI.enabled=true</code>, no feature gate since 1.15), and the Gateway API CRDs must be installed before cert-manager starts.</p>
 
         <div class="code-block">
             <div class="code-header">
-                <span class="filename">ingress-auto-tls.yaml</span>
-                <span class="tag tag-orange">Ingress</span>
+                <span class="filename">gateway-auto-tls.yaml</span>
+                <span class="tag tag-orange">Gateway API</span>
             </div>
             <pre>
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
 metadata:
-  name: app-ingress
+  name: web
   namespace: production
   annotations:
-    # cert-manager will auto-create Certificate resource
+    # cert-manager will auto-create a Certificate per certificateRefs Secret
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     # Challenge type (HTTP-01 vs DNS-01) is chosen by the issuer's solver selectors,
-    # not by an Ingress annotation
+    # not by an annotation
 spec:
-  ingressClassName: nginx
-  tls:
-  - hosts:
-    - app.example.com
-    - api.example.com
-    secretName: app-ingress-tls-secret  # cert-manager creates this (distinct from app-tls-secret above)
+  gatewayClassName: eg   # your implementation's class (here Envoy Gateway)
+  listeners:
+  - name: http           # port 80: HTTP-01 challenges attach here
+    port: 80
+    protocol: HTTP
+    allowedRoutes:
+      namespaces:
+        from: Same
+  - name: https-app
+    hostname: app.example.com
+    port: 443
+    protocol: HTTPS
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - name: app-gateway-tls   # cert-manager creates this (distinct from app-tls-secret above)
+  - name: https-api
+    hostname: api.example.com
+    port: 443
+    protocol: HTTPS
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - name: api-gateway-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app
+  namespace: production
+spec:
+  parentRefs:
+  - name: web
+    sectionName: https-app
+  hostnames:
+  - app.example.com
   rules:
-  - host: app.example.com
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: app-service
-            port:
-              number: 80
-  - host: api.example.com
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: api-service
-            port:
-              number: 8080
+  - backendRefs:
+    - name: app-service
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  namespace: production
+spec:
+  parentRefs:
+  - name: web
+    sectionName: https-api
+  hostnames:
+  - api.example.com
+  rules:
+  - backendRefs:
+    - name: api-service
+      port: 8080
             </pre>
         </div>
+
+        <p>On an Ingress the same <code>cert-manager.io/cluster-issuer</code> annotation works: cert-manager reads <code>spec.tls[].hosts</code> and <code>secretName</code>, and <code>ingressClassName</code> names your controller.</p>
+
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+
+        <h3 id="private-pki-internal-cas">Private PKI: Internal CAs</h3>
+
+        <p>Internal services (mTLS between services, databases, admin endpoints) do not need a public CA, and their names should not appear in public Certificate Transparency logs. Common options:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Option</th>
+                    <th>What it is</th>
+                    <th>Use when</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>cert-manager CA issuer</strong></td>
+                    <td>cert-manager signs certificates with a CA key held in a Kubernetes Secret</td>
+                    <td>One cluster, internal traffic only; simplest to run, but the CA key lives in the cluster</td>
+                </tr>
+                <tr>
+                    <td><strong>cert-manager Vault issuer</strong></td>
+                    <td>cert-manager asks HashiCorp Vault's PKI engine to sign; the CA key stays in Vault</td>
+                    <td>Several clusters or VMs share one CA; see <a href="../devops/secrets-management.html">Secrets Management</a></td>
+                </tr>
+                <tr>
+                    <td><strong>AWS Private CA</strong></td>
+                    <td>Managed CA (keys in AWS-managed HSMs), with a cert-manager issuer plugin and ACM integration</td>
+                    <td>AWS estates that need audit, CRLs and IAM-controlled issuance</td>
+                </tr>
+                <tr>
+                    <td><strong>ACM (public certificates)</strong></td>
+                    <td>Free, auto-renewed public certificates for ALB, NLB, CloudFront and API Gateway</td>
+                    <td>TLS ends at an AWS-managed endpoint; ACM renews and deploys them itself</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">internal-ca.yaml</span>
+                <span class="tag tag-purple">cert-manager</span>
+            </div>
+            <pre>
+# 1. A self-signed issuer, used only to create the root CA
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+# 2. The internal root CA certificate (stored in cert-manager's namespace,
+#    where a ClusterIssuer looks for its Secret)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: internal-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: Internal Root CA
+  secretName: internal-root-ca
+  duration: 87600h          # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+# 3. The issuer workloads use: signs with the CA above
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: internal-ca
+spec:
+  ca:
+    secretName: internal-root-ca
+            </pre>
+        </div>
+
+        <p>Clients must trust the internal CA. <strong>trust-manager</strong> (a cert-manager sub-project) copies a CA bundle into a ConfigMap in every namespace you select, so pods can mount it instead of each team copying <code>ca.crt</code> by hand.</p>
 
         <!-- ============================================ -->
         <!-- 7. mTLS (Mutual TLS) -->
         <!-- ============================================ -->
-        <h2>7. mTLS (Mutual TLS)</h2>
+        <h2 id="mtls-mutual-tls">7. mTLS (Mutual TLS)</h2>
 
         <div class="card card-info">
-            <h4>What is mTLS?</h4>
+            <h3 id="what-is-mtls" class="heading-sm">What is mTLS?</h3>
             <p>In standard TLS, only the server presents a certificate (client verifies server identity). In <strong>mutual TLS (mTLS)</strong>, both sides present certificates and verify each other. The client also proves its identity to the server. This provides strong authentication for service-to-service communication.</p>
         </div>
 
@@ -662,9 +887,11 @@ spec:
     |               |                  |<--------------|      client cert
     |  (verify      |                  |               |
     |   server)     |                  |  Client Cert  |  <-- Client sends
-    |               |                  |-------------->|      its certificate
-    |  Key Exchange |                  |               |
-    |-------------->|                  |  (both verify |
+    |               |                  |  + Cert-      |      its certificate
+    |               |                  |    Verify     |  <-- and signs the
+    |               |                  |-------------->|      handshake with its
+    |  Key Exchange |                  |               |      private key (proves
+    |-------------->|                  |  (both verify |      it holds the key)
     |               |                  |   each other) |
     |  === DATA === |                  |               |
     |               |                  |  Key Exchange |
@@ -684,7 +911,7 @@ spec:
             </pre>
         </div>
 
-        <h3>How Service Mesh Implements mTLS</h3>
+        <h3 id="how-service-mesh-implements-mtls">How Service Mesh Implements mTLS</h3>
 
         <div class="diagram">
             <div class="diagram-label">Service Mesh mTLS (Istio Example)</div>
@@ -704,14 +931,16 @@ spec:
   +---------------------------+              +---------------------------+
 
   Istiod (Control Plane):
-  +------------------------------------------+
-  |  Certificate Authority (Citadel)          |
-  |  - Issues SPIFFE identity certs          |
-  |    (spiffe://cluster/ns/SA)              |
-  |  - Short-lived (24h default)             |
-  |  - Auto-rotated by Envoy                 |
-  |  - No manual cert management!            |
-  +------------------------------------------+
+  +--------------------------------------------------+
+  |  Built-in CA in istiod (formerly the separate    |
+  |  Citadel component, merged into istiod in 1.5)   |
+  |  - Issues SPIFFE identity certs:                 |
+  |    spiffe://cluster.local/ns/&lt;ns&gt;/sa/&lt;sa&gt;  |
+  |  - Short-lived (24h default)                     |
+  |  - Rotated by istio-agent (pilot-agent), which   |
+  |    hands them to Envoy over SDS                  |
+  |  - No manual cert management!                    |
+  +--------------------------------------------------+
 
   Benefits:
   1. Encryption: All inter-service traffic encrypted
@@ -722,18 +951,23 @@ spec:
             </pre>
         </div>
 
+        <div class="card card-info">
+            <h4>Istio ambient mode (no sidecars)</h4>
+            <p>Ambient mode is GA since Istio 1.24. A per-node <strong>ztunnel</strong> proxy does mTLS (HBONE tunnels) for every pod in the mesh, with the same SPIFFE identities; optional per-namespace <strong>waypoint</strong> proxies add L7 policy. Enrol a namespace with the label <code>istio.io/dataplane-mode=ambient</code>; no pod restart or injection is needed.</p>
+        </div>
+
         <!-- ============================================ -->
         <!-- 8. OpenSSL Commands -->
         <!-- ============================================ -->
-        <h2>8. OpenSSL Commands</h2>
+        <h2 id="openssl-commands">8. OpenSSL Commands</h2>
 
-        <h3>Generate Private Key</h3>
+        <h3 id="generate-private-key">Generate Private Key</h3>
 
         <div class="cmd">openssl genrsa -out server.key 2048</div>
         <div class="cmd">openssl ecparam -genkey -name prime256v1 -out server-ec.key</div>
         <div class="cmd">openssl genpkey -algorithm Ed25519 -out server-ed25519.key</div>
 
-        <h3>Create Certificate Signing Request (CSR)</h3>
+        <h3 id="create-certificate-signing-request-csr">Create Certificate Signing Request (CSR)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -758,7 +992,7 @@ openssl req -in server.csr -text -noout
             </pre>
         </div>
 
-        <h3>Self-Signed Certificate</h3>
+        <h3 id="self-signed-certificate">Self-Signed Certificate</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -790,7 +1024,7 @@ openssl x509 -req -days 365 \
             </pre>
         </div>
 
-        <h3>Verify and Inspect Certificates</h3>
+        <h3 id="verify-and-inspect-certificates">Verify and Inspect Certificates</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -818,9 +1052,9 @@ openssl s_client -connect example.com:443 -servername example.com &lt;/dev/null 
 # Check full chain from remote server
 openssl s_client -connect example.com:443 -servername example.com -showcerts &lt;/dev/null
 
-# Verify key matches certificate
-openssl x509 -in server.crt -modulus -noout | md5sum
-openssl rsa -in server.key -modulus -noout | md5sum
+# Verify key matches certificate (works for RSA, EC and Ed25519 keys)
+openssl x509 -in server.crt -pubkey -noout | openssl sha256
+openssl pkey -in server.key -pubout | openssl sha256
 # (outputs must match)
 
 # Decode a certificate (PEM to human-readable)
@@ -836,20 +1070,20 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
         <!-- ============================================ -->
         <!-- 9. Common Issues -->
         <!-- ============================================ -->
-        <h2>9. Common Issues</h2>
+        <h2 id="common-issues">9. Common Issues</h2>
 
         <div class="grid-2">
             <div class="card card-danger">
-                <h4>Certificate Expired</h4>
+                <h3 id="certificate-expired" class="heading-sm">Certificate Expired</h3>
                 <ul>
-                    <li><strong>Symptoms:</strong> ERR_CERT_DATE_INVALID, connection refused, HTTPS errors</li>
-                    <li><strong>Detection:</strong> <code>openssl s_client -connect host:443</code> shows expiry</li>
+                    <li><strong>Symptoms:</strong> ERR_CERT_DATE_INVALID in browsers; TLS handshake failures ("certificate has expired" alert, <code>certificate verify failed</code>) in curl and other clients. TCP still connects</li>
+                    <li><strong>Detection:</strong> <code>openssl s_client -connect host:443 -servername host &lt;/dev/null</code> shows expiry</li>
                     <li><strong>Fix:</strong> Renew certificate, update secret, restart/reload services</li>
-                    <li><strong>Prevention:</strong> cert-manager auto-renewal, monitoring expiry with alerts (30 days out)</li>
+                    <li><strong>Prevention:</strong> cert-manager auto-renewal, and alert on <em>renewal failure</em>, not a fixed day count (a "30 days left" alert fires for most of a 45-day certificate's life): Certificate <code>Ready=False</code> (<code>certmanager_certificate_ready_status{condition="False"} == 1</code>), renewal overdue (<code>time() &gt; certmanager_certificate_renewal_timestamp_seconds + 86400</code>), or less than about 1/3 of the lifetime left seen from outside (blackbox exporter <code>probe_ssl_earliest_cert_expiry</code>)</li>
                 </ul>
             </div>
             <div class="card card-danger">
-                <h4>Incomplete Certificate Chain</h4>
+                <h3 id="incomplete-certificate-chain" class="heading-sm">Incomplete Certificate Chain</h3>
                 <ul>
                     <li><strong>Symptoms:</strong> Works in Chrome (chain completion) but fails in curl/Python/Java</li>
                     <li><strong>Cause:</strong> Server only sends leaf cert, missing intermediate(s)</li>
@@ -858,7 +1092,7 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                 </ul>
             </div>
             <div class="card card-warning">
-                <h4>Name Mismatch</h4>
+                <h3 id="name-mismatch" class="heading-sm">Name Mismatch</h3>
                 <ul>
                     <li><strong>Symptoms:</strong> ERR_CERT_COMMON_NAME_INVALID</li>
                     <li><strong>Cause:</strong> Requested hostname not in cert's SAN/CN</li>
@@ -867,18 +1101,18 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                 </ul>
             </div>
             <div class="card card-warning">
-                <h4>Mixed Content</h4>
+                <h3 id="mixed-content" class="heading-sm">Mixed Content</h3>
                 <ul>
                     <li><strong>Symptoms:</strong> Page loads but resources fail, browser warnings</li>
                     <li><strong>Cause:</strong> HTTPS page loading HTTP resources (scripts, images, CSS)</li>
-                    <li><strong>Fix:</strong> Update all resource URLs to HTTPS or use protocol-relative URLs</li>
+                    <li><strong>Fix:</strong> Update all resource URLs to explicit <code>https://</code> (protocol-relative <code>//</code> URLs are outdated advice)</li>
                     <li><strong>Prevention:</strong> Content-Security-Policy header, upgrade-insecure-requests</li>
                 </ul>
             </div>
         </div>
 
         <div class="card card-danger">
-            <h4>TLS Version / Cipher Mismatch</h4>
+            <h3 id="tls-version-cipher-mismatch" class="heading-sm">TLS Version / Cipher Mismatch</h3>
             <ul>
                 <li><strong>Symptoms:</strong> "No common cipher suites" or "Protocol version not supported"</li>
                 <li><strong>Cause:</strong> Server configured for TLS 1.3 only, client only supports TLS 1.2 (or vice versa)</li>
@@ -890,11 +1124,11 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
         <!-- ============================================ -->
         <!-- 10. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: Walk through the TLS 1.3 handshake. How is it faster than TLS 1.2?</div>
-            <div class="a">TLS 1.3 completes in <strong>1 RTT</strong> (vs 2 for TLS 1.2). Client sends ClientHello with key_share (guesses server's preferred key exchange method, usually X25519). Server responds with ServerHello + key_share + encrypted extensions + certificate + CertificateVerify + Finished - all in one flight. Client sends Finished. The key insight: by including key_share speculatively, the key exchange and hello happen in parallel. Additionally, TLS 1.3 supports <strong>0-RTT resumption</strong> for returning clients (sends encrypted data in the first message), though this has replay attack risks for non-idempotent requests.</div>
+            <div class="a">TLS 1.3 completes in <strong>1 RTT</strong> (vs 2 for TLS 1.2). Client sends ClientHello with key_share (guesses the server's preferred (EC)DHE group: as of December 2026 often the hybrid post-quantum <code>X25519MLKEM768</code>, otherwise X25519). If the guess is wrong, the server answers with a <strong>HelloRetryRequest</strong> naming the group it wants, which costs one extra round trip. Otherwise the server responds with ServerHello + key_share + encrypted extensions + certificate + CertificateVerify + Finished - all in one flight. Client sends Finished. The key insight: by including key_share speculatively, the key exchange and hello happen in parallel. Additionally, TLS 1.3 supports <strong>0-RTT resumption</strong> for returning clients (sends encrypted data in the first message), though this has replay attack risks for non-idempotent requests.</div>
         </div>
 
         <div class="qa">
@@ -909,7 +1143,7 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
 
         <div class="qa">
             <div class="q">Q4: How does cert-manager work in Kubernetes? Walk through the certificate lifecycle.</div>
-            <div class="a"><strong>cert-manager</strong> automates TLS certificate management in K8s. Lifecycle: (1) Create a ClusterIssuer (configures CA - Let's Encrypt ACME, Vault, self-signed). (2) Create a Certificate resource (specifies domains, secret name, issuer) OR annotate an Ingress for auto-creation. (3) cert-manager controller creates a CertificateRequest, then an Order (ACME). (4) For each domain, creates a Challenge (HTTP-01: temporary Ingress/pod, DNS-01: creates TXT record). (5) Once validated, submits CSR to CA, receives signed cert. (6) Stores cert+key in a Kubernetes Secret (type: kubernetes.io/tls). (7) Monitors expiry, auto-renews (default: 30 days before expiry). Pod/Ingress mounts the secret and uses the cert.</div>
+            <div class="a"><strong>cert-manager</strong> automates TLS certificate management in K8s. Lifecycle: (1) Create a ClusterIssuer (configures CA - Let's Encrypt ACME, Vault, self-signed). (2) Create a Certificate resource (specifies domains, secret name, issuer) OR annotate a Gateway or Ingress for auto-creation. (3) cert-manager controller creates a CertificateRequest, then an Order (ACME). (4) For each domain, creates a Challenge (HTTP-01: temporary solver pod plus an HTTPRoute or Ingress, DNS-01: creates TXT record). (5) Once validated, submits CSR to CA, receives signed cert. (6) Stores cert+key in a Kubernetes Secret (type: kubernetes.io/tls). (7) Monitors expiry, auto-renews (default: 2/3 of the way through the issued lifetime; <code>renewBeforePercentage</code> tunes it and follows shorter certificates automatically). Pod/Ingress mounts the secret and uses the cert.</div>
         </div>
 
         <div class="qa">
@@ -919,7 +1153,7 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
 
         <div class="qa">
             <div class="q">Q6: A service in production suddenly starts getting TLS errors. How do you diagnose?</div>
-            <div class="a"><strong>Systematic approach:</strong> (1) Check certificate expiry: <code>openssl s_client -connect host:443 | openssl x509 -enddate -noout</code>. (2) Check certificate chain: <code>openssl s_client -connect host:443 -showcerts</code> - look for "verify return code". (3) Check domain match: does the SAN include the requested hostname? (4) Check TLS version: <code>openssl s_client -connect host:443 -tls1_2</code> vs <code>-tls1_3</code>. (5) Check if cert was recently rotated (wrong cert mounted?). (6) For K8s: <code>kubectl get secret tls-secret -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -text</code>. (7) Check cert-manager: <code>kubectl describe certificate</code>, <code>kubectl get certificaterequest</code>. (8) Monitor: set up alerts for certs expiring within 30 days.</div>
+            <div class="a"><strong>Systematic approach:</strong> (1) Check certificate expiry: <code>openssl s_client -connect host:443 -servername host &lt;/dev/null | openssl x509 -enddate -noout</code>. (2) Check certificate chain: <code>openssl s_client -connect host:443 -servername host -showcerts &lt;/dev/null</code> - look for "verify return code". (3) Check domain match: does the SAN include the requested hostname? (4) Check TLS version: <code>openssl s_client -connect host:443 -tls1_2</code> vs <code>-tls1_3</code>. (5) Check if cert was recently rotated (wrong cert mounted?). (6) For K8s: <code>kubectl get secret tls-secret -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -text</code>. (7) Check cert-manager: <code>kubectl describe certificate</code>, <code>kubectl get certificaterequest</code>. (8) Monitor: alert on renewal failure (Certificate not Ready, renewal time passed) rather than a fixed "30 days left", which stops working once certificates last 45-47 days.</div>
         </div>
 
         <div class="qa">
@@ -929,13 +1163,13 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
 
         <div class="qa">
             <div class="q">Q8: How does HTTPS work end-to-end? Explain what happens from URL to rendered page.</div>
-            <div class="a"><strong>Steps:</strong> (1) DNS resolution: resolve hostname to IP address. (2) TCP handshake: SYN, SYN-ACK, ACK (establish connection). (3) TLS handshake: ClientHello (with SNI indicating hostname), ServerHello + certificate, key exchange (ECDHE), derive symmetric session key. Client verifies: cert chain valid? Domain matches? Not expired? Not revoked? (4) HTTP request: encrypted with session key, sent over TLS tunnel. (5) Server decrypts request, processes it, encrypts response. (6) Client decrypts response, renders page. <strong>Key detail:</strong> SNI (Server Name Indication) in ClientHello tells the server which certificate to present (one IP can host multiple HTTPS sites). SNI is sent in plaintext in TLS 1.2 (encrypted in TLS 1.3 with ECH).</div>
+            <div class="a"><strong>Steps:</strong> (1) DNS resolution: resolve hostname to IP address. (2) TCP handshake: SYN, SYN-ACK, ACK (establish connection). (3) TLS handshake: ClientHello (with SNI indicating hostname), ServerHello + certificate, key exchange (ECDHE), derive symmetric session key. Client verifies: cert chain valid? Domain matches? Not expired? Not revoked? (4) HTTP request: encrypted with session key, sent over TLS tunnel. (5) Server decrypts request, processes it, encrypts response. (6) Client decrypts response, renders page. <strong>Key detail:</strong> SNI (Server Name Indication) in ClientHello tells the server which certificate to present (one IP can host multiple HTTPS sites). SNI is sent in plaintext in both TLS 1.2 and TLS 1.3. Only <strong>Encrypted Client Hello (ECH)</strong>, a separate extension (RFC 9849, March 2026) used with TLS 1.3, hides it.</div>
         </div>
 
         <!-- ============================================ -->
         <!-- 11. Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Scenarios</h2>
+        <h2 id="scenarios">11. Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -967,11 +1201,11 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">6.</span>
-                    <span>Force cert-manager renewal: <code>kubectl delete secret app-tls-secret -n production</code> (cert-manager will detect missing secret and re-issue)</span>
+                    <span>Force cert-manager renewal: <code>cmctl renew app-tls -n production</code> (the cmctl CLI). Do not delete the Secret to force it: the Gateway or Ingress then has no certificate (it serves a fallback one) until reissue succeeds, and reissue may be exactly what is broken</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">7.</span>
-                    <span>Prevention: Set up monitoring for cert expiry (Prometheus cert_exporter, or CloudWatch). Alert at 30 days, page at 7 days. Test cert-manager renewal in staging regularly</span>
+                    <span>Prevention: alert on renewal failure, not a fixed day count: <code>certmanager_certificate_ready_status{condition="False"} == 1</code>, renewal overdue (<code>time() &gt; certmanager_certificate_renewal_timestamp_seconds + 86400</code>), and an outside check that pages when less than about 1/3 of the lifetime is left (blackbox exporter <code>probe_ssl_earliest_cert_expiry</code>, or CloudWatch for ACM). Test cert-manager renewal in staging regularly</span>
                 </div>
             </div>
         </div>
@@ -998,11 +1232,11 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">4.</span>
-                    <span>Check Order and Challenge: <code>kubectl get order,challenge -n &lt;ns&gt;</code> - what state? For HTTP-01: is the solver pod/ingress created?</span>
+                    <span>Check Order and Challenge: <code>kubectl get order,challenge -n &lt;ns&gt;</code> - what state? For HTTP-01: is the solver pod and its HTTPRoute (or Ingress) created?</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
-                    <span>Common HTTP-01 issues: Ingress class mismatch, port 80 blocked by firewall/NLB, solver pod cannot be scheduled, rate limits exceeded</span>
+                    <span>Common HTTP-01 issues: solver <code>parentRefs</code> pointing at the wrong Gateway or a listener that does not allow the route, Ingress class mismatch, Gateway API support not enabled in cert-manager, port 80 blocked by firewall/NLB, solver pod cannot be scheduled, rate limits exceeded</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">6.</span>
@@ -1025,7 +1259,7 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                 <span class="title">mTLS Breaking Legacy Service Communication</span>
             </div>
             <div class="scenario-body">
-                <p><strong>Symptom:</strong> After enabling Istio mTLS (STRICT mode), a legacy service that cannot present a client certificate starts getting connection refused errors.</p>
+                <p><strong>Symptom:</strong> After enabling Istio mTLS (STRICT mode), a legacy service that cannot present a client certificate starts getting connection reset errors (TCP connects, then the plaintext request is dropped because the server side requires mTLS).</p>
 
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
@@ -1042,7 +1276,7 @@ openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12  # PEM to PKCS1
                         <span class="tag tag-purple">Istio</span>
                     </div>
                     <pre>
-apiVersion: security.istio.io/v1beta1
+apiVersion: security.istio.io/v1
 kind: PeerAuthentication
 metadata:
   name: allow-legacy
@@ -1066,7 +1300,7 @@ spec:
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
-                    <span>Alternative: Create a DestinationRule to disable mTLS for traffic TO the legacy service (mesh services connecting out to legacy)</span>
+                    <span>Traffic in the other direction (mesh service calling out to the legacy service) usually needs nothing: auto mTLS (on by default) sends plaintext to endpoints without a sidecar. Only if you set <code>ISTIO_MUTUAL</code> explicitly in a DestinationRule for that host do you need one with <code>tls.mode: DISABLE</code></span>
                 </div>
             </div>
         </div>

@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Workloads | K8s/DevOps/SRE</title>
+    <title>Kubernetes Workloads - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes workloads: Pods, native sidecars, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs and CronJobs, with interview Q&amp;A and troubleshooting.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/workloads.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Workloads">
+    <meta property="og:description" content="Kubernetes workloads: Pods, native sidecars, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs and CronJobs, with interview Q&amp;A and troubleshooting.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/workloads.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,18 +21,17 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Workloads
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Workloads</span></nav>
 
     <h1>Kubernetes Workloads</h1>
     <p class="subtitle">Complete reference for all Kubernetes workload resources: Pods, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, and CronJobs. Production-ready YAML examples, interview Q&A, and troubleshooting scenarios.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · PostgreSQL 18 · node_exporter 1.13</p>
 
     <!-- ============================================================ -->
     <!-- PODS -->
     <!-- ============================================================ -->
 
-    <h2>Pods</h2>
+    <h2 id="pods">Pods</h2>
 
     <p>A Pod is the smallest deployable unit in Kubernetes. It represents a single instance of a running process and can contain one or more tightly coupled containers that share network namespace, IPC, and optionally volumes.</p>
 
@@ -52,7 +60,7 @@
     <div class="point">
         <div class="point-num">4</div>
         <div class="point-content">
-            <span class="point-title">Init Containers:</span> Run sequentially before app containers start. Used for setup tasks (wait for dependencies, populate volumes, configure permissions). If any init container fails, the Pod restarts. They run to completion before the next init container (or app container) starts.
+            <span class="point-title">Init Containers:</span> Run sequentially before app containers start. Used for setup tasks (wait for dependencies, populate volumes, configure permissions). If an init container fails, the kubelet retries that init container according to the Pod's <code>restartPolicy</code> (with <code>Never</code>, the Pod goes to Failed); the Pod itself is not recreated. Each runs to completion before the next init container (or app container) starts. Native sidecars (init containers with <code>restartPolicy: Always</code>, GA in 1.33) are the exception: they keep running (see <a href="#native-sidecars">Native Sidecar Containers</a>).
         </div>
     </div>
     <div class="point">
@@ -62,7 +70,7 @@
         </div>
     </div>
 
-    <h3>Pod Lifecycle</h3>
+    <h3 id="pod-lifecycle">Pod Lifecycle</h3>
 
     <div class="diagram">
         <div class="diagram-label">Pod Lifecycle State Machine</div>
@@ -71,35 +79,38 @@
                                     │                    POD LIFECYCLE                         │
                                     └─────────────────────────────────────────────────────────┘
 
-   Pod Created
+   Pod created
        │
        ▼
-┌─────────────┐     Scheduler binds      ┌─────────────┐     All containers     ┌─────────────────┐
-│             │     pod to node           │             │     exit with code 0   │                 │
-│   Pending   │─────────────────────────▶│   Running   │────────────────────────▶│   Succeeded     │
-│             │                           │             │                         │   (phase)       │
-└─────────────┘                           └──────┬──────┘                         └─────────────────┘
-      │                                          │
-      │ Image pull fails,                        │ Container exits
-      │ resource unavailable,                    │ with non-zero code
-      │ scheduler cannot place                   │ (restartPolicy: Never)
-      │                                          ▼
-      │                                   ┌─────────────────┐
-      │                                   │                 │
-      └──────────────────────────────────▶│    Failed       │
-          (timeout / unschedulable)       │    (phase)      │
-                                          └─────────────────┘
+┌────────────────────┐  bound to a node, images   ┌─────────────┐  all containers exit 0  ┌─────────────┐
+│      Pending       │  pulled, init containers   │   Running   │  and none will restart  │  Succeeded  │
+│                    │  done, at least one        │             │────────────────────────▶│   (phase)   │
+│ Stays Pending while│  container started         │             │                         └─────────────┘
+│ - unschedulable    │───────────────────────────▶│             │
+│ - pulling images   │                            └──────┬──────┘
+│ - ErrImagePull /   │                                   │ all containers terminated, at least
+│   ImagePullBackOff │                                   │ one failed and will not restart
+│ - init containers  │                                   │ (restartPolicy: Never), or evicted,
+│   running/retrying │                                   │ or past activeDeadlineSeconds
+└─────────┬──────────┘                                   ▼
+          │  init container fails             ┌─────────────────┐
+          │  (restartPolicy: Never)           │     Failed      │
+          └──────────────────────────────────▶│     (phase)     │
+                                              └─────────────────┘
+
+   Unknown (phase): the node stopped reporting, so the pod's state cannot be obtained.
+   An unschedulable pod or a failing image pull never moves the pod to Failed by itself.
 
    ┌─────────────────────────────────────────────────────────────────────────────────────┐
-   │  WITHIN "Running" PHASE -- Container States:                                        │
+   │  CONTAINER STATES (per container, in any phase):                                    │
    │                                                                                     │
-   │   Waiting ──▶ Running ──▶ Terminated                                                │
-   │      │            │            │                                                     │
-   │      │            │            └──▶ (restartPolicy: Always) ──▶ Waiting (restart)   │
-   │      │            │                                                                  │
-   │      │            └──▶ OOMKilled / Error ──▶ CrashLoopBackOff (exponential backoff) │
-   │      │                                                                               │
-   │      └──▶ ImagePullBackOff / ErrImagePull (image not found or auth failure)         │
+   │   Waiting ──▶ Running ──▶ Terminated (reason: Completed / Error / OOMKilled)        │
+   │      ▲                        │                                                     │
+   │      └────────────────────────┘ restart per restartPolicy, with exponential         │
+   │                                 backoff (shown as CrashLoopBackOff)                 │
+   │                                                                                     │
+   │   Waiting reasons: ContainerCreating; ErrImagePull / ImagePullBackOff (the pod is   │
+   │   still Pending: no container has started); CrashLoopBackOff (pod usually Running)  │
    └─────────────────────────────────────────────────────────────────────────────────────┘
 
    Pod Conditions (reported in status.conditions[]):
@@ -111,7 +122,7 @@
         </pre>
     </div>
 
-    <h3>Complete Pod YAML</h3>
+    <h3 id="complete-pod-yaml">Complete Pod YAML</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -166,7 +177,7 @@ spec:
   # --- Init Containers (run sequentially before app containers) ---
   initContainers:
     - name: wait-for-db
-      image: busybox:1.36
+      image: busybox:1.38
       command:
         - sh
         - -c
@@ -184,7 +195,7 @@ spec:
           memory: 64Mi
 
     - name: init-config
-      image: busybox:1.36
+      image: busybox:1.38
       command:
         - sh
         - -c
@@ -194,6 +205,23 @@ spec:
           mountPath: /config-template
         - name: shared-config
           mountPath: /shared-config
+
+    # --- Native sidecar (log shipper): an init container with restartPolicy: Always.
+    # It starts before the app, keeps running beside it, and stops after it (GA 1.33).
+    - name: log-shipper
+      image: fluent/fluent-bit:5.2
+      restartPolicy: Always
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 100m
+          memory: 128Mi
+      volumeMounts:
+        - name: shared-logs
+          mountPath: /var/log/app
+          readOnly: true
 
   # --- Application Containers ---
   containers:
@@ -297,6 +325,8 @@ spec:
           mountPath: /tmp               # Writable tmp since rootfs is read-only
         - name: data
           mountPath: /var/data
+        - name: shared-logs
+          mountPath: /var/log/app      # App writes log files here; the sidecar reads them
 
       # --- Lifecycle Hooks ---
       lifecycle:
@@ -304,23 +334,8 @@ spec:
           exec:
             command: ["/bin/sh", "-c", "echo 'Container started' >> /tmp/lifecycle.log"]
         preStop:
-          exec:
-            command: ["/bin/sh", "-c", "sleep 5 && kill -SIGTERM 1"]  # Graceful shutdown
-
-    # --- Sidecar Container (log shipper) ---
-    - name: log-shipper
-      image: fluent/fluent-bit:2.2
-      resources:
-        requests:
-          cpu: 50m
-          memory: 64Mi
-        limits:
-          cpu: 100m
-          memory: 128Mi
-      volumeMounts:
-        - name: shared-logs
-          mountPath: /var/log/app
-          readOnly: true
+          sleep:
+            seconds: 5     # Let endpoints drop this pod first; the kubelet sends SIGTERM after preStop
 
   # --- Volumes ---
   volumes:
@@ -359,10 +374,126 @@ spec:
     </div>
 
     <!-- ============================================================ -->
+    <!-- NATIVE SIDECARS -->
+    <!-- ============================================================ -->
+
+    <h2 id="native-sidecars">Native Sidecar Containers</h2>
+
+    <p>A native sidecar is an init container with <code>restartPolicy: Always</code> (GA in 1.33, on by default since 1.29). Before this, sidecars were ordinary entries in <code>containers</code>, which caused three classic bugs: the app started before its proxy was ready, the sidecar kept a Job's pod running forever after the main container finished, and the sidecar could die before the app during shutdown.</p>
+
+    <div class="point">
+        <div class="point-num green">1</div>
+        <div class="point-content">
+            <span class="point-title">Ordered Start:</span> Sidecars start in their place in <code>initContainers</code>. The kubelet moves on to the next init container once the sidecar has <em>started</em> (its process is running, or its <code>startupProbe</code> succeeded). Give a proxy a startup probe so the app never starts before the proxy is ready.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num green">2</div>
+        <div class="point-content">
+            <span class="point-title">Runs for the Pod's Lifetime:</span> Unlike regular init containers, sidecars keep running, are restarted if they exit, and support liveness, readiness and startup probes. A sidecar's readiness counts toward the pod's readiness.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num green">3</div>
+        <div class="point-content">
+            <span class="point-title">Ordered Stop:</span> On termination, the kubelet waits for the main containers to stop, then stops the sidecars in reverse order. They share the same <code>terminationGracePeriodSeconds</code>, so if the app uses all of it, the sidecars get SIGTERM and then SIGKILL almost at once (non-zero sidecar exit codes during shutdown are normal).
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num green">4</div>
+        <div class="point-content">
+            <span class="point-title">Jobs Complete Normally:</span> A sidecar does not keep a Job's pod alive: when the main container finishes, the sidecars are stopped and the Job can complete.
+        </div>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">pod-native-sidecar.yaml</span>
+            <span class="tag tag-green">K8s 1.33+</span>
+        </div>
+        <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-with-proxy
+spec:
+  initContainers:
+    - name: proxy                      # Native sidecar: starts first, stops last
+      image: envoyproxy/envoy:v1.40.2
+      restartPolicy: Always            # This line is what makes it a sidecar
+      ports:
+        - containerPort: 9901
+      startupProbe:                    # The app waits until this succeeds
+        httpGet:
+          path: /ready
+          port: 9901
+        periodSeconds: 2
+        failureThreshold: 30
+      resources:
+        requests:
+          cpu: 100m
+          memory: 64Mi
+  containers:
+    - name: api
+      image: registry.example.com/api:v3.4.0
+      ports:
+        - containerPort: 8080
+      resources:
+        requests:
+          cpu: 500m
+          memory: 256Mi
+        </pre>
+    </div>
+
+    <div class="card card-info">
+        <p><strong>Resources:</strong> sidecar requests are added to the app containers' requests, and also to every regular init container listed after the sidecar, so the order in <code>initContainers</code> can change the pod's effective request (see Q10 below). This pod requests 600m CPU and 320Mi memory for scheduling. Service meshes (Istio, Linkerd) can inject their proxies as native sidecars.</p>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- IN-PLACE POD RESIZE -->
+    <!-- ============================================================ -->
+
+    <h2 id="in-place-pod-resize">In-Place Pod Resize</h2>
+
+    <p>Since 1.35 (GA; beta in 1.33), you can change a running container's CPU and memory requests and limits without recreating the pod, through the pod's <code>resize</code> subresource. Before this, any resource change meant a new pod and a restart.</p>
+
+    <div class="cmd">kubectl patch pod web-0 --subresource resize --patch '{"spec":{"containers":[{"name":"web","resources":{"requests":{"cpu":"800m"},"limits":{"cpu":"800m"}}}]}}'</div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">container resizePolicy (fragment)</span>
+            <span class="tag tag-blue">K8s</span>
+        </div>
+        <pre>
+containers:
+  - name: web
+    image: registry.example.com/web:v1.8.0
+    resizePolicy:
+      - resourceName: cpu
+        restartPolicy: NotRequired       # Default: apply without a restart
+      - resourceName: memory
+        restartPolicy: RestartContainer  # Many runtimes (JVM heap) need a restart for memory
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+        </pre>
+    </div>
+
+    <ul>
+        <li><strong>Status:</strong> the spec holds the desired values; <code>status.containerStatuses[*].resources</code> shows what is applied. A <code>PodResizePending</code> condition means the kubelet cannot apply it yet (<code>Deferred</code>: might fit later; <code>Infeasible</code>: never on this node). <code>PodResizeInProgress</code> means it is being applied.</li>
+        <li><strong>Limits:</strong> only CPU and memory; the QoS class cannot change (a Guaranteed pod must keep requests equal to limits); not on Windows nodes; requests and limits cannot be removed once set. Lowering a memory limit below current usage is not applied (best effort, so an OOM kill is still possible).</li>
+        <li><strong>Tooling:</strong> <code>kubectl</code> 1.32 or later is needed for <code>--subresource resize</code>. Changing a Deployment's template still rolls out new pods; resize applies to individual pods (the Vertical Pod Autoscaler can use it).</li>
+    </ul>
+
+    <!-- ============================================================ -->
     <!-- DEPLOYMENTS -->
     <!-- ============================================================ -->
 
-    <h2>Deployments</h2>
+    <h2 id="deployments">Deployments</h2>
 
     <p>A Deployment provides declarative updates for Pods and ReplicaSets. It manages the rollout of new versions, supports rollback, and ensures zero-downtime updates through configurable rolling update strategies.</p>
 
@@ -409,7 +540,7 @@ spec:
         </div>
     </div>
 
-    <h3>Rolling Update Process</h3>
+    <h3 id="rolling-update-process">Rolling Update Process</h3>
 
     <div class="diagram">
         <div class="diagram-label">Rolling Update: 4 Replicas, maxSurge=1, maxUnavailable=1</div>
@@ -455,7 +586,7 @@ Key: At EVERY step, available pods >= (desired - maxUnavailable) = 3
         </pre>
     </div>
 
-    <h3>Complete Deployment YAML</h3>
+    <h3 id="complete-deployment-yaml">Complete Deployment YAML</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -602,8 +733,8 @@ spec:
 
           lifecycle:
             preStop:
-              exec:
-                command: ["/bin/sh", "-c", "sleep 10"]  # Allow LB to drain connections
+              sleep:
+                seconds: 10              # Allow LB to drain connections (no shell needed in the image)
 
       volumes:
         - name: tmp
@@ -619,7 +750,7 @@ spec:
         </pre>
     </div>
 
-    <h3>Useful Deployment Commands</h3>
+    <h3 id="useful-deployment-commands">Useful Deployment Commands</h3>
 
     <table>
         <thead>
@@ -664,11 +795,15 @@ spec:
         </tbody>
     </table>
 
+    <div class="card">
+        <p><strong>See also:</strong> PodDisruptionBudgets, which limit how many replicas a node drain or other voluntary eviction may take down at once, are covered with drain and upgrade order in <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a>.</p>
+    </div>
+
     <!-- ============================================================ -->
     <!-- REPLICASETS -->
     <!-- ============================================================ -->
 
-    <h2>ReplicaSets</h2>
+    <h2 id="replicasets">ReplicaSets</h2>
 
     <p>A ReplicaSet ensures that a specified number of pod replicas are running at any given time. It is the successor to ReplicationControllers and is primarily used as a mechanism by Deployments to orchestrate pod creation, deletion, and updates.</p>
 
@@ -679,7 +814,7 @@ spec:
     <div class="point">
         <div class="point-num purple">1</div>
         <div class="point-content">
-            <span class="point-title">Ensures Replica Count:</span> The ReplicaSet controller continuously watches the actual number of pods matching its label selector. If there are too few, it creates new pods. If there are too many (e.g., after scaling down), it deletes excess pods (selecting by creation timestamp -- youngest first).
+            <span class="point-title">Ensures Replica Count:</span> The ReplicaSet controller continuously watches the actual number of pods matching its label selector. If there are too few, it creates new pods. If there are too many (e.g., after scaling down), it deletes excess pods, preferring in order: pods not yet scheduled, then Pending before Running, then not-ready before ready, then a lower <code>controller.kubernetes.io/pod-deletion-cost</code> annotation, then pods on nodes running more replicas of this set, then pods that became ready more recently, then pods with more restarts, then newer pods. Set <code>pod-deletion-cost</code> on a pod to protect it (higher cost) or to remove it first (lower cost).
         </div>
     </div>
     <div class="point">
@@ -753,7 +888,7 @@ spec:
     <!-- STATEFULSETS -->
     <!-- ============================================================ -->
 
-    <h2>StatefulSets</h2>
+    <h2 id="statefulsets">StatefulSets</h2>
 
     <p>StatefulSets manage stateful applications that require stable network identities, persistent storage, and ordered deployment/scaling. Each pod in a StatefulSet gets a persistent identifier that it maintains across rescheduling.</p>
 
@@ -776,7 +911,7 @@ spec:
     <div class="point">
         <div class="point-num orange">3</div>
         <div class="point-content">
-            <span class="point-title">Headless Service Requirement:</span> StatefulSets require a Headless Service (clusterIP: None) to provide network identity. Unlike regular Services that load-balance, a Headless Service creates individual DNS A records for each pod, enabling direct peer-to-peer communication.
+            <span class="point-title">Headless Service for Identity:</span> The per-pod DNS names come from a governing Headless Service (clusterIP: None) named in <code>spec.serviceName</code>. Unlike regular Services that load-balance, a Headless Service creates individual DNS A records for each pod, enabling direct peer-to-peer communication. The API has accepted a StatefulSet without <code>serviceName</code> since 1.33, but its pods then get no stable DNS names, so create the Service for anything that relies on peer discovery (databases, Kafka, etcd). The Service must exist before the StatefulSet.
         </div>
     </div>
     <div class="point">
@@ -798,7 +933,7 @@ spec:
         </div>
     </div>
 
-    <h3>Complete StatefulSet YAML</h3>
+    <h3 id="complete-statefulset-yaml">Complete StatefulSet YAML</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -823,7 +958,10 @@ spec:
       port: 5432
       targetPort: 5432
 ---
-# Client-facing Service (load-balanced, for read replicas)
+# Client-facing Service (load-balanced, for read replicas).
+# Nothing in this manifest sets role: replica. Your failover tooling must label the
+# pods (Patroni can; operators such as CloudNativePG create their own read-only
+# Service), otherwise this Service has no endpoints.
 apiVersion: v1
 kind: Service
 metadata:
@@ -846,7 +984,7 @@ metadata:
   labels:
     app: postgres
 spec:
-  serviceName: postgres-headless     # Must reference Headless Service
+  serviceName: postgres-headless     # Governing Headless Service (gives pods stable DNS)
   replicas: 3                        # 1 primary + 2 replicas
   podManagementPolicy: OrderedReady  # Sequential startup (primary first)
 
@@ -856,7 +994,7 @@ spec:
     rollingUpdate:
       partition: 0                   # Update all pods (set >0 for canary)
 
-  # --- Persistent Volume Claim Retention (K8s 1.27+) ---
+  # --- Persistent Volume Claim Retention (GA 1.32) ---
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain              # Keep PVCs when StatefulSet deleted
     whenScaled: Retain               # Keep PVCs when scaling down
@@ -870,7 +1008,9 @@ spec:
       labels:
         app: postgres
       annotations:
-        checksum/config: "abc123"    # Force rollout on config change
+        # Rolls pods when the config changes, but only if the value is generated by a
+        # template, e.g. Helm: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/config: "abc123"
     spec:
       serviceAccountName: postgres-sa
       terminationGracePeriodSeconds: 120  # Allow time for graceful shutdown
@@ -883,7 +1023,7 @@ spec:
       # --- Init Container: Set up replication ---
       initContainers:
         - name: init-replication
-          image: postgres:16-alpine
+          image: postgres:18-alpine
           command:
             - bash
             - -c
@@ -917,7 +1057,9 @@ spec:
 
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: postgres:18-alpine
+          # The image only reads these files when told where they are:
+          args: ["-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
           ports:
             - name: postgres
               containerPort: 5432
@@ -1035,7 +1177,7 @@ spec:
     <!-- DAEMONSETS -->
     <!-- ============================================================ -->
 
-    <h2>DaemonSets</h2>
+    <h2 id="daemonsets">DaemonSets</h2>
 
     <p>A DaemonSet ensures that a copy of a pod runs on all (or a subset of) nodes in the cluster. As nodes are added, DaemonSet pods are automatically scheduled on them. As nodes are removed, those pods are garbage collected.</p>
 
@@ -1066,7 +1208,7 @@ spec:
     <div class="point">
         <div class="point-num">5</div>
         <div class="point-content">
-            <span class="point-title">Update Strategy:</span> Supports <code>RollingUpdate</code> (default, maxUnavailable configurable) and <code>OnDelete</code> (manual pod deletion triggers update). maxSurge is supported since K8s 1.22 for DaemonSets, allowing zero-downtime updates.
+            <span class="point-title">Update Strategy:</span> Supports <code>RollingUpdate</code> (default, maxUnavailable configurable) and <code>OnDelete</code> (manual pod deletion triggers update). DaemonSet <code>maxSurge</code> (beta 1.22, GA 1.25) starts the new pod on a node before the old one stops, allowing zero-downtime updates (it cannot be combined with <code>hostPort</code>, since two pods on one node cannot bind the same host port).
         </div>
     </div>
 
@@ -1107,7 +1249,7 @@ spec:
         - key: node-role.kubernetes.io/control-plane
           operator: Exists
           effect: NoSchedule
-        - key: node-role.kubernetes.io/master        # Legacy taint (pre-1.24)
+        - key: node-role.kubernetes.io/master        # Legacy taint: kubeadm stopped applying it in 1.25
           operator: Exists
           effect: NoSchedule
         - key: node.kubernetes.io/not-ready
@@ -1135,7 +1277,7 @@ spec:
 
       containers:
         - name: node-exporter
-          image: prom/node-exporter:v1.7.0
+          image: prom/node-exporter:v1.13.1
           args:
             - --path.procfs=/host/proc
             - --path.sysfs=/host/sys
@@ -1160,8 +1302,7 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              drop: ["ALL"]
-              add: ["SYS_TIME"]      # Required for time-related metrics
+              drop: ["ALL"]          # Reading metrics needs no capabilities
 
           volumeMounts:
             - name: proc
@@ -1195,11 +1336,11 @@ spec:
     <!-- JOBS & CRONJOBS -->
     <!-- ============================================================ -->
 
-    <h2>Jobs and CronJobs</h2>
+    <h2 id="jobs-and-cronjobs">Jobs and CronJobs</h2>
 
     <p>Jobs create one or more pods and ensure that a specified number successfully terminate. CronJobs create Jobs on a recurring schedule. Both are designed for run-to-completion workloads rather than long-running services.</p>
 
-    <h3>Jobs</h3>
+    <h3 id="jobs">Jobs</h3>
 
     <div class="point">
         <div class="point-num green">1</div>
@@ -1269,7 +1410,7 @@ spec:
 
       initContainers:
         - name: wait-for-db
-          image: busybox:1.36
+          image: busybox:1.38
           command:
             - sh
             - -c
@@ -1309,7 +1450,63 @@ spec:
         </pre>
     </div>
 
-    <h3>CronJobs</h3>
+    <h3 id="failure-policies-and-indexed-jobs">Failure Policies and Indexed Jobs</h3>
+
+    <p><code>backoffLimit</code> alone treats every failure the same. Four Job features let you say which failures matter:</p>
+
+    <table>
+        <thead>
+            <tr><th>Field</th><th>Status</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>completionMode: Indexed</code></td><td>GA 1.24</td><td>Each pod gets a fixed index (0 to completions-1) in <code>JOB_COMPLETION_INDEX</code>, the <code>batch.kubernetes.io/job-completion-index</code> annotation and its hostname; use it to shard work</td></tr>
+            <tr><td><code>podFailurePolicy</code></td><td>GA 1.31</td><td>Rules on exit codes or pod conditions: <code>FailJob</code> (stop retrying a bug), <code>Ignore</code> (do not count node drains and preemption), <code>Count</code>, <code>FailIndex</code>. Needs <code>restartPolicy: Never</code></td></tr>
+            <tr><td><code>backoffLimitPerIndex</code>, <code>maxFailedIndexes</code></td><td>GA 1.33</td><td>A retry budget per index, so one bad shard does not use up the whole Job's retries</td></tr>
+            <tr><td><code>successPolicy</code></td><td>GA 1.33</td><td>Declare the Job succeeded when chosen indexes (or a count of them) succeed, e.g. a leader index in distributed training</td></tr>
+        </tbody>
+    </table>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">job-indexed-failure-policy.yaml</span>
+            <span class="tag tag-green">K8s 1.33+</span>
+        </div>
+        <pre>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: reindex-shards
+spec:
+  completionMode: Indexed
+  completions: 10                    # 10 shards: indexes 0-9
+  parallelism: 3
+  backoffLimitPerIndex: 2            # Each shard may fail twice
+  maxFailedIndexes: 3                # Fail the whole Job if more than 3 shards fail
+  podFailurePolicy:
+    rules:
+      - action: FailIndex            # Exit code 42 = bad input: retrying will not help
+        onExitCodes:
+          containerName: worker
+          operator: In
+          values: [42]
+      - action: Ignore               # Node drain or preemption: retry without counting it
+        onPodConditions:
+          - type: DisruptionTarget
+  template:
+    spec:
+      restartPolicy: Never           # Required for podFailurePolicy
+      containers:
+        - name: worker
+          image: registry.example.com/reindexer:v2.0.1
+          command: ["/reindex", "--shard=$(JOB_COMPLETION_INDEX)"]
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi
+        </pre>
+    </div>
+
+    <h3 id="cronjobs">CronJobs</h3>
 
     <div class="point">
         <div class="point-num purple">1</div>
@@ -1326,7 +1523,7 @@ spec:
     <div class="point">
         <div class="point-num purple">3</div>
         <div class="point-content">
-            <span class="point-title">startingDeadlineSeconds:</span> If the CronJob misses its scheduled time by more than this many seconds, it skips the run. Useful when a Job takes longer than the interval -- prevents queueing dozens of missed runs. Missed runs are never all executed at once: the controller starts at most one Job, for the most recent missed time. If unset, it counts misses since the last schedule time, and if more than 100 were missed it stops scheduling and logs an error.
+            <span class="point-title">startingDeadlineSeconds:</span> If the CronJob misses its scheduled time by more than this many seconds, it skips the run. Useful when a Job takes longer than the interval -- prevents queueing dozens of missed runs. Missed runs are never all executed at once: the controller starts at most one Job, for the most recent missed time. If unset, it counts misses since the last schedule time; if more than 100 were missed, the controller records a <code>TooManyMissedTimes</code> warning event ("set or decrease .spec.startingDeadlineSeconds or check clock skew") and still starts one Job for the most recent time. (Older docs say it does not start the Job; the current controller code does.) Setting <code>startingDeadlineSeconds</code> limits how far back it looks.
         </div>
     </div>
     <div class="point">
@@ -1352,7 +1549,7 @@ metadata:
     type: backup
 spec:
   schedule: "0 2 * * *"             # Daily at 2:00 AM UTC
-  timeZone: "UTC"                    # Explicit timezone (K8s 1.27+)
+  timeZone: "UTC"                    # Explicit IANA time zone (GA 1.27)
   concurrencyPolicy: Forbid          # Never run two backups simultaneously
   startingDeadlineSeconds: 3600      # Skip if missed by more than 1 hour
   successfulJobsHistoryLimit: 7      # Keep last 7 successful Job records
@@ -1441,7 +1638,7 @@ spec:
         </pre>
     </div>
 
-    <h3>CronJob Schedule Reference</h3>
+    <h3 id="cronjob-schedule-reference">CronJob Schedule Reference</h3>
 
     <table>
         <thead>
@@ -1466,7 +1663,7 @@ spec:
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>Interview Questions and Answers</h2>
+    <h2 id="interview-questions-and-answers">Interview Questions and Answers</h2>
 
     <div class="qa">
         <div class="q">Q1: What are the differences between Deployment, StatefulSet, and DaemonSet?</div>
@@ -1474,7 +1671,7 @@ spec:
             <strong>They serve fundamentally different scheduling and identity guarantees:</strong>
             <ul>
                 <li><strong>Deployment:</strong> For stateless apps. Pods are interchangeable, no stable identity, no persistent storage guarantees. Supports rolling updates and rollback. Pods can land on any node and are named randomly (e.g., web-api-6799fc88d8-x4k2p).</li>
-                <li><strong>StatefulSet:</strong> For stateful apps. Provides stable network identity (pod-0, pod-1), stable persistent storage (dedicated PVC per pod), ordered deployment/scaling, and ordered rolling updates. Requires a Headless Service.</li>
+                <li><strong>StatefulSet:</strong> For stateful apps. Provides stable network identity (pod-0, pod-1), stable persistent storage (dedicated PVC per pod), ordered deployment/scaling, and ordered rolling updates. Uses a governing Headless Service for per-pod DNS names.</li>
                 <li><strong>DaemonSet:</strong> Ensures exactly one pod per node (or subset of nodes). Used for node-level infrastructure (monitoring, logging, networking). The controller pins each pod to its node via nodeAffinity; the default scheduler binds it. Pods are tied to specific nodes.</li>
             </ul>
         </div>
@@ -1485,10 +1682,10 @@ spec:
         <div class="a">
             <strong>The lifecycle spans creation, scheduling, initialization, running, and termination:</strong>
             <ol>
-                <li><strong>Pending:</strong> Pod accepted by API server, stored in etcd. Scheduler evaluates placement. Image pulling may begin.</li>
-                <li><strong>Init Containers:</strong> Run sequentially. Each must exit 0 before the next starts. Failure restarts the pod.</li>
-                <li><strong>Running:</strong> All containers started. Startup probes gate liveness/readiness. Readiness probe success adds pod to Service endpoints.</li>
-                <li><strong>Termination:</strong> Pod receives SIGTERM, preStop hook executes, containers get terminationGracePeriodSeconds (default 30s) to shut down. SIGKILL sent if not terminated. Endpoint removal happens in parallel with preStop/SIGTERM (not before), which is why a preStop sleep is often used to drain traffic.</li>
+                <li><strong>Pending:</strong> Pod accepted by API server, stored in etcd. The scheduler picks a node, then the kubelet pulls images and runs init containers. The pod stays Pending through all of this, including when it is unschedulable or an image pull keeps failing.</li>
+                <li><strong>Init Containers:</strong> Run sequentially. Each must exit 0 before the next starts. A failed init container is retried according to <code>restartPolicy</code> (with <code>Never</code>, the pod becomes Failed). Native sidecars (<code>restartPolicy: Always</code>) start in order and keep running.</li>
+                <li><strong>Running:</strong> Bound to a node, all containers created, and at least one running (or starting or restarting). Startup probes gate liveness/readiness. Readiness probe success adds pod to Service endpoints.</li>
+                <li><strong>Termination:</strong> The preStop hook runs first, then the kubelet sends SIGTERM; both count against terminationGracePeriodSeconds (default 30s), and SIGKILL follows when it expires. Endpoint removal happens in parallel with preStop/SIGTERM (not before), which is why a preStop sleep is often used to drain traffic.</li>
             </ol>
             <p>Pod phase reflects the aggregate: a pod is Running if at least one container is running, regardless of other container states.</p>
         </div>
@@ -1499,7 +1696,7 @@ spec:
         <div class="a">
             <strong>The Deployment controller orchestrates ReplicaSet scaling based on maxSurge and maxUnavailable:</strong>
             <p>During a rolling update, the Deployment creates a new ReplicaSet and incrementally scales it up while scaling the old one down. At each step, it ensures: total pods &lt;= desired + maxSurge AND unavailable pods &lt;= maxUnavailable.</p>
-            <p><strong>If a new pod fails readiness:</strong> The rollout pauses naturally. Since the pod never becomes Ready, it does not count toward "available" replicas. The Deployment cannot scale up the new RS further (violating maxUnavailable) or scale down the old RS (reducing available below threshold). If this persists beyond <code>progressDeadlineSeconds</code>, the Deployment condition is set to Progressing=False, but NO automatic rollback occurs -- you must manually rollback or fix the issue.</p>
+            <p><strong>If a new pod fails readiness:</strong> The rollout pauses naturally. Since the pod never becomes Ready, it does not count toward "available" replicas. The Deployment cannot scale up the new RS further (that would exceed maxSurge) or scale down the old RS (that would push unavailable pods past maxUnavailable). If this persists beyond <code>progressDeadlineSeconds</code>, the Deployment condition is set to Progressing=False, but NO automatic rollback occurs -- you must manually rollback or fix the issue.</p>
         </div>
     </div>
 
@@ -1513,20 +1710,20 @@ spec:
                 <li><strong>Security setup:</strong> Run privileged operations (sysctl, iptables) that the app container should not have permission to do.</li>
                 <li><strong>Database schema migration:</strong> Apply migrations before the app starts (though a separate Job is often better for this).</li>
             </ul>
-            <p>Key properties: run sequentially, can have different images/security contexts from app containers, must exit 0 for the pod to proceed, and share volumes with app containers.</p>
+            <p>Key properties: run sequentially, can have different images/security contexts from app containers, must exit 0 for the pod to proceed, and share volumes with app containers. An init container with <code>restartPolicy: Always</code> is a native sidecar instead: it does not need to exit and keeps running for the pod's lifetime.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q5: Explain Kubernetes QoS (Quality of Service) classes and how they affect pod eviction.</div>
         <div class="a">
-            <strong>QoS classes determine eviction priority when a node is under resource pressure:</strong>
+            <strong>QoS classes are derived from requests and limits; they set the kernel OOM score and usually predict, but do not define, eviction order:</strong>
             <ul>
-                <li><strong>Guaranteed:</strong> Every container has requests == limits for both CPU and memory. Highest priority -- evicted last. OOM score is -997. Use for critical workloads.</li>
-                <li><strong>Burstable:</strong> At least one container has a request or limit set, but requests != limits. Medium priority. OOM score calculated proportionally to memory usage vs request.</li>
-                <li><strong>BestEffort:</strong> No resource requests or limits set at all. Lowest priority -- evicted first when the node runs low on resources. OOM score is 1000.</li>
+                <li><strong>Guaranteed:</strong> Every container has requests == limits for both CPU and memory. Usually evicted last. <code>oom_score_adj</code> is -997. Use for critical workloads.</li>
+                <li><strong>Burstable:</strong> At least one container has a request or limit set, but the pod does not meet Guaranteed. <code>oom_score_adj = min(max(2, 1000 - 1000 * memoryRequest / nodeMemoryCapacity), 999)</code>, so it depends on the memory request relative to the node's memory, not on current usage.</li>
+                <li><strong>BestEffort:</strong> No resource requests or limits set at all. Usually evicted first when the node runs low on resources. <code>oom_score_adj</code> is 1000.</li>
             </ul>
-            <p><strong>Eviction order:</strong> When the node hits memory pressure, kubelet evicts BestEffort pods first, then Burstable pods exceeding their requests, then Guaranteed pods (only if truly necessary). Within a class, pods using more memory relative to their request are evicted first.</p>
+            <p><strong>Eviction order (node-pressure eviction):</strong> The kubelet does not rank pods by QoS class. It ranks them by (1) whether the pod's usage of the starved resource exceeds its requests, (2) pod priority, then (3) how far usage is above requests. BestEffort pods (requests = 0) therefore tend to go first and Guaranteed pods last, but a high-priority Burstable pod within its requests outlasts a low-priority one that is over them. Separately, if the kernel OOM killer fires before the kubelet acts, it picks a process using <code>oom_score_adj</code> from the QoS class.</p>
         </div>
     </div>
 
@@ -1548,10 +1745,10 @@ spec:
         <div class="a">
             <strong>Termination follows a precise sequence to prevent dropped requests:</strong>
             <ol>
-                <li>Pod state set to Terminating. Pod is removed from Service endpoints (kube-proxy updates rules). New requests stop routing to this pod.</li>
-                <li>preStop hook executes (if defined). Common pattern: <code>sleep 5</code> to allow in-flight requests to complete and LB to propagate endpoint removal.</li>
-                <li>SIGTERM sent to PID 1 in each container. Application should catch this and begin graceful shutdown (close connections, finish in-flight work).</li>
-                <li>Wait up to terminationGracePeriodSeconds (default 30s). The timer starts from step 2 (includes preStop time).</li>
+                <li>Pod marked Terminating (deletionTimestamp set). In parallel, not before the next steps, the EndpointSlice controller marks the pod's endpoint as terminating and kube-proxy, ingress controllers and cloud LBs stop routing to it on their own schedules.</li>
+                <li>preStop hook executes first (if defined). Common pattern: <code>preStop: {sleep: {seconds: 5}}</code> (or <code>sleep 5</code> in an exec hook) so the LB can propagate endpoint removal while the app still serves.</li>
+                <li>Then SIGTERM is sent to PID 1 in each container. Application should catch this and begin graceful shutdown (close connections, finish in-flight work).</li>
+                <li>Wait up to terminationGracePeriodSeconds (default 30s). The timer starts when the deletion starts, so it includes the preStop time.</li>
                 <li>SIGKILL sent to any remaining processes. Container is forcefully terminated.</li>
                 <li>Pod object deleted from API server.</li>
             </ol>
@@ -1577,7 +1774,7 @@ spec:
         <div class="q">Q9: How does a StatefulSet handle node failure differently from a Deployment?</div>
         <div class="a">
             <strong>StatefulSets are deliberately conservative about rescheduling to prevent data corruption:</strong>
-            <p>When a node becomes unreachable, the node controller marks it NotReady after ~50s (node-monitor-grace-period). For Deployments, pods are evicted after the default 300s toleration for the not-ready/unreachable taints expires (~5 min), and the ReplicaSet then creates replacements on healthy nodes (the old pod may still be running on the partitioned node -- this is acceptable for stateless apps).</p>
+            <p>When a node becomes unreachable, the node controller sets its Ready condition to Unknown (shown as NotReady) after ~50s (node-monitor-grace-period) and adds the unreachable taint. For Deployments, pods are evicted after the default 300s toleration for the not-ready/unreachable taints expires (~5 min), and the ReplicaSet then creates replacements on healthy nodes (the old pod may still be running on the partitioned node -- this is acceptable for stateless apps).</p>
             <p>For StatefulSets, Kubernetes does NOT automatically delete the pod or create a replacement. Reason: the pod may still be running and writing to its PVC on the unreachable node. Creating a second pod with the same PVC could cause data corruption (split-brain). An operator must either:</p>
             <ul>
                 <li>Confirm the node is truly dead, then force-delete the pod: <code>kubectl delete pod postgres-0 --force --grace-period=0</code></li>
@@ -1593,6 +1790,7 @@ spec:
             <p>Kubernetes computes the effective resource request for scheduling as:</p>
             <p><code>effectiveRequest = max(max(initContainer[i].request), sum(container[j].request))</code></p>
             <p>This is because init containers run sequentially (only one at a time) while app containers run in parallel. So the node must have enough resources to handle whichever is larger: the heaviest init container running alone, or all app containers running together.</p>
+            <p><strong>Two caveats:</strong> native sidecars (init containers with <code>restartPolicy: Always</code>) keep running, so their requests are added to the app containers' sum, and also to every regular init container that starts after them. And if the pod's RuntimeClass defines <code>overhead</code>, that is added on top for scheduling and quota.</p>
             <p><strong>Example:</strong> If init container requests 2Gi memory and the two app containers request 512Mi each (1Gi total), the pod's effective memory request is 2Gi (the init container dominates). If the app containers requested 1.5Gi each (3Gi total), the effective request would be 3Gi.</p>
         </div>
     </div>
@@ -1601,7 +1799,7 @@ spec:
     <!-- TROUBLESHOOTING SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>Troubleshooting Scenarios</h2>
+    <h2 id="troubleshooting-scenarios">Troubleshooting Scenarios</h2>
 
     <div class="scenario">
         <div class="scenario-header">
@@ -1617,7 +1815,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">2.</span>
-                <span>Describe the pod for events: <code>kubectl describe pod &lt;pod&gt;</code> -- look at the Events section for "Back-off restarting failed container", check Last State for exit codes. Exit code 137 = OOMKilled, 1 = application error, 127 = command not found, 126 = permission denied.</span>
+                <span>Describe the pod for events: <code>kubectl describe pod &lt;pod&gt;</code> -- look at the Events section for "Back-off restarting failed container", check Last State for exit codes. Exit code 137 = killed by SIGKILL (128 + 9): often the OOM killer, but also a failed liveness probe or an expired grace period, so confirm with the <code>reason</code> field. 1 = application error, 127 = command not found, 126 = permission denied.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
@@ -1629,7 +1827,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
-                <span>Debug with ephemeral container or override: <code>kubectl debug &lt;pod&gt; -it --image=busybox --target=&lt;container&gt;</code> or create a temporary pod with the same image but <code>command: ["sleep", "infinity"]</code> to investigate the filesystem, environment variables, and network connectivity without the application crashing.</span>
+                <span>Debug with ephemeral container or override: <code>kubectl debug &lt;pod&gt; -it --image=busybox:1.38 --target=&lt;container&gt;</code> or create a temporary pod with the same image but <code>command: ["sleep", "infinity"]</code> to investigate the filesystem, environment variables, and network connectivity without the application crashing.</span>
             </div>
         </div>
     </div>
@@ -1687,7 +1885,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
-                <span>Check ResourceQuota: <code>kubectl get resourcequota -n &lt;namespace&gt;</code> -- namespace quotas can block pod creation even if nodes have capacity. Check if quota for requests.cpu or requests.memory is exhausted.</span>
+                <span>Rule out ResourceQuota, which shows up differently: a pod that would exceed the namespace quota is rejected at admission, so no Pending pod exists at all. Look for a <code>FailedCreate</code> event on the controller (<code>kubectl describe rs &lt;rs&gt;</code>, or <code>kubectl get events --field-selector reason=FailedCreate</code>) and compare <code>kubectl describe resourcequota -n &lt;namespace&gt;</code> Used against Hard for requests.cpu and requests.memory.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
@@ -1714,7 +1912,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Check node-level OOM events: <code>kubectl get events --field-selector reason=OOMKilling -n &lt;namespace&gt;</code> and on the node: <code>dmesg | grep -i "oom\|killed"</code> -- confirms which process was killed and its memory usage at death.</span>
+                <span>Check node-level OOM events: if node-problem-detector runs in the cluster, it records <code>OOMKilling</code> events on the Node object (not in your namespace): <code>kubectl get events -A --field-selector involvedObject.kind=Node,reason=OOMKilling</code>. Without it, look on the node: <code>dmesg | grep -i "oom\|killed"</code> -- confirms which process was killed and its memory usage at death.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
@@ -1762,11 +1960,11 @@ spec:
     <!-- COMMON YAML MISTAKES -->
     <!-- ============================================================ -->
 
-    <h2>Common YAML Mistakes</h2>
+    <h2 id="common-yaml-mistakes">Common YAML Mistakes</h2>
 
-    <p>These are the most frequent YAML errors that cause deployments to fail silently, workloads to misbehave, or pods to never start.</p>
+    <p>These are the most frequent YAML errors that cause deployments to be rejected, workloads to misbehave, or pods to never start. The "Wrong" examples are deliberately broken (including the <code>:latest</code> tags); do not copy them.</p>
 
-    <h3>Selector Mismatch</h3>
+    <h3 id="selector-mismatch">Selector Mismatch</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1780,9 +1978,9 @@ spec:
     metadata:
       labels:
         app: web-server    # Template has different label!
-        # Result: Deployment creates pods
-        # but cannot find them. ReplicaSet
-        # shows 0/3 ready forever.</pre>
+        # Result: the API server rejects the
+        # Deployment: "selector does not match
+        # template labels". No pods are created.</pre>
         </div>
         <div class="card card-success">
             <h4>Correct: Labels match selector exactly</h4>
@@ -1801,7 +1999,7 @@ spec:
         </div>
     </div>
 
-    <h3>Resource Requests/Limits Format</h3>
+    <h3 id="resource-requests-limits-format">Resource Requests/Limits Format</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1835,7 +2033,7 @@ resources:
         </div>
     </div>
 
-    <h3>Probe Configuration</h3>
+    <h3 id="probe-configuration">Probe Configuration</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1869,7 +2067,7 @@ readinessProbe:
         </div>
     </div>
 
-    <h3>Container Command Syntax</h3>
+    <h3 id="container-command-syntax">Container Command Syntax</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1902,7 +2100,7 @@ containers:
         </div>
     </div>
 
-    <h3>Security Context</h3>
+    <h3 id="security-context">Security Context</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1941,7 +2139,7 @@ containers:
         </div>
     </div>
 
-    <h3>ImagePullPolicy with Latest Tag</h3>
+    <h3 id="imagepullpolicy-with-latest-tag">ImagePullPolicy with Latest Tag</h3>
 
     <div class="grid-2">
         <div class="card card-danger">
@@ -1977,7 +2175,7 @@ containers:
     <!-- WORKLOAD COMPARISON TABLE -->
     <!-- ============================================================ -->
 
-    <h2>Workload Resource Comparison</h2>
+    <h2 id="workload-resource-comparison">Workload Resource Comparison</h2>
 
     <table>
         <thead>
@@ -1994,7 +2192,7 @@ containers:
                 <td>Pod Identity</td>
                 <td>Random hash suffix</td>
                 <td>Stable ordinal (pod-0, pod-1)</td>
-                <td>Per-node naming</td>
+                <td>Random suffix (one pod per node)</td>
                 <td>Random hash suffix</td>
             </tr>
             <tr>
@@ -2035,7 +2233,7 @@ containers:
             <tr>
                 <td>Rollback</td>
                 <td>Yes (revision history)</td>
-                <td>Yes (with partition)</td>
+                <td>Yes (<code>rollout undo</code> via ControllerRevisions; a pod stuck broken may need a manual delete)</td>
                 <td>Yes (revision history)</td>
                 <td>No (create new Job)</td>
             </tr>

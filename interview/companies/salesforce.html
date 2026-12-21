@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Company Interviews - DevOps Handbook</title>
+    <title>Salesforce Senior DevOps Engineer Interview Prep - DevOps/SRE Reference</title>
+    <meta name="description" content="Salesforce DevOps interview prep for both roles: Hyperforce SRE and org release management with sf CLI, Quick Deploy, External Client Apps and Copado.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/companies/salesforce.html">
+    <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Salesforce Senior DevOps Engineer Interview Prep">
+    <meta property="og:description" content="Salesforce DevOps interview prep for both roles: Hyperforce SRE and org release management with sf CLI, Quick Deploy, External Client Apps and Copado.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/companies/salesforce.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../../css/style.css">
     <script src="../../js/app.js"></script>
 </head>
@@ -11,12 +20,11 @@
     <div id="topnav"></div>
 
     <div class="container">
-        <nav class="breadcrumb">
-            <a href="../../index.html">Home</a> &gt; <a href="../index.html">Interview</a> &gt; <span>Salesforce — Senior DevOps Engineer</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="../index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Company Interviews</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Salesforce</span></nav>
 
-        <h1>Company-Specific Interview Prep</h1>
-        <p class="subtitle">Targeted preparation for specific companies — process, expectations, technical topics, and scenarios.</p>
+        <h1>Salesforce Senior DevOps Engineer Interview Prep</h1>
+        <p class="subtitle">Both kinds of Senior DevOps Engineer role: interview process, take-home expectations, Hyperforce infrastructure, org release management, troubleshooting scenarios and key commands.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Salesforce CLI 2.162 · sfdx-git-delta 6.45 · Code Analyzer 5.17 · Terraform 1.17 · Kubernetes 1.37</p>
 
         <!-- ============================================================ -->
         <!-- SALESFORCE -->
@@ -42,11 +50,11 @@
         <!-- JD Dropdown -->
         <details class="jd-dropdown">
             <summary class="jd-toggle">
-                <i class="fa-solid fa-file-lines"></i> View Synthesized Job Descriptions (both flavors)
-                <i class="fa-solid fa-chevron-down jd-arrow"></i>
+                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Synthesized Job Descriptions (both flavors)
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
             </summary>
             <div class="jd-content">
-                <h4>Flavor 1 — Senior/Lead SRE-DevOps at Salesforce Inc. (Hyperforce infrastructure)</h4>
+                <h3 id="flavor-1-senior-lead-sre-devops-at-salesforce-inc-hyperforce" class="heading-sm">Flavor 1 — Senior/Lead SRE-DevOps at Salesforce Inc. (Hyperforce infrastructure)</h3>
                 <p><em>Synthesized from real Salesforce careers postings (Senior/Lead SRE, San Francisco &amp; Hyderabad/India), which describe owning availability across a multi-substrate Kubernetes fleet of 1000+ clusters powering Core CRM.</em></p>
                 <p><strong>Responsibilities</strong></p>
                 <ul>
@@ -68,7 +76,7 @@
                     <li>A major public cloud (AWS preferred); distributed-systems debugging; CS degree or equivalent.</li>
                 </ul>
 
-                <h4>Flavor 2 — Senior Salesforce DevOps Engineer (ecosystem / release management)</h4>
+                <h3 id="flavor-2-senior-salesforce-devops-engineer-ecosystem-release" class="heading-sm">Flavor 2 — Senior Salesforce DevOps Engineer (ecosystem / release management)</h3>
                 <p><em>Synthesized from real senior postings (e.g., a Copado-certified role requiring 5+ yrs, and a Sr. Copado role at $142K–$176K requiring 8+ yrs plus Apex).</em></p>
                 <p><strong>Responsibilities</strong></p>
                 <ul>
@@ -89,7 +97,7 @@
                     <li>Certifications: Salesforce Administrator, Platform Developer I (II preferred), Development Lifecycle &amp; Deployment Architect; Copado Fundamentals I/II when Copado-based.</li>
                 </ul>
 
-                <h4>Compensation reference (a common source of confusion)</h4>
+                <h3 id="compensation-reference-a-common-source-of-confusion" class="heading-sm">Compensation reference (a common source of confusion)</h3>
                 <ul>
                     <li><strong>Flavor 1 (at Salesforce Inc., US):</strong> Senior/Lead SRE base ~$200,800–$276,100; levels.fyi median TC ~$253K (SMTS), ~$304K+ (LMTS). India SMTS ~₹35–65L (levels.fyi median ~₹76L).</li>
                     <li><strong>Flavor 2 (ecosystem):</strong> US market average ~$116K–$140K; senior Copado-specialist roles ~$142K–$176K. India role average ~₹5.5–16.6L; senior Copado experts in Bangalore ~₹19L.</li>
@@ -98,7 +106,7 @@
         </details>
 
         <!-- Interview Process -->
-        <h3>Interview Process — Flavor 1 (Salesforce Inc. SRE/Infra, 4–5 stages)</h3>
+        <h3 id="interview-process-flavor-1-salesforce-inc-sre-infra-4-5-stag">Interview Process — Flavor 1 (Salesforce Inc. SRE/Infra, 4–5 stages)</h3>
         <div class="card card-info">
             Salesforce hiring is <strong>decentralized</strong> — you interview for a specific "Cloud"/team, not a generic pipeline, and team-matching can precede offer numbers. Tell the recruiter early if you're primarily back-end/infra so they route you correctly.
         </div>
@@ -153,14 +161,14 @@
         </div>
 
         <!-- Practical / Assignment -->
-        <h3>Practical / Take-Home Expectations</h3>
+        <h3 id="practical-take-home-expectations">Practical / Take-Home Expectations</h3>
         <div class="card card-warning">
             <p>Practical rounds are usually a short take-home (runnable-ish pipeline/IaC + a README of trade-offs), a live pairing/debug session, or a whiteboard design. Interviewers score <strong>reasoning and trade-offs over a polished artifact</strong>, plus security (headless JWT auth, least-privilege, no creds in code), idempotency, awareness of platform gotchas, and rollback/failure handling.</p>
             <div class="grid-2">
                 <div class="card">
                     <h4>Platform-DevOps exercise</h4>
                     <ul>
-                        <li>Build an <strong>SFDX + GitHub Actions/Jenkins</strong> CI/CD pipeline: headless JWT auth → PR validate-only deploy against a scratch org/CI sandbox with <code>RunLocalTests</code> → static analysis → merge deploys or Quick Deploys.</li>
+                        <li>Build an <strong>SFDX + GitHub Actions/Jenkins</strong> CI/CD pipeline: headless JWT auth → PR validate-only deploy against a scratch org/CI sandbox with <code>RunLocalTests</code> → static analysis → merge deploys to lower orgs; for production, validate against <strong>production itself</strong> before the window and Quick Deploy that validation (a sandbox validation can't be Quick Deployed to prod).</li>
                         <li>Design a <strong>branching + sandbox promotion</strong> strategy (git as source of truth, source format, back-promotion).</li>
                         <li>Write a deploy script and correctly assemble <code>package.xml</code> + <code>destructiveChanges.xml</code>.</li>
                         <li>Bonus: <strong>delta deploys</strong> via <code>sfdx-git-delta</code>.</li>
@@ -170,7 +178,7 @@
                     <h4>Infra-DevOps exercise</h4>
                     <ul>
                         <li>Design a <strong>Jenkins/Spinnaker</strong> (or Argo) pipeline: build+test+bake, immutable artifact promoted dev→stage→prod, approval gates, automated rollback, canary analysis (Kayenta).</li>
-                        <li>Write <strong>Terraform</strong> for a VPC + EKS (remote state + locking, modules, IRSA, least-privilege IAM).</li>
+                        <li>Write <strong>Terraform</strong> for a VPC + EKS (remote state with S3-native locking, modules, EKS Pod Identity or IRSA, least-privilege IAM).</li>
                         <li>Containerize an app (multi-stage, non-root, scanned image; K8s Deployment with probes + resource limits).</li>
                         <li>Design <strong>blue-green / canary</strong>; whiteboard an HA, auto-scaling, observable system.</li>
                     </ul>
@@ -181,7 +189,7 @@
         <!-- ============================================================ -->
         <!-- FLAVOR 1: INFRASTRUCTURE (HYPERFORCE) -->
         <!-- ============================================================ -->
-        <h3>Salesforce Infrastructure — Hyperforce (Flavor 1)</h3>
+        <h3 id="salesforce-infrastructure-hyperforce-flavor-1">Salesforce Infrastructure — Hyperforce (Flavor 1)</h3>
 
         <div class="card card-info">
             <strong>Hyperforce</strong> (announced Dec 2, 2020) is Salesforce's re-architecture of its platform to run natively on public cloud — <strong>AWS, GCP, and Alibaba Cloud</strong> (Alibaba serves China) — replacing/augmenting its first-party data centers. <em>AWS is the primary, most mature substrate</em>; the architecture is deliberately substrate-agnostic. <strong>Note:</strong> despite some secondary write-ups mentioning Azure, official Salesforce Engineering docs name only AWS, GCP, and Alibaba as substrates. Salesforce still runs on both first-party data centers and Hyperforce and migrates orgs itself at no charge.
@@ -233,7 +241,7 @@
             <tr><td><strong>Multi-AZ + out-of-region DR</strong></td><td>Multiple AZs per region with automatic failover; cross-region continuity for region-switch.</td></tr>
             <tr><td><strong>Zero-trust service mesh</strong></td><td>Envoy (data plane) + Istio (control plane), CNCF projects Salesforce contributes to. mTLS on every call; control-plane sharding limits blast radius.</td></tr>
             <tr><td><strong>Just-in-Time access</strong></td><td>No standing production credentials; access is scoped, approved, time-boxed, audited, auto-revoked.</td></tr>
-            <tr><td><strong>Release automation</strong></td><td>Heavy Spinnaker use, then an internal <strong>Managed Releases</strong> platform (canary + staggered groups + risk scoring, "follow the moon"). ~250k weekly prod changes.</td></tr>
+            <tr><td><strong>Release automation</strong></td><td>Heavy Spinnaker use, then an internal <strong>Managed Releases</strong> platform (canary + staggered groups + risk scoring, "follow the moon"). Over 250,000 code changes reach production weekly across 2,000+ services (Salesforce Engineering blog, May 2025).</td></tr>
         </table>
 
         <h4>Migration gotchas (frequently probed)</h4>
@@ -248,7 +256,7 @@
         <!-- ============================================================ -->
         <!-- FLAVOR 2: PLATFORM DEVOPS -->
         <!-- ============================================================ -->
-        <h3>Salesforce Platform DevOps — Release Management (Flavor 2)</h3>
+        <h3 id="salesforce-platform-devops-release-management-flavor-2">Salesforce Platform DevOps — Release Management (Flavor 2)</h3>
 
         <div class="card card-info">
             The deployable artifact is <strong>org metadata</strong> (XML describing objects, fields, flows, Apex, permissions), not a binary. DevOps means extracting metadata into Git, promoting it through sandbox tiers, and deploying via the Metadata API. The ecosystem has shifted from the <strong>org development model</strong> (org = source of truth; change sets) to the <strong>package development model</strong> (Git = source of truth; source-driven, introduced with Salesforce DX in 2017).
@@ -292,12 +300,12 @@
         <h4>Deployment mechanisms</h4>
         <table>
             <tr><th>Mechanism</th><th>Notes</th></tr>
-            <tr><td><strong>Change Sets</strong></td><td>Legacy, point-and-click. Same production family only; <strong>cannot delete/rename</strong>; manual rebuild per hop; no versioning. 60%+ of teams still use them (2024 survey).</td></tr>
+            <tr><td><strong>Change Sets</strong></td><td>Legacy, point-and-click. Same production family only; <strong>cannot delete/rename</strong>; manual rebuild per hop; no versioning. Still common in admin-led orgs, which is why Salesforce built DevOps Center (now Lifecycle Center) as their replacement.</td></tr>
             <tr><td><strong>Salesforce CLI (sf/SFDX)</strong></td><td>Modern. <code>sf</code> v2 GA July 2023 (<code>sfdx-cli</code> no longer updated). Source format, source tracking, scratch orgs.</td></tr>
             <tr><td><strong>Metadata API</strong></td><td>The bulk transport under everything: SOAP <code>deploy()</code>/<code>retrieve()</code> of a zip described by <code>package.xml</code>. Limits: 10,000 files, ~39 MB compressed / 600 MB uncompressed.</td></tr>
             <tr><td><strong>Unlocked packages (2GP)</strong></td><td>Source-driven containers for internal apps; metadata stays editable in-org. Promote to Released requires 75% coverage.</td></tr>
             <tr><td><strong>Managed packages (2GP vs 1GP)</strong></td><td>For ISV/AppExchange. 2GP: no packaging org, VCS is source of truth, Dev Hub owns packages, namespaces shareable. New packages should be 2GP.</td></tr>
-            <tr><td><strong>DevOps Center</strong></td><td>Free, first-party, GA Dec 2022. GitHub-backed work items promoted through pipeline stages — the intended change-set replacement. Gaps: no CI test automation, rollback, or back-promotion.</td></tr>
+            <tr><td><strong>Lifecycle Center</strong> (formerly <strong>DevOps Center</strong>)</td><td>Free, first-party, GA Dec 2022; renamed Lifecycle Center by December 2026. Work items promoted through pipeline stages, backed by <strong>GitHub</strong> (GitHub.com, including Enterprise Cloud) or <strong>Bitbucket Cloud</strong>; self-hosted GitHub, GitLab and Azure DevOps aren't supported. It now has test suites and quality gates that run before a promotion. Gaps (December 2026): no built-in rollback, and moving a promoted change back to an earlier stage is a known issue, so recovery is manual.</td></tr>
             <tr><td><strong>ANT Migration Tool</strong></td><td>Legacy Java/Ant wrapper around Metadata API. Superseded by the CLI.</td></tr>
         </table>
 
@@ -310,120 +318,156 @@
                 <li><code>RunLocalTests</code> — all tests except installed managed/unlocked package tests. <strong>The standard prod choice</strong>: org-wide ≥75% aggregate + every trigger covered.</li>
                 <li><code>RunAllTestsInOrg</code> — includes managed-package tests.</li>
             </ul>
-            <p><strong>Quick Deploy:</strong> run a validate-only (<code>checkOnly</code>) deploy ahead of the window; tests pass once; then deploy the validated package within <strong>10 days</strong> without re-running tests. Deployment tests run synchronously and serially, so this shrinks the release window dramatically.</p>
+            <p><strong>Quick Deploy:</strong> run a validate-only (<code>checkOnly</code>) deploy ahead of the window; tests pass once; then deploy the validated package within <strong>10 days</strong> without re-running tests. Deployment tests run synchronously and serially, so this shrinks the release window dramatically. Rules an interviewer will probe: Quick Deploy works <strong>only in the org where the validation ran</strong> (validate against production to Quick Deploy to production; sandbox validations are PR gates only), and another deployment that includes Apex to that org in the meantime invalidates it.</p>
+            <div class="code-block">
+                <div class="code-header"><span class="filename">production release with Quick Deploy</span><span class="tag tag-blue">sf CLI</span></div>
+<pre>
+# Before the window: validate against PRODUCTION (runs the tests, changes nothing)
+sf project deploy validate --manifest package/package.xml --target-org prod --test-level RunLocalTests
+# In the window (within 10 days, same org): deploy the validated job without re-running tests
+sf project deploy quick --job-id 0Af000000000000AAA --target-org prod
+</pre>
+            </div>
         </div>
+
+        <h4>Connected Apps vs External Client Apps (CI authentication)</h4>
+        <div class="card card-warning">
+            <p><strong>Since the Spring '26 release, new Connected Apps can't be created</strong> in the UI or API (except when a package installs one). Existing Connected Apps keep working, and Salesforce Support can re-enable creation for an org that truly needs it. Salesforce's recommended replacement is the <strong>External Client App (ECA)</strong>.</p>
+        </div>
+        <table>
+            <tr><th></th><th>Connected App</th><th>External Client App</th></tr>
+            <tr><td>Status (December 2026)</td><td>Existing apps work; creating new ones is restricted</td><td>Recommended for new integrations</td></tr>
+            <tr><td>Design</td><td>Settings and policies in one object, edited in each org</td><td>Settings (owned by the developer) split from policies (owned by the admin of each org), packageable in 2GP</td></tr>
+            <tr><td>CLI JWT login</td><td><code>sf org login jwt</code> with its consumer key</td><td>The Salesforce DX guide now starts from an ECA: same command, ECA consumer key as <code>--client-id</code>, certificate uploaded to the ECA</td></tr>
+            <tr><td>Exception</td><td colspan="2">A <strong>Dev Hub</strong> that creates scratch orgs or sandboxes with <code>sf org create scratch|sandbox</code> still needs a Connected App (Salesforce DX guide, December 2026)</td></tr>
+        </table>
+        <p>Interview angle: "For a new pipeline I'd create an External Client App per target org with a certificate, admin-approved pre-authorized users and a dedicated integration user, then <code>sf org login jwt</code>. Existing Connected Apps I'd keep running and migrate when we touch them."</p>
+
+        <h4>Static analysis gate: Salesforce Code Analyzer v5</h4>
+        <p>Code Analyzer v5 (CLI plugin <code>@salesforce/plugin-code-analyzer</code>, 5.17 in December 2026) replaced v4's <code>sf scanner</code> commands; <strong>v4 was retired in August 2025</strong>. It bundles engines such as PMD, ESLint, RetireJS, a Regex engine and Flow Scanner (security issues in Flows), configured by one <code>code-analyzer.yml</code>.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">CI quality gate</span><span class="tag tag-blue">sf CLI</span></div>
+<pre>
+sf plugins install code-analyzer
+mkdir -p reports
+# Fail the job (non-zero exit) on any High (2) or Critical (1) violation; keep a SARIF file for code scanning
+sf code-analyzer run --workspace force-app --rule-selector Recommended \
+  --severity-threshold 2 --output-file reports/code-analyzer.sarif --view table
+</pre>
+        </div>
+        <p>In the same PR job, <code>sf project deploy validate</code> is the check whose job ID can later be Quick Deployed; <code>sf project deploy start --dry-run</code> also runs the deploy and tests without saving, for a check you don't intend to promote.</p>
 
         <!-- ============================================================ -->
         <!-- TECHNICAL Q&A -->
         <!-- ============================================================ -->
-        <h3>Top Technical Questions — Orientation</h3>
+        <h3 id="top-technical-questions-orientation">Top Technical Questions — Orientation</h3>
 
         <div class="qa">
-            <div class="q">1. There are two roles both called "Salesforce DevOps Engineer." What's the difference?</div>
+            <div class="q">Q1: There are two roles both called "Salesforce DevOps Engineer." What's the difference?</div>
             <div class="a">Flavor 1 is infrastructure DevOps at Salesforce the company: SRE-style work on Hyperforce and first-party data centers — Kubernetes fleets of 1000+ clusters, Istio, Terraform, Spinnaker/ArgoCD, Prometheus, Python/Go on AWS/GCP. Flavor 2 is the ecosystem role: release management for the Salesforce SaaS platform — versioning org metadata in Git and promoting it through sandboxes with Copado, Gearset, or SFDX. The quickest tell is the JD's tooling list: <strong>Kubernetes/Terraform → Flavor 1; Copado/change sets/Apex → Flavor 2.</strong> The skill sets barely overlap beyond Git and CI/CD.</div>
         </div>
 
         <div class="qa">
-            <div class="q">2. Why is CI/CD for the Salesforce platform harder than for a typical web app?</div>
-            <div class="a">Because the artifact is org metadata, not a rebuildable binary: environments are long-lived orgs where admins make declarative changes directly in the UI, so drift and back-promotion are constant concerns. Deployments go through the Metadata API and must pass Apex tests with ≥75% coverage, and "rollback" means deploying the prior metadata state, not swapping an artifact. That's why a specialized tool ecosystem (Copado, Gearset, Flosum, AutoRABIT, DevOps Center) exists, and why Salesforce pushes source-driven development — CLI, scratch orgs, unlocked packages — over change sets.</div>
+            <div class="q">Q2: Why is CI/CD for the Salesforce platform harder than for a typical web app?</div>
+            <div class="a">Because the artifact is org metadata, not a rebuildable binary: environments are long-lived orgs where admins make declarative changes directly in the UI, so drift and back-promotion are constant concerns. Deployments go through the Metadata API and must pass Apex tests with ≥75% coverage, and "rollback" means deploying the prior metadata state, not swapping an artifact. That's why a specialized tool ecosystem (Copado, Gearset, Flosum, AutoRABIT, Lifecycle Center) exists, and why Salesforce pushes source-driven development — CLI, scratch orgs, unlocked packages — over change sets.</div>
         </div>
 
-        <h3>Top Technical Questions — Platform DevOps (Flavor 2)</h3>
+        <h3 id="top-technical-questions-platform-devops-flavor-2">Top Technical Questions — Platform DevOps (Flavor 2)</h3>
 
         <div class="qa">
-            <div class="q">3. Explain the org development model vs the package development model. Which would you choose?</div>
-            <div class="a">In the <strong>org model</strong>, the org is the source of truth: you build in sandboxes and promote deltas with change sets or Metadata API deploys. In the <strong>package model</strong>, version control is the source of truth: metadata lives in Git in DX source format, work happens in scratch orgs or source-tracked sandboxes, and releases are versioned artifacts like unlocked packages. I'd choose package/source-driven for repeatable deployments, real code review, and Git-history rollback — but adopt it incrementally, since migrating a large legacy org to unlocked packages is a multi-quarter effort. A pragmatic middle ground is Git-backed org development (DevOps Center or Gearset/Copado pipelines) first, then carve out packages.</div>
+            <div class="q">Q3: Explain the org development model vs the package development model. Which would you choose?</div>
+            <div class="a">In the <strong>org model</strong>, the org is the source of truth: you build in sandboxes and promote deltas with change sets or Metadata API deploys. In the <strong>package model</strong>, version control is the source of truth: metadata lives in Git in DX source format, work happens in scratch orgs or source-tracked sandboxes, and releases are versioned artifacts like unlocked packages. I'd choose package/source-driven for repeatable deployments, real code review, and Git-history rollback — but adopt it incrementally, since migrating a large legacy org to unlocked packages is a multi-quarter effort. A pragmatic middle ground is Git-backed org development (Lifecycle Center, formerly DevOps Center, or Gearset/Copado pipelines) first, then carve out packages.</div>
         </div>
 
         <div class="qa">
-            <div class="q">4. Scratch org vs sandbox?</div>
+            <div class="q">Q4: Scratch org vs sandbox?</div>
             <div class="a">A scratch org is a disposable, source-driven org created from a Dev Hub in minutes, configured entirely by a definition file (edition, features, settings), living 1–30 days (7 default), starting empty. A sandbox is a copy of a specific production org (metadata, plus data for Partial/Full), refreshed on 1/5/29-day cycles. Scratch orgs are for isolated feature dev, CI runs, and package builds where you want a clean, reproducible environment; sandboxes are for integration/UAT/staging where you must mirror the real org's shape, data, and installed packages.</div>
         </div>
 
         <div class="qa">
-            <div class="q">5. Explain package.xml and destructiveChanges.xml, including pre/post.</div>
+            <div class="q">Q5: Explain package.xml and destructiveChanges.xml, including pre/post.</div>
             <div class="a"><code>package.xml</code> is the manifest of types and members (wildcards allowed for many types) plus the API version. Deletions use a separate manifest with the same schema but <strong>no wildcards</strong> — every deleted component is named. <code>destructiveChangesPre.xml</code> deletes before the additive changes; <code>destructiveChangesPost.xml</code> deletes after — which matters for dependencies (e.g., update an Apex class to drop a reference, then delete the field post-deploy). Even a delete-only deploy needs a <code>package.xml</code> carrying the API version. Generate both from a git diff with <code>sfdx-git-delta</code>.</div>
         </div>
 
         <div class="qa">
-            <div class="q">6. Why prefer permission sets over profiles for deployments?</div>
+            <div class="q">Q6: Why prefer permission sets over profiles for deployments?</div>
             <div class="a">Profiles are monolithic and <strong>contextual</strong>: a retrieved profile only contains permissions for components in the same manifest, so it's easy to deploy a new field but silently omit its field-level security, leaving it invisible to users ("deployment succeeded but users see nothing"). Profile XML is also enormous and touches everything, causing constant merge conflicts. Permission sets are self-contained, additive, feature-scoped files that deploy predictably alongside the components they grant access to, and permission set groups compose them per persona. Permission-set-based access is Salesforce's strategic direction.</div>
         </div>
 
         <div class="qa">
-            <div class="q">7. How would you build a Salesforce CI/CD pipeline with GitHub Actions and the sf CLI?</div>
-            <div class="a">Create a Connected App with a self-signed certificate per target org and authenticate non-interactively with <code>sf org login jwt</code> (client ID + private key from CI secrets). On PR: install <code>@salesforce/cli</code>, use <code>sfdx-git-delta</code> to generate <code>package.xml</code>/<code>destructiveChanges.xml</code> from the diff, run Salesforce Code Analyzer, and <code>sf project deploy validate</code> against an integration sandbox with the right test level. On merge: deploy for real, or Quick Deploy the recorded validation for production. Add scheduled drift detection (org-vs-git diff) and full <code>RunLocalTests</code> regression runs, and pin the CLI version.</div>
+            <div class="q">Q7: How would you build a Salesforce CI/CD pipeline with GitHub Actions and the sf CLI?</div>
+            <div class="a">Create an <strong>External Client App</strong> (new Connected Apps can't be created since Spring '26) with a self-signed certificate per target org and authenticate non-interactively with <code>sf org login jwt</code> (consumer key as <code>--client-id</code> + private key from CI secrets). On PR: install <code>@salesforce/cli</code>, use <code>sf sgd source delta</code> (the sfdx-git-delta plugin) to generate <code>package.xml</code>/<code>destructiveChanges.xml</code> from the diff, run Salesforce Code Analyzer, and <code>sf project deploy validate</code> against an integration sandbox with the right test level. On merge: deploy lower orgs for real; for production, validate against production before the window and Quick Deploy that job ID (Quick Deploy only works in the org where the validation ran). Add scheduled drift detection (org-vs-git diff) and full <code>RunLocalTests</code> regression runs, and pin the CLI version.</div>
         </div>
 
         <div class="qa">
-            <div class="q">8. Compare Copado, Gearset, Flosum, AutoRABIT, and DevOps Center.</div>
-            <div class="a"><strong>DevOps Center:</strong> free, native, GitHub-only, work-item promotion — right for small admin-heavy teams graduating from change sets, but no CI testing, rollback, or data deployment. <strong>Gearset:</strong> external SaaS with the best metadata comparison/diff engine, data deployment, backup, drift monitoring — fastest time-to-value for mid-size teams and ISVs. <strong>Copado:</strong> itself a Salesforce-native managed package with the deepest pipeline orchestration, quality gates, governance, and test automation — suits 100+ dev multi-org enterprises. <strong>Flosum:</strong> 100% on-platform so metadata never leaves Salesforce — appealing under strict data-residency rules. <strong>AutoRABIT:</strong> strongest compliance story (masking, SOX/HIPAA reporting, Vault backup, CodeScan) — common in regulated industries.</div>
+            <div class="q">Q8: Compare Copado, Gearset, Flosum, AutoRABIT, and DevOps Center.</div>
+            <div class="a"><strong>DevOps Center (now Lifecycle Center):</strong> free, native, GitHub or Bitbucket Cloud, work-item promotion with test suites and quality gates — right for small admin-heavy teams graduating from change sets, but no built-in rollback or data deployment. <strong>Gearset:</strong> external SaaS with the best metadata comparison/diff engine, data deployment, backup, drift monitoring — fastest time-to-value for mid-size teams and ISVs. <strong>Copado:</strong> itself a Salesforce-native managed package with the deepest pipeline orchestration, quality gates, governance, and test automation — suits 100+ dev multi-org enterprises. <strong>Flosum:</strong> 100% on-platform so metadata never leaves Salesforce — appealing under strict data-residency rules. <strong>AutoRABIT:</strong> strongest compliance story (masking, SOX/HIPAA reporting, Vault backup, CodeScan) — common in regulated industries.</div>
         </div>
 
         <div class="qa">
-            <div class="q">9. Your org's deployments take 90 minutes because of Apex tests. Speed up releases safely.</div>
-            <div class="a">Levers: (1) validate ahead of the window and use <strong>Quick Deploy</strong> — the validation's tests count for 10 days, so the prod window shrinks to commit time; (2) <strong>delta deployments</strong> with <code>sfdx-git-delta</code> plus <code>RunSpecifiedTests</code> for interim environments (accepting the per-class 75% rule) while keeping full <code>RunLocalTests</code> for the prod validation; (3) fix the suite — remove <code>SeeAllData</code>, add <code>@testSetup</code> factories, eliminate DML/SOQL in loops, enable parallel test execution for non-deploy CI runs; (4) run full regression nightly instead of per-PR. This keeps the 75% compliance bar while decoupling it from the release critical path.</div>
+            <div class="q">Q9: Your org's deployments take 90 minutes because of Apex tests. Speed up releases safely.</div>
+            <div class="a">Levers: (1) validate against production ahead of the window and use <strong>Quick Deploy</strong> — the validation's tests count for 10 days in that same org (unless another Apex deployment lands first), so the prod window shrinks to commit time; (2) <strong>delta deployments</strong> with <code>sfdx-git-delta</code> plus <code>RunSpecifiedTests</code> for interim environments (accepting the per-class 75% rule) while keeping full <code>RunLocalTests</code> for the prod validation; (3) fix the suite — remove <code>SeeAllData</code>, add <code>@testSetup</code> factories, eliminate DML/SOQL in loops, enable parallel test execution for non-deploy CI runs; (4) run full regression nightly instead of per-PR. This keeps the 75% compliance bar while decoupling it from the release critical path.</div>
         </div>
 
         <div class="qa">
-            <div class="q">10. How do you seed data into scratch orgs and Developer sandboxes?</div>
+            <div class="q">Q10: How do you seed data into scratch orgs and Developer sandboxes?</div>
             <div class="a">They contain no production data, so seeding is deliberate. For small reference datasets, <code>sf data export tree</code>/<code>import tree</code> uses the SObject Tree API (up to 200 records, 5 object types, 5 levels deep, with plan files preserving references) — ideal for versioning seed data in the repo. For volume or complex relational graphs, use Data Loader (up to 5M records, Bulk API, upsert on external IDs) or the open-source <strong>SFDMU</strong> plugin, which migrates related object graphs resolving lookups automatically. Snowfakery generates large synthetic datasets from YAML; compliance-sensitive teams mask Full-sandbox data with Salesforce Data Mask.</div>
         </div>
 
-        <h3>Top Technical Questions — Infra / SRE (Flavor 1)</h3>
+        <h3 id="top-technical-questions-infra-sre-flavor-1">Top Technical Questions — Infra / SRE (Flavor 1)</h3>
 
         <div class="qa">
-            <div class="q">11. What is Hyperforce, why did Salesforce build it, and what changes for engineers?</div>
+            <div class="q">Q11: What is Hyperforce, why did Salesforce build it, and what changes for engineers?</div>
             <div class="a">Hyperforce (Dec 2020) is Salesforce's re-architecture to run natively on public cloud — AWS, GCP, and Alibaba — instead of only first-party data centers, as a code-defined, standardized deployment model. Drivers: data residency (in-region data for GDPR/sovereignty), elastic scale, security/Trust, and compliance. For engineers, everything is IaC (Terraform) and immutable — you don't SSH-patch servers, you rebuild and redeploy images; you design multi-AZ with cross-region DR; you operate under zero-trust with just-in-time access. For integrations, the gotchas are enabling My Domain, removing hardcoded instance URLs, and moving from IP allowlisting to domain-based allowlisting/mTLS.</div>
         </div>
 
         <div class="qa">
-            <div class="q">12. Design a CI/CD pipeline for a microservice deployed to Kubernetes.</div>
+            <div class="q">Q12: Design a CI/CD pipeline for a microservice deployed to Kubernetes.</div>
             <div class="a">Source commit triggers CI. Build: unit tests, static analysis, SAST + dependency scanning, then build a container image, scan it, tag immutably (git SHA), push to ECR. Package: render Helm charts with the new tag. Deploy via GitOps (ArgoCD) or progressive delivery: promote dev→test→staging→prod with gates. In prod, <strong>canary</strong> — shift 1–5% of traffic, watch SLIs (error rate, p99 latency, saturation) via Prometheus, auto-rollback on regression, then ramp to 100%. Safety: required approvals, automated evidence gates, secrets from Vault/Secrets Manager (never baked in), full audit logging. This mirrors Salesforce's Managed Releases: canary + staggered groups + risk scoring across dev→test→stage→prod.</div>
         </div>
 
         <div class="qa">
-            <div class="q">13. Blue-green vs canary — when would you choose each?</div>
+            <div class="q">Q13: Blue-green vs canary — when would you choose each?</div>
             <div class="a"><strong>Blue-green:</strong> two full environments; deploy to the idle one, validate, flip 100% of traffic at the LB/DNS, instant rollback by flipping back. Choose it for fast clean rollback when you can't easily split traffic and can afford ~2× infra — but cutover exposes all users at once and DB migrations are tricky. <strong>Canary:</strong> route a small % to the new version, watch metrics, ramp progressively with automated rollback. Choose it to limit blast radius and validate on real traffic when you have strong observability and traffic-splitting (service mesh/ingress) — the tradeoff is it's slower and more complex. At Salesforce scale, canary/staggered rollout with risk scoring is preferred because blast-radius reduction protects Trust.</div>
         </div>
 
         <div class="qa">
-            <div class="q">14. How does Terraform state locking work and why does it matter?</div>
-            <div class="a">State is the source of truth mapping config to real infrastructure. Concurrent applies against the same state can corrupt it. Locking prevents that: with a remote backend, Terraform acquires a lock before write operations and releases it after. With the S3 backend you traditionally used a DynamoDB lock table (newer Terraform supports S3-native lockfiles); Terraform Cloud/HCP locks automatically. Best practice: remote backend (never local or committed to git) with encryption at rest, versioning to recover corrupted state, and least-privilege access. A stuck lock can be cleared with <code>force-unlock</code> using the lock ID — carefully, after confirming no apply is running.</div>
+            <div class="q">Q14: How does Terraform state locking work and why does it matter?</div>
+            <div class="a">State is the source of truth mapping config to real infrastructure. Concurrent applies against the same state can corrupt it. Locking prevents that: with a remote backend, Terraform acquires a lock before write operations and releases it after. With the S3 backend, set <code>use_lockfile = true</code> for S3-native locking (a <code>.tflock</code> object next to the state); the older DynamoDB lock table (<code>dynamodb_table</code>) is deprecated. HCP Terraform locks automatically. Best practice: remote backend (never local or committed to git) with encryption at rest, versioning to recover corrupted state, and least-privilege access. A stuck lock can be cleared with <code>force-unlock</code> using the lock ID — carefully, after confirming no apply is running.</div>
         </div>
 
         <div class="qa">
-            <div class="q">15. A pod is in CrashLoopBackOff. Troubleshoot it.</div>
+            <div class="q">Q15: A pod is in CrashLoopBackOff. Troubleshoot it.</div>
             <div class="a">It means the container keeps starting and exiting, with backoff between restarts. Steps: <code>kubectl describe pod</code> for events, exit code, restart count; <code>kubectl logs</code> and <code>--previous</code> to see why the last run died. Common causes: app error/bad config or missing env var/secret (exit 1); a failing liveness probe killing a slow-starting app (fix with a startupProbe or relaxed liveness <code>initialDelaySeconds</code>/<code>failureThreshold</code>; readiness only gates traffic, it never restarts); <strong>OOMKilled</strong> (exit 137) — memory limit too low; missing dependency at startup; bad image/command. Fix the root cause — raise memory, add a startupProbe, correct config — rather than just bumping restarts.</div>
         </div>
 
         <div class="qa">
-            <div class="q">16. Explain SLI, SLO, SLA, and error budgets, and how they change behavior.</div>
+            <div class="q">Q16: Explain SLI, SLO, SLA, and error budgets, and how they change behavior.</div>
             <div class="a">An <strong>SLI</strong> is a measured signal (success rate, p99 latency). An <strong>SLO</strong> is your internal target over a window (e.g., 99.9% success over 28 days). An <strong>SLA</strong> is the external contractual promise, usually looser, with penalties. The <strong>error budget</strong> is 1 − SLO (99.9% ⇒ ~0.1% ≈ 43 min/month). It aligns dev and SRE: budget remaining ⇒ ship fast; budget exhausted ⇒ freeze features and invest in reliability. It turns "how reliable should we be?" into a data-driven, blameless conversation and directly supports the Trust value.</div>
         </div>
 
         <div class="qa">
-            <div class="q">17. How does the Hyperforce zero-trust service mesh work, and what powers it?</div>
+            <div class="q">Q17: How does the Hyperforce zero-trust service mesh work, and what powers it?</div>
             <div class="a">A service mesh built on <strong>Envoy</strong> (data plane) and <strong>Istio</strong> (control plane), CNCF projects Salesforce contributes to. Sidecar proxies handle security, observability, and reliability so app teams don't. Zero-trust means no implicit trust even inside the private network — every service-to-service call is authenticated, authorized, and encrypted with <strong>mTLS</strong> by default. Blast-radius reduction is engineered via control-plane sharding (a control-plane failure hits only a subset of services) and per-cluster isolation, plus circuit breakers. Salesforce even added WebAssembly extensions to inject custom logic into the data path. It started on AWS but is substrate-agnostic.</div>
         </div>
 
         <div class="qa">
-            <div class="q">18. What is Just-in-Time (JIT) access and why does it matter in a Trust-first company?</div>
+            <div class="q">Q18: What is Just-in-Time (JIT) access and why does it matter in a Trust-first company?</div>
             <div class="a">JIT means engineers hold no standing production credentials. Access is requested on demand, scoped to a resource/task, approved, time-boxed, fully audited, and auto-revoked when the window expires (e.g., temporary read access to debug a live incident). It's a pillar of zero-trust and least privilege: it shrinks the attack surface (no long-lived keys to steal), limits blast radius, and produces an audit trail. In a company whose #1 value is Trust, protecting customer data outranks convenience — so JIT plus least-privilege IAM, short-lived credentials, and mTLS workload identity are the norm.</div>
         </div>
 
         <div class="qa">
-            <div class="q">19. How do you manage secrets across CI/CD and Kubernetes?</div>
-            <div class="a">Never commit secrets, bake them into images, or leave them in plaintext Terraform state. Use a dedicated system: HashiCorp Vault (dynamic, short-lived, leased secrets) or cloud-native AWS Secrets Manager / SSM Parameter Store backed by KMS. In Kubernetes, avoid raw Secrets in manifests; inject at runtime via the External Secrets Operator, Vault Agent, or the Secrets Store CSI driver, and enable etcd encryption-at-rest. Principles: encrypt in transit and at rest, rotate automatically, scope by least privilege, audit access. Best of all, prefer identity-based auth (IRSA on EKS, SPIFFE-style workload identity, mTLS) so services authenticate cryptographically instead of passing static keys.</div>
+            <div class="q">Q19: How do you manage secrets across CI/CD and Kubernetes?</div>
+            <div class="a">Never commit secrets, bake them into images, or leave them in plaintext Terraform state. Use a dedicated system: HashiCorp Vault (dynamic, short-lived, leased secrets) or cloud-native AWS Secrets Manager / SSM Parameter Store backed by KMS. In Kubernetes, avoid raw Secrets in manifests; inject at runtime via the External Secrets Operator, Vault Agent, or the Secrets Store CSI driver, and enable etcd encryption-at-rest. Principles: encrypt in transit and at rest, rotate automatically, scope by least privilege, audit access. Best of all, prefer identity-based auth (EKS Pod Identity or IRSA on EKS, SPIFFE-style workload identity, mTLS) so services authenticate cryptographically instead of passing static keys.</div>
         </div>
 
         <div class="qa">
-            <div class="q">20. How does Salesforce run ~250k weekly production changes, and what happened to Spinnaker?</div>
-            <div class="a">Salesforce leaned heavily on Spinnaker for multi-cloud CD, but as Hyperforce grew (2,000+ prod services, fleets over 10,000 instances, ~3 changes/second) they built an internal <strong>Managed Releases (MR)</strong> platform purpose-fit to Hyperforce. MR enforces dev→test→stage→prod with automated evidence gates (coverage, validation) instead of manual sign-off, and uses layered strategies: canary, staggered groups, and a "global" path for emergency break-fixes. A reputation/risk-scoring system orders rollouts so lower-risk instances go first, and a "follow the moon" model releases in off-peak regions first — all to shrink blast radius. Result: only one or two production incidents since 2021 across tens of thousands of releases.</div>
+            <div class="q">Q20: How does Salesforce run 250,000+ weekly production changes, and what happened to Spinnaker?</div>
+            <div class="a">Salesforce started with Spinnaker for multi-cloud CD, but found it couldn't keep up as Hyperforce grew (2,000+ prod services, fleets over 10,000 instances, ~3 changes/second) they built an internal <strong>Managed Releases (MR)</strong> platform purpose-fit to Hyperforce. MR enforces dev→test→stage→prod with automated evidence gates (coverage, validation) instead of manual sign-off, and uses layered strategies: canary, staggered groups, and a "global" path for emergency break-fixes. A reputation/risk-scoring system orders rollouts so lower-risk instances go first, and a "follow the moon" model releases in off-peak regions first — all to shrink blast radius. Salesforce's own figure (Engineering blog, May 2025): since 2021 the MR platform itself has had only one or two production incidents while managing tens of thousands of releases. Quote it as their claim about the platform, not as an incident rate for every change.</div>
         </div>
 
         <!-- Troubleshooting Framework -->
-        <h3>Troubleshooting Framework</h3>
+        <h3 id="troubleshooting-framework">Troubleshooting Framework</h3>
         <div class="card card-info">
             <p><strong>Use this structure in EVERY scenario answer:</strong></p>
             <div class="point">
@@ -453,7 +497,7 @@
         </div>
 
         <!-- Common Scenarios -->
-        <h3>Common Troubleshooting Scenarios</h3>
+        <h3 id="common-troubleshooting-scenarios">Common Troubleshooting Scenarios</h3>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -463,13 +507,13 @@
                 <p><strong>Symptom:</strong> "Average test coverage across all Apex Classes and Triggers is XX%, at least 75% test coverage is required." New classes/triggers show 0%, or tests fail during the run.</p>
                 <p><strong>Causes:</strong></p>
                 <ul>
-                    <li>New Apex without tests, or tests that run lines but contain no <code>System.assert</code> calls</li>
+                    <li>New Apex without tests (or test classes that never call the new code paths)</li>
                     <li><code>RunSpecifiedTests</code> used — each class/trigger must independently reach 75%</li>
                     <li>Test data setup fails in prod (validation rules, required fields, duplicate rules, triggers behave differently)</li>
                     <li>Async code not wrapped in <code>Test.startTest()/stopTest()</code>, so it never runs</li>
                     <li><code>@isTest(SeeAllData=true)</code> tests that passed on sandbox data fail on prod data</li>
                 </ul>
-                <p><strong>Fix:</strong> Full run in sandbox — <code>sf apex run test --test-level RunLocalTests --code-coverage</code>; query <code>ApexCodeCoverageAggregate</code> for uncovered lines. Add real assertions, <code>@testSetup</code> data, and <code>Test.startTest()/stopTest()</code> around async. Ensure org-wide ≥75% AND every trigger &gt;0%. Validate check-only first, then Quick Deploy. Never disable failing required tests to force a pass.</p>
+                <p><strong>Fix:</strong> Full run in sandbox — <code>sf apex run test --test-level RunLocalTests --code-coverage</code>; query <code>ApexCodeCoverageAggregate</code> for uncovered lines. Add tests that exercise the uncovered paths, <code>@testSetup</code> data, and <code>Test.startTest()/stopTest()</code> around async. Assert results too (<code>Assert.areEqual</code>): coverage without assertions passes the 75% gate but proves nothing. Ensure org-wide ≥75% AND every trigger &gt;0%. Validate check-only against production first, then Quick Deploy that validation. Never disable failing required tests to force a pass.</p>
             </div>
         </div>
 
@@ -503,7 +547,7 @@
                     <li>Non-deterministic element ordering between retrieves creates spurious diffs</li>
                     <li>Developers retrieve full, unscoped profiles instead of only their slice</li>
                 </ul>
-                <p><strong>Fix:</strong> Migrate permissions to <strong>permission sets / permission set groups</strong> (small, single-purpose, rarely collide). Use decomposed source format so each object/field/flexipage is its own file. Add a deterministic XML sort on pre-commit (Gearset/Copado normalize this). Retrieve only what you changed; deploy deltas with <code>sfdx-git-delta</code>. Resolve remaining conflicts understanding XML semantics (usually keep both sides' <code>fieldPermissions</code>) and re-validate check-only.</p>
+                <p><strong>Fix:</strong> Migrate permissions to <strong>permission sets / permission set groups</strong> (small, single-purpose, rarely collide). Use source format, which already splits each object into its fields, list views and so on; FlexiPages and profiles stay one file each. Permission sets can be split too with <code>"sourceBehaviorOptions": ["decomposePermissionSetBeta"]</code> in <code>sfdx-project.json</code> (a beta option). Add a deterministic XML sort on pre-commit (Gearset/Copado normalize this). Retrieve only what you changed; deploy deltas with <code>sfdx-git-delta</code>. Resolve remaining conflicts understanding XML semantics (usually keep both sides' <code>fieldPermissions</code>) and re-validate check-only.</p>
             </div>
         </div>
 
@@ -564,8 +608,9 @@
                 <p><strong>Symptom:</strong> <code>sf org login jwt</code> fails with "invalid_grant", "user hasn't approved this consumer", "invalid_client_id", or "audience is invalid"; every downstream deploy step is blocked.</p>
                 <p><strong>Causes:</strong></p>
                 <ul>
-                    <li>Cert/key mismatch — public cert on the connected app doesn't match the signing <code>server.key</code>, or expired</li>
-                    <li>Connected app not pre-authorized — needs "Admin approved users are pre-authorized" AND the user's profile/perm set assigned ⇒ "user hasn't approved this consumer"</li>
+                    <li>Cert/key mismatch — public cert on the External Client App (or older Connected App) doesn't match the signing <code>server.key</code>, or expired</li>
+                    <li>App not pre-authorized — its OAuth policy needs "Admin approved users are pre-authorized" AND the user's profile/perm set assigned ⇒ "user hasn't approved this consumer"</li>
+                    <li>Team tried to create a <strong>new Connected App</strong> for CI and the button is greyed out: since Spring '26 new Connected Apps can't be created (existing ones keep working; Support can re-enable creation). Use an External Client App; keep a Connected App only for a Dev Hub that creates scratch orgs or sandboxes, which still needs one.</li>
                     <li>Wrong Consumer Key; wrong instance/audience (using <code>login.salesforce.com</code> for a sandbox instead of <code>test.salesforce.com</code>) ⇒ "audience is invalid"</li>
                     <li>Private key corrupted in the CI secret (newline/base64 mangling); profile IP/login-hour restrictions; clock skew on the runner</li>
                 </ul>
@@ -585,28 +630,35 @@
                     <li>Some changes are irreversible: deleting a field destroys its data; changing a field type can lose data</li>
                     <li>No prior-release artifact or data backup retained</li>
                 </ul>
-                <p><strong>Fix:</strong> <strong>Forward-fix</strong> is primary: redeploy the previous known-good metadata from a git tag through a fast path (validate + Quick Deploy, valid ~10 days). Use <code>destructiveChanges.xml</code> to remove components that shouldn't exist. For data, restore from backups (Salesforce Backup / Own / Gearset / Weekly Export) — a metadata deploy won't restore records. De-risk future releases with <strong>feature flags</strong> (Custom Metadata/Custom Permissions) so risky changes toggle off without a redeploy; validate against a Full-copy staging sandbox first.</p>
+                <p><strong>Fix:</strong> <strong>Forward-fix</strong> is primary: redeploy the previous known-good metadata from a git tag through a fast path (validate + Quick Deploy, valid ~10 days). Use <code>destructiveChanges.xml</code> to remove components that shouldn't exist. For data, restore from backups (Salesforce Backup &amp; Recover, formerly Own Recover after Salesforce bought Own in November 2024 / Gearset / Weekly Export) — a metadata deploy won't restore records. De-risk future releases with <strong>feature flags</strong> (Custom Metadata/Custom Permissions) so risky changes toggle off without a redeploy; validate against a Full-copy staging sandbox first.</p>
             </div>
         </div>
 
         <!-- Key Commands -->
-        <h3>Key Commands</h3>
+        <h3 id="key-commands">Key Commands</h3>
 
         <div class="code-block">
             <div class="code-header"><span class="filename">Salesforce CLI (sf v2) — deploy, test, auth</span></div>
 <pre>
-# Headless CI auth (JWT bearer flow — connected app + certificate)
+# Headless CI auth (JWT bearer flow — External Client App + certificate;
+# --client-id is the app's consumer key)
 sf org login jwt --client-id &lt;ConsumerKey&gt; --jwt-key-file server.key \
-  --username ci@example.com --instance-url https://test.salesforce.com
+  --username ci@example.com --instance-url https://test.salesforce.com --alias uat
 
 # Validate-only (check-only) deploy with local tests — the pre-release gate
-sf project deploy validate --source-dir force-app --test-level RunLocalTests
+sf project deploy validate --source-dir force-app --test-level RunLocalTests --target-org prod
 
-# Quick Deploy the validated package (skips re-running tests, within 10 days)
-sf project deploy quick --job-id &lt;validationId&gt;
+# Quick Deploy the validated job (skips re-running tests; same org, within 10 days)
+sf project deploy quick --job-id &lt;validationId&gt; --target-org prod
 
 # Delta deploy: build package.xml + destructiveChanges.xml from a git diff
-sfdx sgd:source:delta --to HEAD --from HEAD~1 --output-dir changed/ --generate-delta
+# (sfdx-git-delta 6.x plugin for sf v2; the old "sfdx sgd:source:delta" form is gone)
+# Start from an empty folder: the plugin never deletes files from earlier runs
+sf plugins install sfdx-git-delta
+mkdir -p changed
+sf sgd source delta --from "HEAD~1" --to "HEAD" --output-dir changed --generate-delta
+sf project deploy start --manifest changed/package/package.xml \
+  --post-destructive-changes changed/destructiveChanges/destructiveChanges.xml --target-org uat
 
 # Run Apex tests with coverage; inspect uncovered lines
 sf apex run test --test-level RunLocalTests --code-coverage --result-format human
@@ -621,7 +673,8 @@ sf data import tree --plan Account-plan.json
         <div class="code-block">
             <div class="code-header"><span class="filename">Infra (Flavor 1) — Terraform, Kubernetes, debugging</span></div>
 <pre>
-# Terraform remote state with locking (S3 + DynamoDB) — never local, never in git
+# Terraform remote state with S3-native locking (backend "s3" { use_lockfile = true })
+# — never local, never in git; the DynamoDB lock table is deprecated
 terraform init      # configures backend
 terraform plan      # run in CI as drift detection
 terraform force-unlock &lt;LOCK_ID&gt;   # only after confirming no apply is running
@@ -637,7 +690,7 @@ openssl s_client -connect host:443 -servername host
         </div>
 
         <!-- Behavioral -->
-        <h3>Behavioral &amp; Values Round</h3>
+        <h3 id="behavioral-values-round">Behavioral &amp; Values Round</h3>
         <div class="card card-info">
             Salesforce behavioral interviewing is explicitly <strong>values-driven</strong>. The company recommends <strong>STAR</strong> (Situation, Task, Action, Result — use "I", ~60% on Action, quantify the Result). Best practice for Salesforce specifically: <strong>name the value your story demonstrates</strong>, and end with a metric (mirroring the "Measures" discipline of V2MOM). Prepare ~2 stories per value. These mappings are recommended prep, not an official rubric — but candidates commonly lose ground by treating this as a generic behavioral round.
         </div>
@@ -677,7 +730,7 @@ openssl s_client -connect host:443 -servername host
         </div>
 
         <!-- Skills -->
-        <h3>Skills to Demonstrate</h3>
+        <h3 id="skills-to-demonstrate">Skills to Demonstrate</h3>
         <div class="grid-2">
             <div class="card">
                 <h4>Flavor 1 — Infra / SRE</h4>
@@ -697,21 +750,22 @@ openssl s_client -connect host:443 -servername host
                     <li>Metadata API, <code>package.xml</code> / <code>destructiveChanges.xml</code>, delta deploys</li>
                     <li>Sandbox strategy &amp; seeding; branching &amp; back-promotion; drift control</li>
                     <li>Apex test levels &amp; the 75% coverage gate; Quick Deploy</li>
-                    <li>Copado / Gearset (or Flosum / AutoRABIT); DevOps Center</li>
+                    <li>Copado / Gearset (or Flosum / AutoRABIT); Lifecycle Center (formerly DevOps Center)</li>
+                    <li>External Client Apps for CI auth; Code Analyzer v5 as a quality gate</li>
                     <li>Permission-sets-over-profiles; JWT CI auth; unlocked/2GP packages</li>
                 </ul>
             </div>
         </div>
 
         <!-- Study Resources -->
-        <h3>Study Resources</h3>
+        <h3 id="study-resources">Study Resources</h3>
         <div class="card">
             <ul>
                 <li><strong>Salesforce values &amp; culture:</strong> <a href="https://www.salesforce.com/company/our-values/" target="_blank">salesforce.com/company/our-values</a>; Trailhead "Salesforce Culture and Values" module</li>
                 <li><strong>Interview prep (official):</strong> Trailhead "Strategies for Successful Software Engineer Interviews" → "Take the Remote Programming Test" unit; the Salesforce careers blog "Use the STAR Method to Ace Your Next Job Interview"</li>
                 <li><strong>Hyperforce:</strong> <a href="https://www.salesforce.com/platform/public-cloud-infrastructure/" target="_blank">salesforce.com/platform/public-cloud-infrastructure</a>; Salesforce Engineering blog (service mesh, Managed Releases, K8s optimization); Gearset's Hyperforce migration guide</li>
                 <li><strong>Platform DevOps:</strong> Trailhead "Application Lifecycle and Development Models"; the <a href="https://developer.salesforce.com/docs/metadata-coverage" target="_blank">Metadata Coverage Report</a>; <code>sf</code> CLI command reference; <code>sfdx-git-delta</code>, SFDMU (open source)</li>
-                <li><strong>Tooling:</strong> Copado &amp; Gearset docs; DevOps Center; HackerRank (practice the interface under a timer)</li>
+                <li><strong>Tooling:</strong> Copado &amp; Gearset docs; Lifecycle Center (DevOps Center) and the Trailhead "Set Up Lifecycle Center" module; Salesforce Code Analyzer docs; the sfdx-git-delta README; HackerRank (practice the interface under a timer)</li>
                 <li><strong>Specs to know:</strong> OAuth 2.0 JWT bearer flow (connected apps); Apex test/coverage rules; Terraform state/backends; Kubernetes probes &amp; resource model</li>
             </ul>
         </div>

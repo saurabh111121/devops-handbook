@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Networking | K8s/DevOps/SRE</title>
+    <title>Kubernetes Networking - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes networking: Services, EndpointSlices, traffic policies, kube-proxy nftables, NetworkPolicy, CoreDNS, Gateway API, CNIs and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/networking.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Networking">
+    <meta property="og:description" content="Kubernetes networking: Services, EndpointSlices, traffic policies, kube-proxy nftables, NetworkPolicy, CoreDNS, Gateway API, CNIs and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/networking.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,23 +21,22 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Networking
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Networking</span></nav>
 
     <h1>Kubernetes Networking</h1>
     <p class="subtitle">Complete reference covering the Kubernetes networking model, Services, Ingress, Network Policies, DNS, and CNI plugins -- everything needed for production clusters and interviews.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Gateway API 1.7 · Envoy Gateway 1.10</p>
 
     <!-- ============================================================ -->
     <!-- K8S NETWORKING MODEL -->
     <!-- ============================================================ -->
 
-    <h2>Kubernetes Networking Model</h2>
+    <h2 id="kubernetes-networking-model">Kubernetes Networking Model</h2>
 
     <p>Kubernetes imposes a set of fundamental requirements on the cluster networking implementation. These guarantees simplify the mental model for developers and ensure portability across different environments.</p>
 
     <div class="card card-info">
-        <h4>The Three Guarantees</h4>
+        <h3 id="the-three-guarantees" class="heading-sm">The Three Guarantees</h3>
         <p>1. Every Pod gets its own unique IP address (no manual allocation).</p>
         <p>2. Pods on any node can communicate with all pods on any other node without NAT.</p>
         <p>3. Agents on a node (kubelet, system daemons) can communicate with all pods on that node.</p>
@@ -128,11 +136,11 @@
     <!-- SERVICES -->
     <!-- ============================================================ -->
 
-    <h2>Services</h2>
+    <h2 id="services">Services</h2>
 
     <p>Services provide a stable networking abstraction over a set of pods. Since pod IPs are ephemeral, Services offer a permanent virtual IP (ClusterIP) and DNS name that routes traffic to healthy pods matching a label selector.</p>
 
-    <h3>ClusterIP (Default)</h3>
+    <h3 id="clusterip-default">ClusterIP (Default)</h3>
 
     <div class="point">
         <div class="point-num">1</div>
@@ -149,7 +157,7 @@
     <div class="point">
         <div class="point-num">3</div>
         <div class="point-content">
-            <span class="point-title">Load Balancing:</span> kube-proxy programs iptables/IPVS rules to distribute traffic across all healthy endpoints (pods matching the selector). In iptables mode, the distribution is random probability-based; in IPVS mode, you can choose round-robin, least-connections, etc.
+            <span class="point-title">Load Balancing:</span> kube-proxy programs kernel rules to distribute traffic across all healthy endpoints (pods matching the selector). It has three Linux modes: <code>iptables</code> (still the default in Kubernetes 1.38), <code>nftables</code> (GA since 1.33, needs kernel 5.13+, much faster rule updates in large clusters; the recommended replacement for ipvs) and <code>ipvs</code> (deprecated since 1.35; the upstream docs say it is disabled by default from 1.40 and removed in 1.43). In iptables and nftables modes the backend is picked at random. Set the mode explicitly in the kube-proxy config so an upgrade cannot change it under you. eBPF dataplanes such as Cilium can replace kube-proxy entirely (see "kube-proxy Modes and eBPF" under Advanced Networking below).
         </div>
     </div>
     <div class="point">
@@ -199,7 +207,7 @@ spec:
         </pre>
     </div>
 
-    <h3>NodePort</h3>
+    <h3 id="nodeport">NodePort</h3>
 
     <div class="point">
         <div class="point-num green">1</div>
@@ -222,7 +230,7 @@ spec:
     <div class="point">
         <div class="point-num green">4</div>
         <div class="point-content">
-            <span class="point-title">Source IP Caveat:</span> By default, NodePort traffic arriving at a node without a local pod is forwarded to another node, causing SNAT (the original source IP is lost). Set <code>externalTrafficPolicy: Local</code> to preserve source IP (but lose even load distribution).
+            <span class="point-title">Source IP Caveat:</span> By default, NodePort traffic arriving at a node without a local pod is forwarded to another node, causing SNAT (the original source IP is lost). Set <code>externalTrafficPolicy: Local</code> to preserve source IP, but then traffic sent to a node with no ready local endpoint is dropped (and load is spread per node, not per pod). That is safe behind a load balancer that health-checks the Service's <code>healthCheckNodePort</code>, but not for clients that hit node IPs directly.
         </div>
     </div>
     <div class="point">
@@ -264,11 +272,14 @@ spec:
       port: 443
       targetPort: 3443
       nodePort: 30443
-  externalTrafficPolicy: Local   # Preserve source IP (skip extra hop)
+  # externalTrafficPolicy defaults to Cluster: any node forwards to any pod.
+  # "Local" preserves the client IP but drops traffic on nodes without a ready
+  # local pod, so only use it behind an LB that health-checks the nodes.
+  externalTrafficPolicy: Cluster
         </pre>
     </div>
 
-    <h3>LoadBalancer</h3>
+    <h3 id="loadbalancer">LoadBalancer</h3>
 
     <div class="point">
         <div class="point-num purple">1</div>
@@ -297,7 +308,7 @@ spec:
     <div class="point">
         <div class="point-num purple">5</div>
         <div class="point-content">
-            <span class="point-title">Annotations for Configuration:</span> Cloud-specific behavior is configured via annotations (e.g., <code>service.beta.kubernetes.io/aws-load-balancer-type: nlb</code> for AWS NLB, or <code>service.beta.kubernetes.io/aws-load-balancer-internal: "true"</code> for internal-only LBs).
+            <span class="point-title">Annotations for Configuration:</span> Cloud-specific behavior is configured via annotations, and the keys depend on which controller provisions the LB. On EKS the standard is the AWS Load Balancer Controller: <code>service.beta.kubernetes.io/aws-load-balancer-type: external</code> (or <code>spec.loadBalancerClass: service.k8s.aws/nlb</code>) creates an NLB, and <code>service.beta.kubernetes.io/aws-load-balancer-scheme: internal</code> makes it internal-only. The older <code>aws-load-balancer-type: nlb</code> value is handled by the legacy in-tree cloud provider.
         </div>
     </div>
 
@@ -317,10 +328,12 @@ metadata:
   labels:
     app: api-gateway
   annotations:
-    # AWS-specific: use Network Load Balancer instead of Classic
-    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    # AWS Load Balancer Controller: provision a Network Load Balancer
+    service.beta.kubernetes.io/aws-load-balancer-type: "external"
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"   # Route straight to pod IPs
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
     # Enable cross-zone load balancing
-    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    service.beta.kubernetes.io/aws-load-balancer-attributes: "load_balancing.cross_zone.enabled=true"
     # Attach SSL certificate from ACM
     service.beta.kubernetes.io/aws-load-balancer-ssl-cert: "arn:aws:acm:us-east-1:123456789:certificate/abc-123"
     # SSL negotiation policy
@@ -334,7 +347,9 @@ spec:
       protocol: TCP
       port: 443              # External LB port
       targetPort: 8443       # Container port
-  externalTrafficPolicy: Local   # Preserve client source IP
+  # With ip targets the NLB sends straight to pods and keeps the client IP;
+  # externalTrafficPolicy only matters for instance (NodePort) targets
+  externalTrafficPolicy: Local
   # Restrict access to specific CIDR ranges
   loadBalancerSourceRanges:
     - 10.0.0.0/8
@@ -342,7 +357,7 @@ spec:
         </pre>
     </div>
 
-    <h3>ExternalName</h3>
+    <h3 id="externalname">ExternalName</h3>
 
     <div class="point">
         <div class="point-num orange">1</div>
@@ -397,7 +412,7 @@ spec:
         </pre>
     </div>
 
-    <h3>Headless Service</h3>
+    <h3 id="headless-service">Headless Service</h3>
 
     <div class="point">
         <div class="point-num red">1</div>
@@ -420,7 +435,7 @@ spec:
     <div class="point">
         <div class="point-num red">4</div>
         <div class="point-content">
-            <span class="point-title">No kube-proxy Involvement:</span> Since there is no VIP, kube-proxy does not create any iptables/IPVS rules for headless services. Traffic goes directly from client to pod without kernel-level load balancing.
+            <span class="point-title">No kube-proxy Involvement:</span> Since there is no VIP, kube-proxy does not create any iptables/nftables rules for headless services. Traffic goes directly from client to pod without kernel-level load balancing.
         </div>
     </div>
     <div class="point">
@@ -463,7 +478,7 @@ spec:
         </pre>
     </div>
 
-    <h3>Service Traffic Flow and Endpoints</h3>
+    <h3 id="service-traffic-flow-and-endpoints">Service Traffic Flow and Endpoints</h3>
 
     <div class="diagram">
         <div class="diagram-label">Service Traffic Flow (ClusterIP with iptables mode)</div>
@@ -479,7 +494,7 @@ spec:
 │           │ 2. Connect to 10.96.45.12:80                                             │
 │           ▼                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────────┐            │
-│  │                         iptables / IPVS Rules                         │            │
+│  │                       iptables / nftables Rules                       │            │
 │  │                        (programmed by kube-proxy)                     │            │
 │  │                                                                       │            │
 │  │  DNAT: 10.96.45.12:80 → one of:                                      │            │
@@ -513,18 +528,73 @@ spec:
 
     <div class="card card-info">
         <h4>Endpoints and EndpointSlices</h4>
-        <p><strong>Endpoints (legacy):</strong> A single Endpoints object per Service that lists all pod IPs. Becomes a bottleneck with many pods because any change requires updating the entire object.</p>
+        <p><strong>Endpoints (deprecated since v1.33):</strong> A single Endpoints object per Service that lists all pod IPs. Becomes a bottleneck with many pods because any change requires updating the entire object. The API still works, but <code>kubectl get endpoints</code> now prints a deprecation warning; use EndpointSlices in scripts and troubleshooting.</p>
         <p><strong>EndpointSlices (preferred, default since 1.21):</strong> Splits endpoints into multiple smaller objects (max 100 endpoints per slice by default). Enables efficient updates -- only the changed slice is transmitted. Supports dual-stack (IPv4 + IPv6) and topology hints for zone-aware routing.</p>
         <p><strong>How they work:</strong> The EndpointSlice controller watches pods matching the service selector. When a pod becomes Ready (passes readiness probe), it is added to an EndpointSlice. When NotReady or deleted, it is removed. kube-proxy watches EndpointSlices to update its routing rules.</p>
     </div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">endpointslice-check.sh</span>
+            <span class="tag tag-blue">kubectl</span>
+        </div>
+        <pre>
+# List the EndpointSlices behind a Service (they carry this label)
+kubectl get endpointslices -n production -l kubernetes.io/service-name=backend
+
+# See each endpoint's address and ready/serving/terminating conditions
+kubectl get endpointslices -n production -l kubernetes.io/service-name=backend -o yaml
+        </pre>
+    </div>
+
+    <h3 id="traffic-policies-and-traffic-distribution">Traffic Policies and Traffic Distribution</h3>
+
+    <p>By default a Service spreads connections evenly over every ready endpoint in the cluster, whichever zone or node they are in. Three fields change that. They answer different questions, so it is worth knowing which one to reach for.</p>
+
+    <table>
+        <tr><th>Field</th><th>Applies to</th><th>Values</th><th>Effect</th></tr>
+        <tr><td><code>externalTrafficPolicy</code></td><td>Traffic from outside (NodePort, LoadBalancer)</td><td><code>Cluster</code> (default), <code>Local</code></td><td><code>Local</code> keeps the client IP and uses only endpoints on the receiving node; a node with none drops the traffic.</td></tr>
+        <tr><td><code>internalTrafficPolicy</code></td><td>Traffic from pods to the ClusterIP</td><td><code>Cluster</code> (default), <code>Local</code></td><td><code>Local</code> uses only endpoints on the client's own node (for example a per-node agent run as a DaemonSet). With no local endpoint, the traffic is dropped, not sent elsewhere.</td></tr>
+        <tr><td><code>trafficDistribution</code></td><td>Both, as a preference</td><td><code>PreferSameZone</code>, <code>PreferSameNode</code> (<code>PreferClose</code> is the older name for <code>PreferSameZone</code>)</td><td>Prefers endpoints in the client's zone or on its node, and falls back to the rest of the cluster when there are none, so nothing is dropped.</td></tr>
+    </table>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">service-traffic-distribution.yaml</span>
+            <span class="tag tag-blue">ClusterIP</span>
+        </div>
+        <pre>
+# Keep traffic in the caller's zone when possible: lower latency and no
+# cross-zone data-transfer charges, with fallback to other zones
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: production
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+  trafficDistribution: PreferSameZone
+        </pre>
+    </div>
+
+    <p>Points to know: a <code>Local</code> traffic policy takes precedence over <code>trafficDistribution</code>, and the older <code>service.kubernetes.io/topology-mode: Auto</code> annotation (topology-aware routing) takes precedence over the field if both are set. Zone preference only helps when each zone has enough endpoints for its share of traffic: with 6 replicas packed into one zone, the other zones' clients all fall back to that zone, and a sudden failover can overload the few local pods. Spread replicas with topology spread constraints when you turn it on.</p>
 
     <!-- ============================================================ -->
     <!-- INGRESS -->
     <!-- ============================================================ -->
 
-    <h2>Ingress</h2>
+    <h2 id="ingress">Ingress</h2>
 
     <p>Ingress provides Layer 7 (HTTP/HTTPS) routing to services within the cluster. It consolidates routing rules into a single resource, allowing you to expose multiple services behind one external IP with path-based and host-based routing.</p>
+
+    <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+
+    <p>The Ingress API itself is still served and works with any maintained controller. The <code>nginx.ingress.kubernetes.io/*</code> annotations below are kept because many existing clusters still run ingress-nginx; for a new setup, see "Gateway API Example and Migrating from Ingress" under Advanced Networking below.</p>
 
     <div class="point">
         <div class="point-num">1</div>
@@ -535,7 +605,7 @@ spec:
     <div class="point">
         <div class="point-num">2</div>
         <div class="point-content">
-            <span class="point-title">Ingress Controller Required:</span> The Ingress resource is just a specification -- it does nothing without a controller. Popular controllers: ingress-nginx, Traefik, HAProxy, AWS Load Balancer Controller, Istio Gateway. Each interprets Ingress rules and configures the underlying proxy. Note: the community ingress-nginx project was retired in March 2026 (no further releases or security patches) -- the nginx annotations below are shown for existing clusters; for new work, migrate to Gateway API or another maintained controller.
+            <span class="point-title">Ingress Controller Required:</span> The Ingress resource is just a specification -- it does nothing without a controller. Common controllers: Traefik, HAProxy, AWS Load Balancer Controller (provisions an ALB), F5 NGINX Ingress Controller, Istio, and the retired community ingress-nginx in older clusters. Each interprets Ingress rules and configures the underlying proxy.
         </div>
     </div>
     <div class="point">
@@ -649,21 +719,14 @@ spec:
             <span class="tag tag-green">TLS Termination</span>
         </div>
         <pre>
-# TLS Secret containing the certificate and private key
-apiVersion: v1
-kind: Secret
-metadata:
-  name: tls-secret-example
-  namespace: production
-type: kubernetes.io/tls
-data:
-  # Base64-encoded certificate and key
-  # Generate with: kubectl create secret tls tls-secret-example \
-  #   --cert=path/to/tls.crt --key=path/to/tls.key
-  tls.crt: LS0tLS1CRUdJTi...    # base64 encoded cert chain
-  tls.key: LS0tLS1CRUdJTi...    # base64 encoded private key
----
-# Ingress with TLS termination
+# Ingress with TLS termination, certificate issued by cert-manager.
+# cert-manager watches the cluster-issuer annotation, creates a Certificate
+# for the hosts below and writes (and renews) the Secret named in
+# tls.secretName. Do not also create that Secret by hand: cert-manager
+# would overwrite it.
+# Without cert-manager: remove the annotation and create the Secret yourself:
+#   kubectl create secret tls tls-secret-example -n production \
+#     --cert=path/to/tls.crt --key=path/to/tls.key
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -685,7 +748,7 @@ spec:
     - hosts:
         - api.example.com
         - app.example.com
-      secretName: tls-secret-example    # Secret must be in same namespace
+      secretName: tls-secret-example    # Created by cert-manager; same namespace as the Ingress
   rules:
     - host: api.example.com
       http:
@@ -724,17 +787,17 @@ spec:
                        │
                        ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│                      Ingress Controller (nginx/traefik)                       │
-│                      (Runs as pods in the cluster)                            │
+│                      Ingress Controller (nginx/traefik)                      │
+│                        (Runs as pods in the cluster)                         │
 │                                                                              │
 │  ┌─────────────────────────────────────────────────────────────────────┐     │
-│  │                        Ingress Rules Engine                          │     │
+│  │                         Ingress Rules Engine                        │     │
 │  │                                                                     │     │
-│  │  Host: api.example.com        Host: app.example.com                 │     │
-│  │  ┌─────────────────────┐      ┌─────────────────────┐              │     │
-│  │  │ /v1 → api-v1:80    │      │ /    → frontend:80  │              │     │
-│  │  │ /v2 → api-v2:80    │      │ /api → backend:80   │              │     │
-│  │  └─────────┬───────────┘      └──────────┬──────────┘              │     │
+│  │  Host: api.example.com         Host: app.example.com                │     │
+│  │  ┌─────────────────────┐       ┌─────────────────────────────┐      │     │
+│  │  │ /v1 → api-v1:80     │       │ /       → frontend:80       │      │     │
+│  │  │ /v2 → api-v2:80     │       │ /static → static-assets:80  │      │     │
+│  │  └─────────┬───────────┘       └──────────┬──────────────────┘      │     │
 │  └────────────┼──────────────────────────────┼─────────────────────────┘     │
 │               │                              │                               │
 └───────────────┼──────────────────────────────┼───────────────────────────────┘
@@ -757,7 +820,7 @@ spec:
     <!-- NETWORK POLICIES -->
     <!-- ============================================================ -->
 
-    <h2>Network Policies</h2>
+    <h2 id="network-policies">Network Policies</h2>
 
     <p>Network Policies are Kubernetes resources that control traffic flow at the IP/port level (L3/L4) between pods, namespaces, and external endpoints. They act as a firewall for pod communication within the cluster.</p>
 
@@ -768,7 +831,7 @@ spec:
     <div class="point">
         <div class="point-num">1</div>
         <div class="point-content">
-            <span class="point-title">Default Allow-All:</span> By default, Kubernetes has NO network restrictions. All pods can communicate with all other pods across all namespaces. Network Policies add restrictions -- they are additive and whitelist-based (deny by default, then allow specific traffic).
+            <span class="point-title">Default Allow-All:</span> By default, Kubernetes has NO network restrictions. All pods can communicate with all other pods across all namespaces. Network Policies are additive allow-lists: a pod becomes default-deny (for the direction a policy covers) only once some policy selects it, and from then on only the traffic that some policy allows gets through.
         </div>
     </div>
     <div class="point">
@@ -870,7 +933,7 @@ spec:
               app: prometheus
       ports:
         - protocol: TCP
-          port: 9090         # Metrics port
+          port: 9102         # Metrics port
     # Rule 3: Allow from specific external CIDR (corporate network)
     - from:
         - ipBlock:
@@ -946,8 +1009,98 @@ spec:
         </pre>
     </div>
 
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">allow-frontend-and-database.yaml</span>
+            <span class="tag tag-green">Allow Both Sides</span>
+        </div>
+        <pre>
+# With default-deny on BOTH directions, every hop needs two rules: egress
+# on the sender and ingress on the receiver. allow-backend-ingress covers
+# frontend -> backend on the backend side; the first two cover the frontend
+# side, and the third lets the database accept the backend's connections.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-ingress
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+      tier: web
+  policyTypes:
+    - Ingress
+  ingress:
+    # Traffic from the ingress controller pods (in their own namespace)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-egress
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+      tier: web
+  policyTypes:
+    - Egress
+  egress:
+    # DNS (UDP and TCP)
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The backend API
+    - to:
+        - podSelector:
+            matchLabels:
+              app: backend
+              tier: api
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-database-ingress
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: postgresql
+      tier: database
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: backend
+              tier: api
+      ports:
+        - protocol: TCP
+          port: 5432
+        </pre>
+    </div>
+
     <div class="diagram">
-        <div class="diagram-label">Network Policy -- Allowed vs Blocked Traffic</div>
+        <div class="diagram-label">Network Policy -- Allowed vs Blocked Traffic (all policies above applied)</div>
         <pre>
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │  Namespace: production (default-deny-all applied)                                      │
@@ -967,7 +1120,7 @@ spec:
 │                                                             ▼                          │
 │                                                    ┌──────────────────┐                │
 │                                                    │  database pods   │                │
-│                                                    │  (app=postgres)  │                │
+│                                                    │ (app=postgresql) │                │
 │                                                    └──────────────────┘                │
 │                                                                                        │
 │  ╔═══════════════════════════════════════════════════╗                                  │
@@ -983,7 +1136,7 @@ spec:
 │  ┌─────────────────────────────────────────────────┐                                   │
 │  │  Namespace: monitoring (ALLOWED via namespaceSelector)                              │
 │  │  ┌─────────────────┐                            │                                   │
-│  │  │  Prometheus      │── scrape :9090 ─────────────────────▶ backend pods            │
+│  │  │  Prometheus      │── scrape :9102 ─────────────────────▶ backend pods            │
 │  │  │  (app=prometheus)│   ALLOWED                 │                                   │
 │  │  └─────────────────┘                            │                                   │
 │  └─────────────────────────────────────────────────┘                                   │
@@ -995,7 +1148,7 @@ spec:
     <!-- DNS -->
     <!-- ============================================================ -->
 
-    <h2>DNS (CoreDNS)</h2>
+    <h2 id="dns-coredns">DNS (CoreDNS)</h2>
 
     <p>Kubernetes clusters run a DNS server (CoreDNS) that automatically creates DNS records for Services and Pods. This enables service discovery by name rather than IP address.</p>
 
@@ -1026,7 +1179,7 @@ spec:
     <div class="point">
         <div class="point-num">5</div>
         <div class="point-content">
-            <span class="point-title">Corefile Configuration:</span> CoreDNS is configured via a ConfigMap named <code>coredns</code> in kube-system. The Corefile supports plugins for caching, forwarding to upstream DNS, custom zone files, and health checking. Changes to the ConfigMap are auto-reloaded.
+            <span class="point-title">Corefile Configuration:</span> CoreDNS is configured via a ConfigMap named <code>coredns</code> in kube-system. The Corefile supports plugins for caching, forwarding to upstream DNS, custom zone files, and health checking. Changes to the ConfigMap are reloaded automatically only when the Corefile includes the <code>reload</code> plugin (kubeadm adds it by default), and it can take a minute or two for the kubelet to sync the updated ConfigMap into the CoreDNS pods.
         </div>
     </div>
     <div class="point">
@@ -1042,7 +1195,7 @@ spec:
         </div>
     </div>
 
-    <h3>Debugging DNS</h3>
+    <h3 id="debugging-dns">Debugging DNS</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1051,7 +1204,10 @@ spec:
         </div>
         <pre>
 # Deploy a debug pod with DNS tools
-kubectl run dns-debug --image=busybox:1.36 --restart=Never -- sleep 3600
+# agnhost is the image the official Kubernetes DNS debugging guide uses; it
+# ships nslookup and dig. (nicolaka/netshoot:v0.17 is a fuller toolbox.)
+# Avoid tutum/dnsutils: it has not been updated in years.
+kubectl run dns-debug --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --restart=Never -- pause
 
 # Verify DNS resolution for a service in the same namespace
 kubectl exec dns-debug -- nslookup backend-api
@@ -1086,10 +1242,9 @@ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
 # Check CoreDNS ConfigMap
 kubectl get configmap coredns -n kube-system -o yaml
 
-# Test with dig for more detailed output (requires dnsutils image)
-kubectl run dig-debug --image=tutum/dnsutils --restart=Never -- sleep 3600
-kubectl exec dig-debug -- dig backend-api.production.svc.cluster.local +short
-kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.local A
+# Test with dig for more detailed output (same debug pod)
+kubectl exec dns-debug -- dig backend-api.production.svc.cluster.local +short
+kubectl exec dns-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.local A
         </pre>
     </div>
 
@@ -1097,9 +1252,9 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
     <!-- ADVANCED NETWORKING -->
     <!-- ============================================================ -->
 
-    <h2>Advanced Networking</h2>
+    <h2 id="advanced-networking">Advanced Networking</h2>
 
-    <h3>CNI Plugin Comparison</h3>
+    <h3 id="cni-plugin-comparison">CNI Plugin Comparison</h3>
 
     <table>
         <thead>
@@ -1108,7 +1263,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
                 <th>Calico</th>
                 <th>Cilium</th>
                 <th>Flannel</th>
-                <th>Weave Net (unmaintained)</th>
+                <th>AWS VPC CNI</th>
             </tr>
         </thead>
         <tbody>
@@ -1117,49 +1272,49 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
                 <td>BGP (L3) or VXLAN overlay</td>
                 <td>eBPF (kernel-level)</td>
                 <td>VXLAN overlay</td>
-                <td>VXLAN + sleeve fallback</td>
+                <td>No overlay: pods get VPC IP addresses from the node's ENIs</td>
             </tr>
             <tr>
                 <td><strong>Network Policy</strong></td>
                 <td>Full support + extended policies</td>
                 <td>Full + L7 policies (HTTP)</td>
                 <td>Not supported (needs Calico addon)</td>
-                <td>Full support</td>
+                <td>Standard NetworkPolicy, once its network policy agent is enabled</td>
             </tr>
             <tr>
                 <td><strong>Performance</strong></td>
                 <td>High (native routing with BGP)</td>
                 <td>Highest (eBPF bypasses iptables)</td>
                 <td>Good (simple overlay)</td>
-                <td>Moderate (encryption overhead)</td>
+                <td>High (native VPC routing)</td>
             </tr>
             <tr>
                 <td><strong>Encryption</strong></td>
                 <td>WireGuard (since 3.13)</td>
                 <td>WireGuard or IPsec</td>
                 <td>IPsec (optional)</td>
-                <td>Built-in (sleeve)</td>
+                <td>None in the CNI (use instance-level encryption in transit or a mesh)</td>
             </tr>
             <tr>
                 <td><strong>Observability</strong></td>
                 <td>Flow logs, Prometheus metrics</td>
                 <td>Hubble UI, flow visibility, service maps</td>
                 <td>Minimal</td>
-                <td>Basic metrics</td>
+                <td>VPC Flow Logs, CNI metrics</td>
             </tr>
             <tr>
                 <td><strong>Scalability</strong></td>
                 <td>Excellent (1000s of nodes)</td>
                 <td>Excellent (eBPF efficiency)</td>
                 <td>Good (simple architecture)</td>
-                <td>Moderate (gossip protocol)</td>
+                <td>Pods per node limited by ENI and IP limits (prefix delegation raises them)</td>
             </tr>
             <tr>
                 <td><strong>Complexity</strong></td>
                 <td>Medium-High (many config options)</td>
                 <td>Medium-High (requires Linux 5.10+ or equivalent, e.g. RHEL 8.10's 4.18)</td>
                 <td>Low (minimal config)</td>
-                <td>Low-Medium</td>
+                <td>Low on EKS (the default CNI)</td>
             </tr>
             <tr>
                 <td><strong>kube-proxy Replacement</strong></td>
@@ -1173,12 +1328,14 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
                 <td>Enterprise, multi-cloud, hybrid</td>
                 <td>Modern clusters, security-first, observability</td>
                 <td>Simple setups, learning, dev</td>
-                <td>Small clusters, easy encryption</td>
+                <td>EKS clusters that want pods as first-class VPC citizens</td>
             </tr>
         </tbody>
     </table>
 
-    <h3>Gateway API Overview</h3>
+    <p>Weave Net, often listed in older comparisons, is no longer maintained; do not choose it for new clusters. Antrea (Open vSwitch based) is another maintained option.</p>
+
+    <h3 id="gateway-api-overview">Gateway API Overview</h3>
 
     <div class="card card-info">
         <h4>Gateway API -- The Future of Kubernetes Ingress</h4>
@@ -1200,7 +1357,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
     <div class="point">
         <div class="point-num">3</div>
         <div class="point-content">
-            <span class="point-title">Advanced Features:</span> Header-based routing, request mirroring, traffic splitting (canary), URL rewrites, request/response header modification -- all expressible in the core API without implementation-specific annotations.
+            <span class="point-title">Advanced Features:</span> Header-based routing, request mirroring, traffic splitting (canary), URL rewrites, request/response header modification -- all expressible in the standard API without implementation-specific annotations. Not every implementation supports all of them: features such as mirroring and URL rewrites are "Extended" conformance, so check your implementation's conformance report. The current release line is v1.7; HTTPRoute and GRPCRoute are GA, and TCPRoute and UDPRoute graduated to GA (v1) in v1.6.
         </div>
     </div>
     <div class="point">
@@ -1216,37 +1373,153 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
         </div>
     </div>
 
+    <h3 id="gateway-api-example-and-migrating-from-ingress">Gateway API Example and Migrating from Ingress</h3>
+
+    <p>A complete setup has three layers, each usually owned by a different team: the platform team installs an implementation and its GatewayClass, the cluster operator creates a Gateway (the listeners, ports and certificates), and each app team attaches HTTPRoutes from its own namespace. This example uses Envoy Gateway v1.10.1 and sends 90% of traffic to v1 and 10% to a v2 canary.</p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">install-gateway.sh</span>
+            <span class="tag tag-blue">Install</span>
+        </div>
+        <pre>
+# Envoy Gateway's install manifest includes the Gateway API CRDs it needs
+kubectl apply --server-side -f https://github.com/envoyproxy/gateway/releases/download/v1.10.1/install.yaml
+
+# Other implementations: install the standard-channel CRDs first, unless their docs say they bundle them
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+
+kubectl get crd gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io
+        </pre>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">gateway-httproute.yaml</span>
+            <span class="tag tag-purple">Gateway API</span>
+        </div>
+        <pre>
+# 1. GatewayClass: which controller implements Gateways of this class
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+# 2. Gateway: one shared entry point, owned by the platform team
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: gateway-infra
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.example.com"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: wildcard-example-com    # kubernetes.io/tls Secret in gateway-infra
+      allowedRoutes:
+        namespaces:
+          from: Selector                # Only namespaces labelled for this Gateway
+          selector:
+            matchLabels:
+              gateway-access: public
+---
+# 3. HTTPRoute: owned by the app team, in its own namespace
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  namespace: production               # This namespace has label gateway-access=public
+spec:
+  parentRefs:
+    - name: public
+      namespace: gateway-infra
+      sectionName: https
+  hostnames:
+    - api.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+      backendRefs:
+        - name: api-v1
+          port: 80
+          weight: 90                  # 90% of requests
+        - name: api-v2
+          port: 80
+          weight: 10                  # 10% canary
+        </pre>
+    </div>
+
+    <p>Check that it took effect with <code>kubectl get gateway public -n gateway-infra</code> (the Gateway should show an address and <code>PROGRAMMED True</code>) and <code>kubectl describe httproute api -n production</code>: the route's <code>status.parents</code> conditions say whether the Gateway accepted it and whether its backends resolved. A route in a namespace without the label is rejected there, not silently ignored.</p>
+
+    <p><strong>Moving off ingress-nginx.</strong> The <code>ingress2gateway</code> tool (kubernetes-sigs) reads Ingress objects and their ingress-nginx annotations and prints equivalent Gateway API resources: run <code>ingress2gateway print --providers=ingress-nginx -A</code> against a cluster, or add <code>--input-file ingress.yaml</code> to convert files. Treat the output as a first draft: review it, apply it next to the old Ingress, test with the new Gateway's address, then move DNS over and delete the Ingress. Annotations with no Gateway API equivalent (rate limits, custom snippets) become implementation policies, such as Envoy Gateway's BackendTrafficPolicy, so the tool warns about them instead of converting them.</p>
+
+    <h3 id="kube-proxy-modes-and-ebpf">kube-proxy Modes and eBPF</h3>
+
+    <table>
+        <tr><th>Mode</th><th>Status (Kubernetes 1.38)</th><th>How it works</th><th>Use when</th></tr>
+        <tr><td><code>iptables</code></td><td>Default on Linux</td><td>One chain of rules per Service and endpoint; a change rewrites large parts of the table</td><td>Small and medium clusters, and nodes with kernels older than 5.13</td></tr>
+        <tr><td><code>nftables</code></td><td>GA since 1.33; recommended</td><td>Set and map lookups instead of long rule chains, and incremental updates</td><td>New clusters on kernel 5.13+, and large clusters where iptables updates are slow</td></tr>
+        <tr><td><code>ipvs</code></td><td>Deprecated since 1.35</td><td>Kernel IPVS load balancer with its own scheduling algorithms</td><td>Existing clusters only; plan the move to nftables</td></tr>
+        <tr><td>eBPF dataplane (no kube-proxy)</td><td>Provided by the CNI (Cilium, Calico eBPF)</td><td>Service lookups in eBPF maps attached to sockets and interfaces</td><td>When you already run that CNI and want its performance, observability and policy features</td></tr>
+    </table>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">kube-proxy-config.yaml</span>
+            <span class="tag tag-blue">KubeProxyConfiguration</span>
+        </div>
+        <pre>
+# kube-proxy configuration file (in kubeadm clusters it lives in the
+# kube-proxy ConfigMap in kube-system; restart the kube-proxy pods after editing)
+apiVersion: kubeproxy.config.k8s.io/v1alpha1
+kind: KubeProxyConfiguration
+mode: nftables          # Set explicitly; an empty value means the platform default (iptables)
+        </pre>
+    </div>
+
+    <p>Moving from iptables or ipvs to nftables: switch a few nodes first and test NodePorts and any tooling that reads iptables rules directly, because in nftables mode kube-proxy writes nothing to iptables. One behaviour difference to know: iptables mode accepts NodePort connections on <code>127.0.0.1</code>, while nftables mode does so only with the <code>KubeProxyNFTablesLocalhostNodePorts</code> feature gate (beta and on by default from 1.38), so on 1.37 and older, anything that calls <code>localhost:&lt;nodePort&gt;</code> on a node breaks after the switch. When moving to an eBPF dataplane instead, the CNI's documentation describes removing the kube-proxy DaemonSet; the CNI then needs the API server address directly, because there is no kube-proxy to provide the <code>kubernetes</code> Service.</p>
+
     <!-- ============================================================ -->
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>Interview Questions and Answers</h2>
+    <h2 id="interview-questions-and-answers">Interview Questions and Answers</h2>
 
     <div class="qa">
         <div class="q">Q1: How does Kubernetes Service routing actually work at the kernel level?</div>
         <div class="a">
-            <strong>Through iptables DNAT rules or IPVS virtual servers programmed by kube-proxy.</strong> When a pod sends traffic to a Service ClusterIP, the packet hits iptables rules before leaving the node. These rules perform DNAT (Destination NAT), rewriting the destination IP from the ClusterIP to a randomly selected backend pod IP. The response traffic is automatically un-DNAT'd. In IPVS mode, the kernel's built-in load balancer handles this more efficiently using hash tables. The kube-proxy process watches the API server for Service/EndpointSlice changes and reprograms these rules accordingly.
+            <p><strong>Through DNAT rules programmed by kube-proxy (iptables or nftables), or by an eBPF dataplane that replaces kube-proxy.</strong> When a pod sends traffic to a Service ClusterIP, the packet hits kernel rules before leaving the node. These rules perform DNAT (Destination NAT), rewriting the destination IP from the ClusterIP to a randomly selected backend pod IP. The response traffic is automatically un-DNAT'd via conntrack. kube-proxy has three Linux modes: iptables (still the default in 1.38), nftables (GA since 1.33, needs kernel 5.13+, the recommended choice, much faster rule updates in large clusters) and ipvs (deprecated since 1.35, off by default from 1.40, removal planned for 1.43). Set the mode explicitly so an upgrade does not change it. eBPF replacements such as Cilium skip these rules altogether and do the lookup in eBPF maps. The kube-proxy process watches the API server for Service/EndpointSlice changes and reprograms these rules accordingly.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q2: What is the difference between Ingress and a LoadBalancer Service? When would you use each?</div>
         <div class="a">
-            <strong>LoadBalancer = L4 (one service per LB), Ingress = L7 (many services per LB).</strong> A LoadBalancer service provisions one cloud load balancer per service -- expensive at scale but simple and supports any TCP/UDP protocol. Ingress provides L7 routing (host/path-based) allowing many services to share a single load balancer -- cost-effective but limited to HTTP/HTTPS. Use LoadBalancer for non-HTTP protocols (databases, MQTT, raw TCP/UDP), and Ingress for HTTP-based microservices. In practice, the Ingress controller itself runs behind a LoadBalancer service.
+            <p><strong>LoadBalancer = L4 (one service per LB), Ingress = L7 (many services per LB).</strong> A LoadBalancer service provisions one cloud load balancer per service -- expensive at scale but simple and supports any TCP/UDP protocol. Ingress provides L7 routing (host/path-based) allowing many services to share a single load balancer -- cost-effective but limited to HTTP/HTTPS. Use LoadBalancer for non-HTTP protocols (databases, MQTT, raw TCP/UDP), and Ingress for HTTP-based microservices. In practice, the Ingress controller itself runs behind a LoadBalancer service. Gateway API is the successor to Ingress: one Gateway can serve many HTTPRoutes and also TCP, UDP and gRPC routes.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q3: How do you implement zero-trust networking in Kubernetes with Network Policies?</div>
         <div class="a">
-            <strong>Start with default-deny, then explicitly allow required traffic paths.</strong> Step 1: Apply a default-deny NetworkPolicy (empty podSelector, both Ingress and Egress policyTypes, no rules) in every namespace. Step 2: Allow DNS egress to kube-dns (otherwise nothing works). Step 3: For each service, create policies allowing only the specific ingress from known callers and egress to known dependencies. Step 4: Use namespace labels to restrict cross-namespace traffic. Step 5: Use ipBlock with exceptions for external traffic. This ensures every allowed path is explicitly documented and auditable.
+            <p><strong>Start with default-deny, then explicitly allow required traffic paths.</strong> Step 1: Apply a default-deny NetworkPolicy (empty podSelector, both Ingress and Egress policyTypes, no rules) in every namespace. Step 2: Allow DNS egress to kube-dns (otherwise nothing works). Step 3: For each service, create policies allowing only the specific ingress from known callers and egress to known dependencies. Step 4: Use namespace labels to restrict cross-namespace traffic. Step 5: Use ipBlock with exceptions for external traffic. This ensures every allowed path is explicitly documented and auditable.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q4: How does DNS resolution work inside a Kubernetes pod, step by step?</div>
         <div class="a">
-            <strong>Pod resolv.conf points to CoreDNS, which resolves cluster names or forwards to upstream.</strong> Step 1: Application calls getaddrinfo("backend-api"). Step 2: Libc reads /etc/resolv.conf (nameserver: 10.96.0.10, ndots:5). Step 3: Since "backend-api" has fewer than 5 dots, the resolver appends search domains and tries: backend-api.production.svc.cluster.local, then backend-api.svc.cluster.local, then backend-api.cluster.local, then bare backend-api. Step 4: CoreDNS receives the query, checks its cache, looks up the Service ClusterIP. Step 5: CoreDNS returns the A record with the ClusterIP. For external names, CoreDNS forwards to upstream DNS (usually the node's configured nameserver).
+            <p><strong>Pod resolv.conf points to CoreDNS, which resolves cluster names or forwards to upstream.</strong> Step 1: Application calls getaddrinfo("backend-api"). Step 2: Libc reads /etc/resolv.conf (nameserver: 10.96.0.10, ndots:5). Step 3: Since "backend-api" has fewer than 5 dots, the resolver appends search domains and tries: backend-api.production.svc.cluster.local, then backend-api.svc.cluster.local, then backend-api.cluster.local, then bare backend-api. Step 4: CoreDNS receives the query, checks its cache, looks up the Service ClusterIP. Step 5: CoreDNS returns the A record with the ClusterIP. For external names, CoreDNS forwards to upstream DNS (usually the node's configured nameserver).</p>
         </div>
     </div>
 
@@ -1313,35 +1586,35 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
     <div class="qa">
         <div class="q">Q6: What is a headless service and when would you use one?</div>
         <div class="a">
-            <strong>A service with clusterIP: None that returns pod IPs directly via DNS.</strong> Instead of load-balancing behind a VIP, DNS queries return A records for each endpoint pod. Use cases: (1) StatefulSets -- each pod gets a stable DNS name (pod-0.svc.ns.svc.cluster.local) for peer discovery in databases like Cassandra or Kafka. (2) Client-side load balancing -- gRPC clients can discover all backends and balance across them. (3) Service meshes that do their own routing. (4) Leader election -- clients can query all members and determine the leader themselves.
+            <p><strong>A service with clusterIP: None that returns pod IPs directly via DNS.</strong> Instead of load-balancing behind a VIP, DNS queries return A records for each endpoint pod. Use cases: (1) StatefulSets -- each pod gets a stable DNS name (<code>&lt;pod&gt;.&lt;service&gt;.&lt;namespace&gt;.svc.cluster.local</code>, e.g. cassandra-0.cassandra.database.svc.cluster.local) for peer discovery in databases like Cassandra or Kafka. (2) Client-side load balancing -- gRPC clients can discover all backends and balance across them. (3) Service meshes that do their own routing. (4) Leader election -- clients can query all members and determine the leader themselves.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q7: How does externalTrafficPolicy affect service behavior?</div>
         <div class="a">
-            <strong>It controls whether traffic is routed only to local pods or to any pod in the cluster.</strong> <code>Cluster</code> (default): Traffic arriving at any node is load-balanced to all pods cluster-wide. Extra hop may occur (node-to-node), source IP is SNAT'd. All nodes pass health checks. <code>Local</code>: Traffic only goes to pods on the receiving node. No extra hops, source IP preserved, but uneven load if pods are not evenly distributed. Nodes without local pods fail health checks, so the external LB stops sending them traffic. Use Local when you need source IP (rate limiting, geo-routing, logging) or want to minimize latency.
+            <p><strong>It controls whether traffic is routed only to local pods or to any pod in the cluster.</strong> <code>Cluster</code> (default): Traffic arriving at any node is load-balanced to all pods cluster-wide. Extra hop may occur (node-to-node), source IP is SNAT'd. All nodes pass health checks. <code>Local</code>: Traffic only goes to pods on the receiving node. No extra hops, source IP preserved, but uneven load if pods are not evenly distributed. Nodes without local pods fail health checks, so the external LB stops sending them traffic. Use Local when you need source IP (rate limiting, geo-routing, logging) or want to minimize latency.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q8: What is the ndots setting and why does it matter for performance?</div>
         <div class="a">
-            <strong>ndots:5 means any name with fewer than 5 dots triggers search domain expansion.</strong> By default, Kubernetes sets ndots:5 in pod resolv.conf. When you query "api.external.com" (2 dots, less than 5), the resolver first tries: api.external.com.production.svc.cluster.local, then api.external.com.svc.cluster.local, then api.external.com.cluster.local, and finally api.external.com. This means 4 DNS queries for every external name! Mitigations: (1) Use FQDNs with trailing dot: "api.external.com." (2) Lower ndots in pod dnsConfig. (3) Enable CoreDNS autopath plugin. (4) Accept the overhead if external lookups are rare.
+            <p><strong>ndots:5 means any name with fewer than 5 dots triggers search domain expansion.</strong> By default, Kubernetes sets ndots:5 in pod resolv.conf. When you query "api.external.com" (2 dots, less than 5), the resolver first tries: api.external.com.production.svc.cluster.local, then api.external.com.svc.cluster.local, then api.external.com.cluster.local, and finally api.external.com. That is 4 names, and most resolvers send both an A and an AAAA query for each, so about 8 DNS queries for every external name (more if the node adds its own search domains)! Mitigations: (1) Use FQDNs with trailing dot: "api.external.com." (2) Lower ndots in pod dnsConfig. (3) Enable the CoreDNS autopath plugin, which answers the search-path walk server-side; it needs <code>pods verified</code>, so CoreDNS watches every pod and uses noticeably more memory. (4) Accept the overhead if external lookups are rare. For DNS-heavy clusters, NodeLocal DNSCache (a caching agent on every node) also cuts CoreDNS load and avoids the conntrack races behind intermittent 5-second lookup delays.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q9: How does Cilium replace kube-proxy and why would you want that?</div>
         <div class="a">
-            <strong>Cilium uses eBPF programs to handle service routing directly in the kernel, bypassing iptables entirely.</strong> Benefits: (1) O(1) lookup performance regardless of service count (vs. O(n) for iptables). (2) Socket-level load balancing -- decisions are made at connect() time, not per-packet, reducing overhead. (3) No iptables rule explosion -- clusters with 10,000+ services become manageable. (4) Advanced load balancing (Maglev consistent hashing for DSR). (5) Built-in observability (Hubble flow logs without tcpdump). You would want this for large clusters, performance-sensitive workloads, or when you need L7 visibility without a full service mesh.
+            <p><strong>Cilium uses eBPF programs to handle service routing directly in the kernel, bypassing iptables entirely.</strong> Benefits: (1) O(1) lookup performance regardless of service count (vs. O(n) for iptables). (2) Socket-level load balancing -- decisions are made at connect() time, not per-packet, reducing overhead. (3) No iptables rule explosion -- clusters with 10,000+ services become manageable. (4) Advanced load balancing (Maglev consistent hashing for DSR). (5) Built-in observability (Hubble flow logs without tcpdump). You would want this for large clusters, performance-sensitive workloads, or when you need L7 visibility without a full service mesh. If you only need faster rule updates, kube-proxy's nftables mode (GA in 1.33) is the smaller step.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q10: Explain the complete network path of an external request reaching a pod through Ingress.</div>
         <div class="a">
-            <strong>DNS → Cloud LB → Ingress Controller Pod → Backend Service → Backend Pod.</strong> Step 1: Client resolves app.example.com to the external LB IP (via external-dns or manual DNS record). Step 2: Request arrives at the cloud load balancer (provisioned by the Ingress controller's Service of type LoadBalancer). Step 3: LB forwards to one of the Ingress controller pods (via NodePort or direct pod routing). Step 4: Ingress controller matches Host header and path against Ingress rules. Step 5: Controller resolves the backend service's endpoints (either via kube-proxy rules or direct endpoint lookup). Step 6: Controller forwards the request to a selected backend pod IP. Step 7: Backend pod processes and responds. Response follows the reverse path.
+            <p><strong>DNS → Cloud LB → Ingress Controller Pod → Backend Service → Backend Pod.</strong> Step 1: Client resolves app.example.com to the external LB IP (via external-dns or manual DNS record). Step 2: Request arrives at the cloud load balancer (provisioned by the Ingress controller's Service of type LoadBalancer). Step 3: LB forwards to one of the Ingress controller pods (via NodePort or direct pod routing). Step 4: Ingress controller matches Host header and path against Ingress rules. Step 5: Controller resolves the backend service's endpoints (either via kube-proxy rules or direct endpoint lookup). Step 6: Controller forwards the request to a selected backend pod IP. Step 7: Backend pod processes and responds. Response follows the reverse path. With Gateway API the path is the same, with the Gateway implementation's proxy pods in place of the Ingress controller.</p>
         </div>
     </div>
 
@@ -1349,7 +1622,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
     <!-- TROUBLESHOOTING SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>Troubleshooting Scenarios</h2>
+    <h2 id="troubleshooting-scenarios">Troubleshooting Scenarios</h2>
 
     <div class="scenario">
         <div class="scenario-header">
@@ -1357,7 +1630,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
             <span class="title">Scenario: Service Has No Endpoints</span>
         </div>
         <div class="scenario-body">
-            <p><strong>Symptom:</strong> Requests to a Service return connection refused or time out. <code>kubectl get endpoints &lt;svc&gt;</code> shows <code>&lt;none&gt;</code>.</p>
+            <p><strong>Symptom:</strong> Requests to a Service return connection refused or time out. <code>kubectl get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;</code> shows no slices, or slices with no ready endpoints.</p>
             <p><strong>Root Causes and Diagnostics:</strong></p>
             <div class="scenario-step">
                 <span class="step-num">1.</span>
@@ -1416,14 +1689,14 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
     <div class="scenario">
         <div class="scenario-header">
             <span class="icon">&#9888;</span>
-            <span class="title">Scenario: Ingress Returning 502 Bad Gateway</span>
+            <span class="title">Scenario: Ingress Returning 502, 503 or 504</span>
         </div>
         <div class="scenario-body">
-            <p><strong>Symptom:</strong> Requests through Ingress return HTTP 502 Bad Gateway. Direct access to the service (via port-forward) works fine.</p>
+            <p><strong>Symptom:</strong> Requests through Ingress return HTTP 502 Bad Gateway (or 503 / 504). Direct access to the service (via port-forward) works fine.</p>
             <p><strong>Root Causes and Diagnostics:</strong></p>
             <div class="scenario-step">
                 <span class="step-num">1.</span>
-                <span>Check backend service endpoints: <code>kubectl get endpoints &lt;backend-svc&gt;</code>. A 502 from the ingress controller means it cannot connect to the backend. If endpoints are empty, fix the service selector (see scenario above).</span>
+                <span>Read the status code first, because ingress-nginx uses three different ones: <strong>502</strong> means the controller reached a backend pod IP but the connection was refused or reset (wrong port, app crashed, app closed the connection); <strong>503</strong> means the Service has no ready endpoints at all; <strong>504</strong> means the backend accepted the connection but did not answer in time. Check backend endpoints with <code>kubectl get endpointslices -l kubernetes.io/service-name=&lt;backend-svc&gt;</code>. If there are none, fix the service selector (see scenario above).</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">2.</span>
@@ -1439,7 +1712,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
-                <span>Backend pod readiness: <code>kubectl get pods -l &lt;selector&gt;</code>. Even if pods exist, they may be failing readiness probes (503 from app). Check pod logs and increase <code>proxy-read-timeout</code> annotation if backends are slow to respond.</span>
+                <span>Backend pod readiness: <code>kubectl get pods -l &lt;selector&gt;</code>. Even if pods exist, they may be failing readiness probes, which removes them from the endpoints (503 once none are left). Check pod logs. If backends are slow to respond you will see 504s rather than 502s; for those, fix the slow backend or raise the <code>proxy-read-timeout</code> annotation.</span>
             </div>
         </div>
     </div>
@@ -1462,7 +1735,7 @@ kubectl exec dig-debug -- dig @10.96.0.10 backend-api.production.svc.cluster.loc
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Check NAT/masquerade rules: <code>iptables -t nat -L POSTROUTING</code> on the node. For pods to reach the internet, their pod IPs (non-routable externally) must be SNAT'd to the node IP. CNI plugins typically set this up, but it can break after upgrades.</span>
+                <span>Check NAT/masquerade rules on the node: <code>iptables -t nat -L POSTROUTING</code>, or <code>nft list ruleset</code> on nodes whose CNI or kube-proxy uses nftables. For pods to reach the internet, their pod IPs (non-routable externally) must be SNAT'd to the node IP. CNI plugins typically set this up, but it can break after upgrades.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>

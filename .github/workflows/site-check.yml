@@ -1,0 +1,38 @@
+name: Site check
+
+# Checks every page's structure, internal links and anchors, the site map in js/app.js and the
+# generated search index (tools/check_site.py, Python standard library only). The weekly run and
+# manual runs also fetch every external link.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Pages, links and search index
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check pages, internal links, anchors and the search index
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: python3 tools/check_site.py
+
+      - name: Check everything, including external links
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python3 tools/check_site.py --external

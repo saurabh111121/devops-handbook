@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docker | K8s/DevOps/SRE</title>
+    <title>Docker - DevOps/SRE Reference</title>
+    <meta name="description" content="Docker reference: images, BuildKit, multi-stage builds, Compose, networking, storage, security, logging, and Docker vs Kubernetes, with interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/containers/docker.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Docker">
+    <meta property="og:description" content="Docker reference: images, BuildKit, multi-stage builds, Compose, networking, storage, security, logging, and Docker vs Kubernetes, with interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/containers/docker.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,22 +21,21 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Docker
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Containers</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Docker, Compose &amp; Images</span></nav>
 
     <h1>Docker</h1>
     <p class="subtitle">Complete reference for Docker containers, images, networking, storage, security, Docker Compose, and a detailed Docker vs Kubernetes comparison for interview preparation and production use.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Docker Engine 29.10 · Compose 5.8 · BuildKit 0.35 · Kubernetes 1.37</p>
 
     <!-- ============================================================ -->
     <!-- SECTION 1: WHAT IS DOCKER? -->
     <!-- ============================================================ -->
 
-    <h2>1. What is Docker?</h2>
+    <h2 id="what-is-docker">1. What is Docker?</h2>
 
     <p>Docker is a platform for developing, shipping, and running applications inside <strong>containers</strong>. Containers package an application with all its dependencies, libraries, and configuration into a single portable unit that runs consistently across any environment.</p>
 
-    <h3>Containers vs Virtual Machines</h3>
+    <h3 id="containers-vs-virtual-machines">Containers vs Virtual Machines</h3>
 
     <div class="diagram">
         <div class="diagram-label">Virtual Machines vs Containers</div>
@@ -58,7 +66,7 @@
         </pre>
     </div>
 
-    <h3>Why Containers?</h3>
+    <h3 id="why-containers">Why Containers?</h3>
 
     <table>
         <thead>
@@ -76,7 +84,7 @@
         </tbody>
     </table>
 
-    <h3>Docker Architecture</h3>
+    <h3 id="docker-architecture">Docker Architecture</h3>
 
     <div class="diagram">
         <div class="diagram-label">Docker Architecture</div>
@@ -107,7 +115,7 @@
         </pre>
     </div>
 
-    <h3>Docker Engine Components</h3>
+    <h3 id="docker-engine-components">Docker Engine Components</h3>
 
     <table>
         <thead>
@@ -126,13 +134,13 @@
     <!-- SECTION 2: DOCKER IMAGES -->
     <!-- ============================================================ -->
 
-    <h2>2. Docker Images</h2>
+    <h2 id="docker-images">2. Docker Images</h2>
 
-    <h3>What is an Image?</h3>
+    <h3 id="what-is-an-image">What is an Image?</h3>
 
-    <p>A Docker image is a <strong>read-only template</strong> containing a layered filesystem with everything needed to run an application: OS libraries, runtime, application code, and configuration. Each instruction in a Dockerfile creates a new <strong>layer</strong>. Layers are cached and shared between images for efficiency.</p>
+    <p>A Docker image is a <strong>read-only template</strong> containing a layered filesystem with everything needed to run an application: OS libraries, runtime, application code, and configuration. <code>RUN</code>, <code>COPY</code> and <code>ADD</code> each create a filesystem <strong>layer</strong>; other instructions (<code>ENV</code>, <code>CMD</code>, <code>EXPOSE</code>, <code>USER</code>...) only change image metadata. Layers are cached and shared between images for efficiency.</p>
 
-    <h3>Image Layers</h3>
+    <h3 id="image-layers">Image Layers</h3>
 
     <div class="diagram">
         <div class="diagram-label">Docker Image Layers (Read-Only) + Container Layer (Read-Write)</div>
@@ -141,7 +149,7 @@
 │        Container Layer (Read-Write)          │  &lt;-- Writable, ephemeral
 │   (runtime changes, logs, temp files)        │
 ├─────────────────────────────────────────────┤
-│  Layer 5: CMD ["node", "server.js"]          │  &lt;-- Metadata (0 bytes)
+│  Config:  CMD ["node", "server.js"]          │  &lt;-- Metadata only (no layer)
 ├─────────────────────────────────────────────┤
 │  Layer 4: COPY . /app                        │  &lt;-- Application code (~5MB)
 ├─────────────────────────────────────────────┤
@@ -149,7 +157,7 @@
 ├─────────────────────────────────────────────┤
 │  Layer 2: RUN apt-get install -y curl        │  &lt;-- System packages (~20MB)
 ├─────────────────────────────────────────────┤
-│  Layer 1: FROM node:24-slim                  │  &lt;-- Base OS + Node.js (~180MB)
+│  Layer 1: FROM node:26-slim                  │  &lt;-- Base OS + Node.js (~180MB)
 └─────────────────────────────────────────────┘
 
 All layers are READ-ONLY and CACHED.
@@ -158,20 +166,20 @@ Multiple containers share the same image layers (copy-on-write).
         </pre>
     </div>
 
-    <h3>Dockerfile Instructions Reference</h3>
+    <h3 id="dockerfile-instructions-reference">Dockerfile Instructions Reference</h3>
 
     <table>
         <thead>
             <tr><th>Instruction</th><th>Purpose</th><th>Example</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>FROM</code></td><td>Set base image (required first instruction)</td><td><code>FROM node:24-alpine</code></td></tr>
+            <tr><td><code>FROM</code></td><td>Set base image. First instruction, except parser directives, comments and an <code>ARG</code> used in <code>FROM</code> (<code>ARG BASE=node:26-alpine</code> then <code>FROM ${BASE}</code>)</td><td><code>FROM node:26-alpine</code></td></tr>
             <tr><td><code>RUN</code></td><td>Execute command during build (creates layer)</td><td><code>RUN apt-get update && apt-get install -y curl</code></td></tr>
             <tr><td><code>COPY</code></td><td>Copy files from build context to image</td><td><code>COPY package.json /app/</code></td></tr>
             <tr><td><code>ADD</code></td><td>Copy files (also extracts tar, supports URLs)</td><td><code>ADD archive.tar.gz /app/</code></td></tr>
             <tr><td><code>WORKDIR</code></td><td>Set working directory for subsequent instructions</td><td><code>WORKDIR /app</code></td></tr>
             <tr><td><code>ENV</code></td><td>Set environment variable (persists in container)</td><td><code>ENV NODE_ENV=production</code></td></tr>
-            <tr><td><code>ARG</code></td><td>Build-time variable (not in final image)</td><td><code>ARG VERSION=1.0</code></td></tr>
+            <tr><td><code>ARG</code></td><td>Build-time variable. Not set in the running container, but values used in <code>RUN</code> are visible in <code>docker history</code> and build provenance: never use it for secrets</td><td><code>ARG VERSION=1.0</code></td></tr>
             <tr><td><code>EXPOSE</code></td><td>Document which port the app listens on</td><td><code>EXPOSE 3000</code></td></tr>
             <tr><td><code>VOLUME</code></td><td>Create mount point for external storage</td><td><code>VOLUME /data</code></td></tr>
             <tr><td><code>USER</code></td><td>Set user for subsequent instructions and runtime</td><td><code>USER appuser</code></td></tr>
@@ -184,14 +192,14 @@ Multiple containers share the same image layers (copy-on-write).
         </tbody>
     </table>
 
-    <h3>Complete Dockerfile Examples</h3>
+    <h3 id="complete-dockerfile-examples">Complete Dockerfile Examples</h3>
 
     <h4>Node.js App (Multi-Stage Build)</h4>
 
     <div class="code-block">
         <div class="code-header">Dockerfile (Node.js Multi-Stage)</div>
         <pre><code># ============ Stage 1: Build ============
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
@@ -212,7 +220,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # ============ Stage 2: Production ============
-FROM node:24-alpine AS production
+FROM node:26-alpine AS production
 
 # Security: run as non-root
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
@@ -251,7 +259,7 @@ CMD ["node", "dist/server.js"]</code></pre>
     <div class="code-block">
         <div class="code-header">Dockerfile (Python with venv)</div>
         <pre><code># ============ Stage 1: Build ============
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /app
 
@@ -269,7 +277,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ============ Stage 2: Production ============
-FROM python:3.12-slim AS production
+FROM python:3.15-slim AS production
 
 # Install runtime dependencies only
 RUN apt-get update && \
@@ -304,7 +312,9 @@ CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "app:create_app()"]
     <div class="code-block">
         <div class="code-header">Dockerfile (Go with scratch)</div>
         <pre><code># ============ Stage 1: Build ============
-FROM golang:1.26-alpine AS builder
+# --platform=$BUILDPLATFORM: the compiler runs natively on the build machine
+# and cross-compiles for each target (no slow QEMU emulation)
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 # Install certificates (needed for HTTPS calls in final image)
 RUN apk add --no-cache ca-certificates
@@ -318,8 +328,11 @@ RUN go mod download
 # Copy source code
 COPY . .
 
-# Build static binary (CGO disabled for scratch compatibility)
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+# Build static binary (CGO disabled for scratch compatibility).
+# BuildKit sets TARGETOS/TARGETARCH per platform, e.g.
+# docker buildx build --platform linux/amd64,linux/arm64 -t myapp:v1 .
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -ldflags="-w -s" -o /app/server ./cmd/server
 
 # ============ Stage 2: Minimal Production Image ============
@@ -334,11 +347,14 @@ COPY --from=builder /app/server /server
 # Expose port
 EXPOSE 8080
 
-# Run the binary
+# scratch has no /etc/passwd, so use a numeric UID:GID (65534 = nobody)
+USER 65534:65534
+
+# Run the binary (exec form: it is PID 1 and receives SIGTERM directly)
 ENTRYPOINT ["/server"]</code></pre>
     </div>
 
-    <h3>.dockerignore File</h3>
+    <h3 id="dockerignore-file">.dockerignore File</h3>
 
     <div class="code-block">
         <div class="code-header">.dockerignore</div>
@@ -374,6 +390,7 @@ Thumbs.db
 
 # Docker files (avoid recursive builds)
 Dockerfile*
+compose*.yaml
 docker-compose*.yml
 .dockerignore
 
@@ -386,25 +403,29 @@ coverage/
 *.spec.js</code></pre>
     </div>
 
-    <h3>Image Tagging</h3>
+    <h3 id="image-tagging">Image Tagging</h3>
 
     <div class="code-block">
         <div class="code-header">Image Tag Format</div>
         <pre><code># Format: registry/repository:tag
 # Examples:
-docker.io/library/nginx:1.28-alpine      # Docker Hub official
+docker.io/library/nginx:1.30-alpine      # Docker Hub official
 myregistry.com/team/myapp:v1.2.3         # Private registry
 ghcr.io/org/service:sha-abc123f          # GitHub Container Registry
-123456789.dkr.ecr.us-east-1.amazonaws.com/app:latest  # AWS ECR
+123456789.dkr.ecr.us-east-1.amazonaws.com/app:v1.2.3  # AWS ECR
+nginx:1.30-alpine@sha256:&lt;digest&gt;      # tag plus digest: the only immutable reference
 
 # Tagging commands
 docker build -t myapp:v1.0 .
 docker tag myapp:v1.0 myregistry.com/team/myapp:v1.0
-docker tag myapp:v1.0 myregistry.com/team/myapp:latest
-docker push myregistry.com/team/myapp:v1.0</code></pre>
+docker tag myapp:v1.0 myregistry.com/team/myapp:v1   # moving major-version tag
+docker push myregistry.com/team/myapp:v1.0
+
+# Find the digest to pin
+docker buildx imagetools inspect nginx:1.30-alpine</code></pre>
     </div>
 
-    <h3>Image Scanning with Trivy</h3>
+    <h3 id="image-scanning-with-trivy">Image Scanning with Trivy</h3>
 
     <div class="code-block">
         <div class="code-header">Image Vulnerability Scanning</div>
@@ -421,21 +442,29 @@ trivy image --exit-code 1 --severity CRITICAL myapp:v1.0
 trivy config Dockerfile
 
 # Output as JSON for CI integration
-trivy image --format json --output results.json myapp:v1.0</code></pre>
+trivy image --format json --output results.json myapp:v1.0
+
+# Or run a pinned Trivy image instead of a local install
+# (mounting the Docker socket gives that container root on the host:
+#  only do it for a trusted, pinned tool on a build machine)
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+    aquasec/trivy:0.77.0 image --severity HIGH,CRITICAL myapp:v1.0</code></pre>
     </div>
+
+    <div class="card card-warning"><p><strong>Pin your scanner too.</strong> On 2026-03-19 attackers published malicious Trivy releases (v0.69.4, and Docker Hub images 0.69.5 and 0.69.6) and hijacked the <code>trivy-action</code> and <code>setup-trivy</code> GitHub Actions. Pin the Trivy version you install, and pin Actions to a full commit SHA. Signing, SBOMs and admission policy are covered in <a href="../devops/supply-chain-security.html">Supply-Chain Security</a>.</p></div>
 
     <!-- ============================================================ -->
     <!-- SECTION 3: DOCKERFILE BEST PRACTICES -->
     <!-- ============================================================ -->
 
-    <h2>3. Dockerfile Best Practices</h2>
+    <h2 id="dockerfile-best-practices">3. Dockerfile Best Practices</h2>
 
-    <h3>Multi-Stage Builds (Reduce Image Size)</h3>
+    <h3 id="multi-stage-builds-reduce-image-size">Multi-Stage Builds (Reduce Image Size)</h3>
 
     <div class="code-block">
         <div class="code-header">Before vs After Multi-Stage</div>
         <pre><code># BAD: Single stage (image includes build tools = 1.2GB)
-FROM node:24
+FROM node:26
 WORKDIR /app
 COPY . .
 RUN npm install
@@ -444,7 +473,7 @@ CMD ["node", "dist/server.js"]
 # Result: 1.2GB image with devDependencies, source, build tools
 
 # GOOD: Multi-stage (final image has only runtime = 150MB)
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -453,7 +482,7 @@ RUN npm run build
 RUN npm prune --omit=dev   # drop devDependencies
 
 # Same base (musl) as build stage so native addons still load
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
@@ -461,7 +490,7 @@ CMD ["node", "dist/server.js"]
 # Result: 150MB image with only production artifacts</code></pre>
     </div>
 
-    <h3>Best Practices Checklist</h3>
+    <h3 id="best-practices-checklist">Best Practices Checklist</h3>
 
     <table>
         <thead>
@@ -475,13 +504,13 @@ CMD ["node", "dist/server.js"]
             </tr>
             <tr>
                 <td><strong>Minimize layers</strong></td>
-                <td>Fewer layers = smaller image, faster pulls</td>
+                <td>Fewer layers = slightly faster pulls. Image size comes from not leaving files behind in earlier layers (see "Clean up in same RUN layer")</td>
                 <td>Combine RUN commands with <code>&&</code></td>
             </tr>
             <tr>
                 <td><strong>Use specific base image tags</strong></td>
                 <td>Reproducible builds, no surprise breakage</td>
-                <td><code>FROM node:24.11-alpine3.22</code> not <code>FROM node:latest</code></td>
+                <td><code>FROM node:26.15-alpine3.24</code> not <code>FROM node:latest</code>; add <code>@sha256:&lt;digest&gt;</code> for a truly reproducible base</td>
             </tr>
             <tr>
                 <td><strong>Order by change frequency</strong></td>
@@ -511,7 +540,7 @@ CMD ["node", "dist/server.js"]
             <tr>
                 <td><strong>Pin package versions</strong></td>
                 <td>Reproducible builds across time</td>
-                <td><code>RUN apt-get install -y curl=7.88.1-10</code></td>
+                <td><code>RUN apt-get install -y curl=&lt;version&gt;</code> (take the exact version from <code>apt-cache policy curl</code> on your base image; versions differ between Debian releases)</td>
             </tr>
             <tr>
                 <td><strong>Add HEALTHCHECK</strong></td>
@@ -526,27 +555,68 @@ CMD ["node", "dist/server.js"]
             <tr>
                 <td><strong>Use alpine or slim variants</strong></td>
                 <td>Smaller base = smaller final image</td>
-                <td><code>FROM python:3.12-slim</code> (not <code>python:3.12</code>)</td>
+                <td><code>FROM python:3.15-slim</code> (not <code>python:3.15</code>)</td>
             </tr>
         </tbody>
     </table>
+
+    <h3 id="buildkit-and-buildx-multi-platform-builds-cache-and-attestat">BuildKit and buildx: Multi-Platform Builds, Cache and Attestations</h3>
+
+    <p>BuildKit is the default builder since Engine 23, and <code>docker buildx</code> is its full CLI. Three features matter most in CI: building one image for several CPU architectures (amd64 servers, arm64 Graviton and Apple Silicon), sharing the layer cache between ephemeral runners, and attaching an SBOM and provenance to the image. The default <code>docker</code> builder driver supports multi-platform builds and cache export only with the containerd image store; a <code>docker-container</code> builder supports both everywhere.</p>
+
+    <div class="code-block">
+        <div class="code-header">docker buildx in practice</div>
+        <pre><code># One-time: a builder that can do multi-platform builds and cache export
+docker buildx create --name ci-builder --driver docker-container --use
+
+# Multi-platform: one tag, one manifest list, amd64 + arm64 images
+# (pair with the --platform=$BUILDPLATFORM Go example above to avoid emulation)
+docker buildx build --platform linux/amd64,linux/arm64 \
+    -t ghcr.io/org/myapp:v1.2.3 --push .
+
+# Registry cache backend: reuse layers across CI runners
+docker buildx build \
+    --cache-from type=registry,ref=ghcr.io/org/myapp:buildcache \
+    --cache-to type=registry,ref=ghcr.io/org/myapp:buildcache,mode=max \
+    -t ghcr.io/org/myapp:v1.2.3 --push .
+# On GitHub Actions: --cache-from type=gha --cache-to type=gha,mode=max
+
+# Attach an SBOM and full SLSA provenance as attestations
+# (BuildKit already adds minimal provenance by default)
+docker buildx build --sbom=true --provenance=mode=max \
+    -t ghcr.io/org/myapp:v1.2.3 --push .
+
+# Read them back from the registry
+docker buildx imagetools inspect ghcr.io/org/myapp:v1.2.3 --format '{{ json .SBOM }}'</code></pre>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">Dockerfile: cache mount for package managers</div>
+        <pre><code># The npm cache lives in a BuildKit cache mount: reused between builds,
+# never written into an image layer
+RUN --mount=type=cache,target=/root/.npm npm ci</code></pre>
+    </div>
+
+    <p>Docker Scout reads these attestations, and Trivy and Grype can scan an SBOM instead of the whole image. Signing images and enforcing signatures at admission are covered in <a href="../devops/supply-chain-security.html">Supply-Chain Security</a>.</p>
+
+    <p>Inside Kubernetes CI agents there is no Docker daemon to call. Use rootless BuildKit, Buildah or a shared remote builder instead: <a href="../devops/jenkins.html#building-images">Building images without Docker-in-Docker</a> compares them (kaniko, the old answer, is archived).</p>
 
     <!-- ============================================================ -->
     <!-- SECTION 4: DOCKER CONTAINERS -->
     <!-- ============================================================ -->
 
-    <h2>4. Docker Containers</h2>
+    <h2 id="docker-containers">4. Docker Containers</h2>
 
-    <h3>Container Lifecycle</h3>
+    <h3 id="container-lifecycle">Container Lifecycle</h3>
 
     <div class="diagram">
         <div class="diagram-label">Container Lifecycle States</div>
         <pre>
-                docker create
-    ┌──────────────────────────────────┐
-    │                                  ▼
-    │    ┌─────────┐  docker start  ┌─────────┐
-    │    │ CREATED ├───────────────►│ RUNNING │
+         docker create
+              │
+              ▼
+         ┌─────────┐  docker start  ┌─────────┐
+    ┌────┤ CREATED ├───────────────►│ RUNNING │
     │    └─────────┘                └────┬────┘
     │                                    │
     │                    ┌───────────────┼───────────────┐
@@ -569,17 +639,18 @@ CMD ["node", "dist/server.js"]
                                    └──────────┘
 
  Note: "docker run" = "docker create" + "docker start"
+       docker ps shows STOPPED as "Exited (code)"
         </pre>
     </div>
 
-    <h3>Essential Container Commands</h3>
+    <h3 id="essential-container-commands">Essential Container Commands</h3>
 
     <table>
         <thead>
             <tr><th>Command</th><th>Purpose</th><th>Example</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>docker run</code></td><td>Create and start a container</td><td><code>docker run -d -p 8080:80 --name web nginx</code></td></tr>
+            <tr><td><code>docker run</code></td><td>Create and start a container</td><td><code>docker run -d -p 8080:80 --name web nginx:1.30-alpine</code></td></tr>
             <tr><td><code>docker exec</code></td><td>Run command in running container</td><td><code>docker exec -it web /bin/sh</code></td></tr>
             <tr><td><code>docker logs</code></td><td>View container stdout/stderr</td><td><code>docker logs -f --tail 100 web</code></td></tr>
             <tr><td><code>docker ps</code></td><td>List running containers</td><td><code>docker ps -a</code> (include stopped)</td></tr>
@@ -594,15 +665,15 @@ CMD ["node", "dist/server.js"]
         </tbody>
     </table>
 
-    <h3>docker run Flags Explained</h3>
+    <h3 id="docker-run-flags-explained">docker run Flags Explained</h3>
 
     <table>
         <thead>
             <tr><th>Flag</th><th>Purpose</th><th>Example</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>-d</code></td><td>Detached mode (run in background)</td><td><code>docker run -d nginx</code></td></tr>
-            <tr><td><code>-it</code></td><td>Interactive + TTY (for shell access)</td><td><code>docker run -it ubuntu bash</code></td></tr>
+            <tr><td><code>-d</code></td><td>Detached mode (run in background)</td><td><code>docker run -d nginx:1.30-alpine</code></td></tr>
+            <tr><td><code>-it</code></td><td>Interactive + TTY (for shell access)</td><td><code>docker run -it ubuntu:26.04 bash</code></td></tr>
             <tr><td><code>-p</code></td><td>Port mapping (host:container)</td><td><code>-p 8080:80</code> or <code>-p 127.0.0.1:8080:80</code></td></tr>
             <tr><td><code>--name</code></td><td>Assign container name</td><td><code>--name my-web-server</code></td></tr>
             <tr><td><code>-v</code></td><td>Volume mount</td><td><code>-v mydata:/app/data</code> or <code>-v ./src:/app/src</code></td></tr>
@@ -611,14 +682,14 @@ CMD ["node", "dist/server.js"]
             <tr><td><code>--restart</code></td><td>Restart policy</td><td><code>--restart unless-stopped</code></td></tr>
             <tr><td><code>--memory</code></td><td>Memory limit</td><td><code>--memory 512m</code> or <code>--memory 2g</code></td></tr>
             <tr><td><code>--cpus</code></td><td>CPU limit</td><td><code>--cpus 1.5</code> (1.5 cores max)</td></tr>
-            <tr><td><code>--rm</code></td><td>Auto-remove container on exit</td><td><code>docker run --rm alpine echo hello</code></td></tr>
+            <tr><td><code>--rm</code></td><td>Auto-remove container on exit</td><td><code>docker run --rm alpine:3.25 echo hello</code></td></tr>
             <tr><td><code>--env-file</code></td><td>Load env vars from file</td><td><code>--env-file .env.production</code></td></tr>
             <tr><td><code>-w</code></td><td>Override working directory</td><td><code>-w /app/src</code></td></tr>
             <tr><td><code>--read-only</code></td><td>Read-only root filesystem</td><td><code>--read-only --tmpfs /tmp</code></td></tr>
         </tbody>
     </table>
 
-    <h3>Container Networking Modes</h3>
+    <h3 id="container-networking-modes">Container Networking Modes</h3>
 
     <table>
         <thead>
@@ -632,7 +703,7 @@ CMD ["node", "dist/server.js"]
         </tbody>
     </table>
 
-    <h3>Container Storage Options</h3>
+    <h3 id="container-storage-options">Container Storage Options</h3>
 
     <table>
         <thead>
@@ -645,18 +716,72 @@ CMD ["node", "dist/server.js"]
         </tbody>
     </table>
 
+    <h3 id="pid1">PID 1 and Graceful Shutdown</h3>
+
+    <p>The first process in a container is PID 1. <code>docker stop</code> sends it the image's stop signal (SIGTERM unless <code>STOPSIGNAL</code> says otherwise), waits a grace period (10 seconds by default), then sends SIGKILL. Two things go wrong often:</p>
+
+    <div class="grid-2">
+        <div class="card card-warning">
+            <h4>The signal never reaches the app</h4>
+            <p>With the shell form (<code>CMD node server.js</code>), PID 1 is <code>/bin/sh -c</code>, which does not forward SIGTERM. The app keeps running until the SIGKILL, so in-flight requests are cut off and every stop takes the full grace period. An entrypoint script that runs the app without <code>exec</code> has the same problem.</p>
+        </div>
+        <div class="card card-warning">
+            <h4>Zombies pile up</h4>
+            <p>The kernel gives PID 1 no default signal handlers, and PID 1 must reap orphaned child processes. Most apps do neither, so a container that spawns subprocesses collects zombie processes. A tiny init (tini, or Docker's built-in one via <code>--init</code>) handles both.</p>
+        </div>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">Dockerfile: correct signal handling</div>
+        <pre><code>FROM node:26-alpine
+WORKDIR /app
+COPY --chown=node:node . .
+USER node
+
+# Exec form: node is PID 1 and receives SIGTERM directly
+STOPSIGNAL SIGTERM
+CMD ["node", "server.js"]
+
+# With an entrypoint script, hand PID 1 to the app at the end:
+#   #!/bin/sh
+#   set -e
+#   ./migrate.sh
+#   exec "$@"          # replaces the shell, so signals reach the app
+# ENTRYPOINT ["/app/docker-entrypoint.sh"]
+# CMD ["node", "server.js"]</code></pre>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">Run-time controls</div>
+        <pre><code># Add Docker's init (tini) as PID 1: forwards signals, reaps zombies
+docker run -d --init --name api myapp:v1.2.3
+
+# Allow 30 seconds to drain before SIGKILL (default 10)
+docker run -d --stop-timeout 30 --name api myapp:v1.2.3
+docker stop -t 30 api
+
+# Compose equivalents (per service):
+#   init: true
+#   stop_grace_period: 30s
+#   stop_signal: SIGTERM</code></pre>
+    </div>
+
+    <p>The app's side of the contract: on SIGTERM, stop accepting new connections, finish in-flight work and exit within the grace period. Kubernetes follows the same pattern with <code>terminationGracePeriodSeconds</code> (default 30 seconds): it runs the preStop hook first, then sends SIGTERM, and both count against that period.</p>
+
     <!-- ============================================================ -->
     <!-- SECTION 5: DOCKER COMPOSE -->
     <!-- ============================================================ -->
 
-    <h2>5. Docker Compose</h2>
+    <h2 id="docker-compose">5. Docker Compose</h2>
 
     <p>Docker Compose defines and runs <strong>multi-container applications</strong> using a single YAML file. It manages the complete lifecycle of your application stack: building images, creating networks, starting services in dependency order, and tearing everything down.</p>
 
-    <h3>Complete docker-compose.yml Example</h3>
+    <h3 id="complete-compose-yaml-example">Complete compose.yaml Example</h3>
+
+    <p>Compose looks for <code>compose.yaml</code> first (the preferred name) and still reads <code>docker-compose.yml</code>. As of December 2026 Compose is v5 (the <code>docker compose</code> plugin), and the top-level <code>version:</code> key is obsolete.</p>
 
     <div class="code-block">
-        <div class="code-header">docker-compose.yml (Full-Stack Application)</div>
+        <div class="code-header">compose.yaml (Full-Stack Application)</div>
         <pre><code>services:
   # ============ Application Service ============
   app:
@@ -705,17 +830,19 @@ CMD ["node", "dist/server.js"]
 
   # ============ Database Service ============
   db:
-    image: postgres:15-alpine
+    image: postgres:19-alpine
     container_name: myapp-db
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # Postgres 18+ images keep data in /var/lib/postgresql/&lt;major&gt;/docker,
+      # so mount the parent directory (not .../data as in 17 and older)
+      - postgres-data:/var/lib/postgresql
       - ./init-scripts:/docker-entrypoint-initdb.d  # auto-run SQL on first start
     environment:
       POSTGRES_DB: appdb
       POSTGRES_USER: appuser
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-    ports:
-      - "5432:5432"  # expose for local dev tools
+    # No ports: backend is an internal network, so a published port would not
+    # reach the host. For local tools see the compose.override.yaml below.
     networks:
       - backend
     healthcheck:
@@ -727,13 +854,11 @@ CMD ["node", "dist/server.js"]
 
   # ============ Redis Cache ============
   redis:
-    image: redis:7-alpine
+    image: redis:8.12-alpine
     container_name: myapp-redis
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - redis-data:/data
-    ports:
-      - "6379:6379"
     networks:
       - backend
     healthcheck:
@@ -745,7 +870,7 @@ CMD ["node", "dist/server.js"]
 
   # ============ Nginx Reverse Proxy ============
   nginx:
-    image: nginx:1.28-alpine
+    image: nginx:1.30-alpine
     container_name: myapp-nginx
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -776,10 +901,45 @@ networks:
     driver: bridge
   backend:
     driver: bridge
-    internal: true  # no external access, only inter-service</code></pre>
+    internal: true  # no external access and no published ports, only inter-service</code></pre>
     </div>
 
-    <h3>Docker Compose Commands</h3>
+    <h3 id="compose-for-local-development-override-files-and-watch">Compose for Local Development: Override Files and Watch</h3>
+
+    <p><code>docker compose up</code> automatically merges <code>compose.override.yaml</code> on top of <code>compose.yaml</code>. Keep production-like settings in the base file and developer conveniences in the override, which you can leave out of production with <code>docker compose -f compose.yaml up</code>.</p>
+
+    <div class="code-block">
+        <div class="code-header">compose.override.yaml (merged automatically in dev)</div>
+        <pre><code>services:
+  db:
+    # A second, non-internal network so the published port reaches the host
+    networks:
+      - backend
+      - devtools
+    ports:
+      - "127.0.0.1:5432:5432"   # loopback only, not every host interface
+
+  app:
+    develop:
+      watch:
+        # Sync source changes into the running container
+        - action: sync
+          path: ./src
+          target: /app/src
+        # Rebuild the image when dependencies change
+        - action: rebuild
+          path: package.json
+
+networks:
+  devtools:
+    driver: bridge</code></pre>
+    </div>
+
+    <div class="cmd">docker compose watch</div>
+
+    <p>Larger setups split services across files with a top-level <code>include:</code> list (each entry is another Compose file, with its own relative paths), and <code>docker compose config</code> shows the fully merged result.</p>
+
+    <h3 id="docker-compose-commands">Docker Compose Commands</h3>
 
     <table>
         <thead>
@@ -787,8 +947,8 @@ networks:
         </thead>
         <tbody>
             <tr><td><code>docker compose up</code></td><td>Create and start all services</td><td><code>-d</code> (detached), <code>--build</code> (rebuild), <code>--force-recreate</code></td></tr>
-            <tr><td><code>docker compose down</code></td><td>Stop and remove containers, networks</td><td><code>-v</code> (remove volumes), <code>--rmi all</code> (remove images)</td></tr>
-            <tr><td><code>docker compose build</code></td><td>Build or rebuild services</td><td><code>--no-cache</code>, <code>--parallel</code></td></tr>
+            <tr><td><code>docker compose down</code></td><td>Stop and remove containers, networks</td><td><code>-v</code> (remove named volumes declared in the file and anonymous volumes), <code>--rmi all</code> (remove images)</td></tr>
+            <tr><td><code>docker compose build</code></td><td>Build or rebuild services</td><td><code>--no-cache</code>, <code>--pull</code>, <code>--push</code> (services build in parallel by default)</td></tr>
             <tr><td><code>docker compose logs</code></td><td>View output from services</td><td><code>-f</code> (follow), <code>--tail 50</code>, <code>app</code> (specific service)</td></tr>
             <tr><td><code>docker compose ps</code></td><td>List containers and their status</td><td><code>-a</code> (all, including stopped)</td></tr>
             <tr><td><code>docker compose exec</code></td><td>Execute command in running service</td><td><code>docker compose exec db psql -U appuser</code></td></tr>
@@ -799,7 +959,7 @@ networks:
         </tbody>
     </table>
 
-    <h3>Environment Variables and .env File</h3>
+    <h3 id="environment-variables-and-env-file">Environment Variables and .env File</h3>
 
     <div class="code-block">
         <div class="code-header">.env (loaded automatically by Docker Compose)</div>
@@ -817,7 +977,7 @@ REDIS_MAX_MEMORY=256mb</code></pre>
     </div>
 
     <div class="code-block">
-        <div class="code-header">Using env vars in docker-compose.yml</div>
+        <div class="code-header">Using env vars in compose.yaml</div>
         <pre><code># Variable substitution from .env or shell
 services:
   app:
@@ -828,10 +988,10 @@ services:
       - NODE_ENV                    # pass through from host env</code></pre>
     </div>
 
-    <h3>Profiles for Dev/Test/Prod</h3>
+    <h3 id="profiles-for-dev-test-prod">Profiles for Dev/Test/Prod</h3>
 
     <div class="code-block">
-        <div class="code-header">docker-compose.yml with Profiles</div>
+        <div class="code-header">compose.yaml with Profiles</div>
         <pre><code>services:
   app:
     build: .
@@ -840,12 +1000,12 @@ services:
     # No profile = always starts
 
   db:
-    image: postgres:15
+    image: postgres:19
     # No profile = always starts
 
   # Only starts with "dev" profile
   adminer:
-    image: adminer
+    image: adminer:5.4.1
     ports:
       - "8080:8080"
     profiles:
@@ -853,13 +1013,13 @@ services:
 
   # Only starts with "debug" profile
   debug-tools:
-    image: nicolaka/netshoot
+    image: nicolaka/netshoot:v0.17
     profiles:
       - debug
 
   # Only starts with "monitoring" profile
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus:v3.17.0
     profiles:
       - monitoring
 
@@ -873,7 +1033,7 @@ services:
     <!-- SECTION 6: DOCKER NETWORKING -->
     <!-- ============================================================ -->
 
-    <h2>6. Docker Networking</h2>
+    <h2 id="docker-networking">6. Docker Networking</h2>
 
     <div class="diagram">
         <div class="diagram-label">Docker Network Types</div>
@@ -919,9 +1079,11 @@ services:
 │  └───────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 │  ┌───────────────────────────────────────────────────────────────────┐   │
-│  │  OVERLAY NETWORK (multi-host, Docker Swarm / K8s)                  │   │
-│  │  VXLAN tunneling between Docker hosts                              │   │
-│  │  Host A containers ◄──── encrypted tunnel ────► Host B containers │   │
+│  │  OVERLAY NETWORK (multi-host, Docker Swarm)                        │   │
+│  │  VXLAN tunnel between Docker hosts. Data traffic is encrypted     │   │
+│  │  only with --opt encrypted (Swarm control traffic always is).     │   │
+│  │  Host A containers ◄──── VXLAN tunnel ────► Host B containers     │   │
+│  │  (Kubernetes does not use Docker overlay; it uses CNI plugins.)   │   │
 │  └───────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 │  ┌───────────────────────────────────────────────────────────────────┐   │
@@ -933,23 +1095,23 @@ services:
         </pre>
     </div>
 
-    <h3>Port Mapping</h3>
+    <h3 id="port-mapping">Port Mapping</h3>
 
     <div class="code-block">
         <div class="code-header">Port Mapping Examples</div>
         <pre><code># Format: -p [hostIP:]hostPort:containerPort[/protocol]
 
-docker run -p 8080:80 nginx            # host:8080 → container:80
-docker run -p 127.0.0.1:8080:80 nginx  # only accessible from localhost
-docker run -p 8080:80/udp nginx        # UDP port mapping
-docker run -p 8080-8090:80-90 nginx    # port range
-docker run -P nginx                     # map all EXPOSE ports to random host ports
+docker run -p 8080:80 nginx:1.30-alpine            # host:8080 → container:80 (all host interfaces)
+docker run -p 127.0.0.1:8080:80 nginx:1.30-alpine  # only accessible from localhost
+docker run -p 8080:80/udp nginx:1.30-alpine        # UDP port mapping
+docker run -p 8080-8090:80-90 nginx:1.30-alpine    # port range
+docker run -P nginx:1.30-alpine                     # map all EXPOSE ports to random host ports
 
 # View port mappings
 docker port my-container</code></pre>
     </div>
 
-    <h3>Container-to-Container Communication</h3>
+    <h3 id="container-to-container-communication">Container-to-Container Communication</h3>
 
     <div class="code-block">
         <div class="code-header">Custom Network with DNS</div>
@@ -958,16 +1120,18 @@ docker network create my-app-net
 
 # Start containers on same network
 docker run -d --name api --network my-app-net my-api-image
-docker run -d --name db --network my-app-net postgres:15
+docker run -d --name db --network my-app-net \
+    -e POSTGRES_PASSWORD=devpassword postgres:19
 
-# Now "api" container can reach "db" by name:
-# curl http://db:5432  (DNS resolves container name to IP)
+# Now "api" container can reach "db" by name (DNS resolves it to the IP):
+docker exec api getent hosts db             # shows db's IP address
+docker exec db pg_isready -h db -p 5432     # Postgres speaks its own protocol, not HTTP
 
 # Default bridge does NOT have DNS resolution!
 # Only user-defined networks support automatic DNS.</code></pre>
     </div>
 
-    <h3>Network Commands</h3>
+    <h3 id="network-commands">Network Commands</h3>
 
     <table>
         <thead>
@@ -988,7 +1152,7 @@ docker run -d --name db --network my-app-net postgres:15
     <!-- SECTION 7: DOCKER VOLUMES & STORAGE -->
     <!-- ============================================================ -->
 
-    <h2>7. Docker Volumes &amp; Storage</h2>
+    <h2 id="docker-volumes-storage">7. Docker Volumes &amp; Storage</h2>
 
     <div class="diagram">
         <div class="diagram-label">Docker Storage Types Comparison</div>
@@ -1024,7 +1188,7 @@ docker run -d --name db --network my-app-net postgres:15
         </pre>
     </div>
 
-    <h3>When to Use Each Storage Type</h3>
+    <h3 id="when-to-use-each-storage-type">When to Use Each Storage Type</h3>
 
     <table>
         <thead>
@@ -1049,7 +1213,7 @@ docker run -d --name db --network my-app-net postgres:15
         </tbody>
     </table>
 
-    <h3>Volume Commands</h3>
+    <h3 id="volume-commands">Volume Commands</h3>
 
     <div class="code-block">
         <div class="code-header">Docker Volume Management</div>
@@ -1080,11 +1244,11 @@ docker run -d --tmpfs /tmp:size=100m myapp        # tmpfs
 docker run -d -v mydata:/app/data:ro myapp
 
 # Share volume between containers
-docker run -d --name writer -v shared:/data alpine
-docker run -d --name reader -v shared:/data:ro alpine</code></pre>
+docker run -d --name writer -v shared:/data alpine:3.25 sleep infinity
+docker run -d --name reader -v shared:/data:ro alpine:3.25 sleep infinity</code></pre>
     </div>
 
-    <h3>Named Volumes vs Anonymous Volumes</h3>
+    <h3 id="named-volumes-vs-anonymous-volumes">Named Volumes vs Anonymous Volumes</h3>
 
     <table>
         <thead>
@@ -1093,12 +1257,12 @@ docker run -d --name reader -v shared:/data:ro alpine</code></pre>
         <tbody>
             <tr><td><code>-v mydata:/app/data</code></td><td><code>-v /app/data</code> (no name)</td></tr>
             <tr><td>Easy to reference, backup, share</td><td>Docker assigns random hash name</td></tr>
-            <tr><td>Survives <code>docker compose down</code></td><td>Removed by <code>docker compose down -v</code></td></tr>
+            <tr><td>Survives <code>docker compose down</code>; removed by <code>docker compose down -v</code> when declared in the file</td><td>Removed by <code>docker compose down -v</code></td></tr>
             <tr><td>Explicitly managed lifecycle</td><td>Easily orphaned, hard to identify</td></tr>
         </tbody>
     </table>
 
-    <h3>Volume Drivers for Cloud Storage</h3>
+    <h3 id="volume-drivers-for-cloud-storage">Volume Drivers for Cloud Storage</h3>
 
     <div class="code-block">
         <div class="code-header">Volume Driver Examples</div>
@@ -1109,7 +1273,7 @@ docker volume create --driver local \
     --opt device=:/shared/data \
     nfs-volume
 
-# In docker-compose.yml
+# In compose.yaml
 volumes:
   nfs-data:
     driver: local
@@ -1127,9 +1291,9 @@ volumes:
     <!-- SECTION 8: DOCKER SECURITY -->
     <!-- ============================================================ -->
 
-    <h2>8. Docker Security</h2>
+    <h2 id="docker-security">8. Docker Security</h2>
 
-    <h3>Security Best Practices</h3>
+    <h3 id="security-best-practices">Security Best Practices</h3>
 
     <table>
         <thead>
@@ -1151,8 +1315,8 @@ volumes:
             </tr>
             <tr>
                 <td><strong>Drop capabilities</strong></td>
-                <td><code>--cap-drop ALL --cap-add NET_BIND_SERVICE</code></td>
-                <td>Containers get subset of root capabilities by default. Drop all, add only what is needed.</td>
+                <td><code>--cap-drop ALL</code> (then <code>--cap-add</code> only what the app needs)</td>
+                <td>Containers get subset of root capabilities by default. Drop all, add only what is needed. <code>NET_BIND_SERVICE</code> is rarely needed: since Engine 20.10 containers set <code>net.ipv4.ip_unprivileged_port_start=0</code>, so a non-root process can bind ports below 1024.</td>
             </tr>
             <tr>
                 <td><strong>Resource limits</strong></td>
@@ -1163,6 +1327,11 @@ volumes:
                 <td><strong>No privileged mode</strong></td>
                 <td>Never use <code>--privileged</code> in production</td>
                 <td>Privileged gives ALL host capabilities. Effectively removes all container isolation.</td>
+            </tr>
+            <tr>
+                <td><strong>Do not mount the Docker socket</strong></td>
+                <td>Avoid <code>-v /var/run/docker.sock:/var/run/docker.sock</code></td>
+                <td>Anyone who can talk to the daemon can start a privileged container that mounts the host's <code>/</code>, so socket access equals root on the host. Rootless Docker or <code>userns-remap</code> limits the damage.</td>
             </tr>
             <tr>
                 <td><strong>Image scanning</strong></td>
@@ -1202,7 +1371,7 @@ volumes:
         </tbody>
     </table>
 
-    <h3>Security Example: Hardened Container Run</h3>
+    <h3 id="security-example-hardened-container-run">Security Example: Hardened Container Run</h3>
 
     <div class="code-block">
         <div class="code-header">Production-Hardened docker run</div>
@@ -1212,7 +1381,6 @@ docker run -d \
     --read-only \
     --tmpfs /tmp:size=64m,noexec,nosuid \
     --cap-drop ALL \
-    --cap-add NET_BIND_SERVICE \
     --security-opt no-new-privileges \
     --security-opt seccomp=./seccomp-profile.json \
     --memory 512m \
@@ -1231,11 +1399,11 @@ docker run -d \
     <!-- SECTION 9: DOCKER VS KUBERNETES -->
     <!-- ============================================================ -->
 
-    <h2>9. Docker vs Kubernetes -- Detailed Comparison</h2>
+    <h2 id="docker-vs-kubernetes-detailed-comparison">9. Docker vs Kubernetes -- Detailed Comparison</h2>
 
     <p>Docker and Kubernetes serve different (but complementary) purposes. Docker is a <strong>container runtime and build tool</strong> for creating and running individual containers. Kubernetes is a <strong>container orchestration platform</strong> for managing containers at scale across many hosts. Understanding when to use each is a critical interview topic.</p>
 
-    <h3>Comprehensive Comparison Table</h3>
+    <h3 id="comprehensive-comparison-table">Comprehensive Comparison Table</h3>
 
     <table>
         <thead>
@@ -1345,7 +1513,7 @@ docker run -d \
         </tbody>
     </table>
 
-    <h3>When to Use Docker (Compose) vs Kubernetes</h3>
+    <h3 id="when-to-use-docker-compose-vs-kubernetes">When to Use Docker (Compose) vs Kubernetes</h3>
 
     <div class="diagram">
         <div class="diagram-label">Decision Guide: Docker Compose vs Kubernetes</div>
@@ -1394,7 +1562,7 @@ docker run -d \
         </tbody>
     </table>
 
-    <h3>How Docker Fits INTO Kubernetes</h3>
+    <h3 id="how-docker-fits-into-kubernetes">How Docker Fits INTO Kubernetes</h3>
 
     <div class="diagram">
         <div class="diagram-label">Docker and Kubernetes: Complementary Roles</div>
@@ -1416,7 +1584,7 @@ docker run -d \
 │                                                                         │
 │  LOCAL DEVELOPMENT (Docker Compose)     PRODUCTION (Kubernetes)          │
 │  ┌─────────────────────────────┐       ┌─────────────────────────────┐ │
-│  │  docker-compose.yml         │       │  deployment.yaml             │ │
+│  │  compose.yaml               │       │  deployment.yaml             │ │
 │  │  - Same images              │       │  service.yaml                │ │
 │  │  - Quick iteration          │       │  ingress.yaml                │ │
 │  │  - Bind mounts for code     │       │  - Same images               │ │
@@ -1428,7 +1596,8 @@ docker run -d \
 │  KEY INSIGHT: Docker BUILDS images, Kubernetes RUNS them.               │
 │                                                                         │
 │  After K8s 1.24: Docker is NOT the runtime in K8s.                      │
-│  K8s uses containerd directly (dockershim removed).                     │
+│  The kubelet talks CRI to containerd or CRI-O (dockershim removed);     │
+│  Docker Engine works only through the separate cri-dockerd adapter.     │
 │  But Docker-built images still work perfectly in K8s.                    │
 │  OCI image format is the standard both use.                             │
 │                                                                         │
@@ -1436,25 +1605,25 @@ docker run -d \
         </pre>
     </div>
 
-    <h3>Migration Path: Docker Compose to Kubernetes</h3>
+    <h3 id="migration-path-docker-compose-to-kubernetes">Migration Path: Docker Compose to Kubernetes</h3>
 
     <h4>Using Kompose (Compose to K8s Converter)</h4>
 
     <div class="code-block">
-        <div class="code-header">Converting docker-compose.yml to Kubernetes manifests</div>
-        <pre><code># Install kompose
-curl -L https://github.com/kubernetes/kompose/releases/download/v1.31.2/kompose-linux-amd64 \
-    -o kompose && chmod +x kompose && sudo mv kompose /usr/local/bin/
+        <div class="code-header">Converting compose.yaml to Kubernetes manifests (Kompose v1.39.0)</div>
+        <pre><code># Install kompose v1.39.0 (or: brew install kompose)
+curl -L https://github.com/kubernetes/kompose/releases/download/v1.39.0/kompose-linux-amd64 \
+    -o kompose &amp;&amp; chmod +x kompose &amp;&amp; sudo mv kompose /usr/local/bin/
 
-# Convert docker-compose.yml to Kubernetes manifests
-kompose convert
-# Creates: app-deployment.yaml, app-service.yaml, db-deployment.yaml, etc.
+# Convert compose.yaml to Kubernetes manifests
+kompose convert -f compose.yaml -o k8s/
+# Creates: k8s/app-deployment.yaml, k8s/app-service.yaml, k8s/db-deployment.yaml, etc.
 
-# Convert and apply directly to cluster
-kompose up
+# Review, then apply (kompose no longer has an "up" command)
+kubectl apply -f k8s/
 
-# Convert to Helm chart
-kompose convert --chart</code></pre>
+# Convert to a Helm chart skeleton (-c/--chart is a hidden flag as of v1.39.0)
+kompose convert -f compose.yaml --chart -o mychart</code></pre>
     </div>
 
     <h4>What Changes in the Migration</h4>
@@ -1465,7 +1634,7 @@ kompose convert --chart</code></pre>
         </thead>
         <tbody>
             <tr><td><code>services:</code></td><td>Deployment + Service</td><td>Separated into workload (Deployment) and networking (Service)</td></tr>
-            <tr><td><code>ports:</code></td><td>Service (NodePort/LoadBalancer) + Ingress</td><td>L4 via Service, L7 via Ingress with routing rules</td></tr>
+            <tr><td><code>ports:</code></td><td>Service (NodePort/LoadBalancer) + Ingress</td><td>L4 via Service, L7 via Gateway API HTTPRoute (or Ingress) with routing rules</td></tr>
             <tr><td><code>volumes:</code></td><td>PersistentVolumeClaim + StorageClass</td><td>Dynamic provisioning, cloud-native storage backends</td></tr>
             <tr><td><code>environment:</code></td><td>ConfigMap + Secret</td><td>Centrally managed, can be shared across deployments</td></tr>
             <tr><td><code>depends_on:</code></td><td>initContainers / readinessProbes</td><td>No direct equivalent; use probes and init containers</td></tr>
@@ -1479,7 +1648,7 @@ kompose convert --chart</code></pre>
     <h4>Side-by-Side: Same App in Compose vs Kubernetes</h4>
 
     <div class="code-block">
-        <div class="code-header">docker-compose.yml</div>
+        <div class="code-header">compose.yaml</div>
         <pre><code>services:
   web:
     image: myapp:v1.0
@@ -1493,9 +1662,9 @@ kompose convert --chart</code></pre>
     restart: unless-stopped
 
   db:
-    image: postgres:15
+    image: postgres:19
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql   # 18+ images: data under /var/lib/postgresql/19/docker
     environment:
       - POSTGRES_PASSWORD=secret123
 
@@ -1505,7 +1674,7 @@ volumes:
 
     <div class="code-block">
         <div class="code-header">Kubernetes Equivalent (multiple manifests)</div>
-        <pre><code># --- secret.yaml ---
+        <pre><code># secret.yaml (one file with --- separators, or one file per object)
 apiVersion: v1
 kind: Secret
 metadata:
@@ -1514,7 +1683,8 @@ type: Opaque
 data:
   password: c2VjcmV0MTIz  # base64 encoded
 
-# --- configmap.yaml ---
+---
+# configmap.yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -1522,7 +1692,8 @@ metadata:
 data:
   DB_HOST: "db-service"
 
-# --- web-deployment.yaml ---
+---
+# web-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -1571,7 +1742,8 @@ spec:
             memory: "512Mi"
             cpu: "1000m"
 
-# --- web-service.yaml ---
+---
+# web-service.yaml
 apiVersion: v1
 kind: Service
 metadata:
@@ -1584,7 +1756,8 @@ spec:
     targetPort: 3000
   type: LoadBalancer
 
-# --- db-deployment.yaml ---
+---
+# db-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -1601,7 +1774,7 @@ spec:
     spec:
       containers:
       - name: postgres
-        image: postgres:15
+        image: postgres:19
         env:
         - name: POSTGRES_PASSWORD
           valueFrom:
@@ -1610,13 +1783,14 @@ spec:
               key: password
         volumeMounts:
         - name: pgdata
-          mountPath: /var/lib/postgresql/data
+          mountPath: /var/lib/postgresql   # Postgres 18+ image layout
       volumes:
       - name: pgdata
         persistentVolumeClaim:
           claimName: pgdata-pvc
 
-# --- db-service.yaml ---
+---
+# db-service.yaml
 apiVersion: v1
 kind: Service
 metadata:
@@ -1628,7 +1802,8 @@ spec:
   - port: 5432
   type: ClusterIP  # internal only
 
-# --- pvc.yaml ---
+---
+# pvc.yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -1646,32 +1821,33 @@ spec:
     <!-- SECTION 10: INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>10. Interview Questions &amp; Answers</h2>
+    <h2 id="interview-questions-answers">10. Interview Questions &amp; Answers</h2>
 
     <div>
 
         <div class="qa">
-            <h4>Q: What is Docker and how does it differ from Virtual Machines?</h4>
-            <p><strong>A:</strong> Docker is a containerization platform that packages applications with their dependencies into isolated units called containers. Unlike VMs which run a full guest OS on a hypervisor (taking minutes to boot and GBs of space), containers share the host kernel and use Linux namespaces/cgroups for isolation. Containers start in seconds, use MBs of memory, and achieve near-native performance. VMs provide stronger isolation (hardware-level) while containers provide process-level isolation.</p>
+            <div class="q">Q1: What is Docker and how does it differ from Virtual Machines?</div>
+            <div class="a"><p>Docker is a containerization platform that packages applications with their dependencies into isolated units called containers. Unlike VMs which run a full guest OS on a hypervisor (taking minutes to boot and GBs of space), containers share the host kernel and use Linux namespaces/cgroups for isolation. Containers start in seconds, use MBs of memory, and achieve near-native performance. VMs provide stronger isolation (hardware-level) while containers provide process-level isolation.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Explain Docker image layers. Why do they matter?</h4>
-            <p><strong>A:</strong> Docker images are built as a stack of read-only layers. Each Dockerfile instruction (RUN, COPY, ADD) creates a new layer. Layers are cached and shared between images -- if two images use the same base layer, it is stored only once on disk. This makes builds faster (unchanged layers are cached) and pulls efficient (only download layers you do not have). The downside: deleting a file in a later layer does not reduce image size because the file still exists in its original layer. This is why you must clean up within the same RUN instruction.</p>
+            <div class="q">Q2: Explain Docker image layers. Why do they matter?</div>
+            <div class="a"><p>Docker images are built as a stack of read-only layers. Only RUN, COPY and ADD create filesystem layers; other instructions (ENV, CMD, EXPOSE...) only change image metadata. Layers are cached and shared between images -- if two images use the same base layer, it is stored only once on disk. This makes builds faster (unchanged layers are cached) and pulls efficient (only download layers you do not have). The downside: deleting a file in a later layer does not reduce image size because the file still exists in its original layer. This is why you must clean up within the same RUN instruction.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: What is the difference between CMD and ENTRYPOINT?</h4>
+            <div class="q">Q3: What is the difference between CMD and ENTRYPOINT?</div>
+            <div class="a">
             <div class="code-block">
                 <div class="code-header">CMD vs ENTRYPOINT Behavior</div>
                 <pre><code># CMD: Default command, easily overridden at runtime
-FROM ubuntu
+FROM ubuntu:26.04
 CMD ["echo", "hello world"]
 # docker run myimage              → "hello world"
 # docker run myimage echo bye     → "bye" (CMD completely replaced)
 
 # ENTRYPOINT: Fixed executable, CMD becomes default arguments
-FROM ubuntu
+FROM ubuntu:26.04
 ENTRYPOINT ["echo"]
 CMD ["hello world"]
 # docker run myimage              → "hello world"
@@ -1685,61 +1861,63 @@ CMD ["--port", "8000"]
 # docker run myimage --port 9000        → python app.py --port 9000</code></pre>
             </div>
             <p><strong>Key Rule:</strong> CMD is the whole command that can be replaced. ENTRYPOINT is the fixed executable; CMD provides its default arguments.</p>
+            <p><strong>Exec form vs shell form</strong> (what interviewers probe next): <code>ENTRYPOINT ["python", "app.py"]</code> (exec form) runs the app as PID 1, so it receives SIGTERM from <code>docker stop</code>. <code>ENTRYPOINT python app.py</code> (shell form) runs <code>/bin/sh -c</code> as PID 1; the shell does not forward SIGTERM, so <code>docker stop</code> waits 10 seconds and then sends SIGKILL. Use exec form, end entrypoint scripts with <code>exec "$@"</code>, and add <code>docker run --init</code> (tini) when the app does not reap child processes. See <a href="#pid1">PID 1 and Graceful Shutdown</a>.</p>
+            </div>
         </div>
 
         <div class="qa">
-            <h4>Q: COPY vs ADD -- when to use which?</h4>
-            <p><strong>A:</strong> Always prefer <code>COPY</code> unless you specifically need ADD's extra features. COPY simply copies files from build context to image. ADD does the same but also: (1) auto-extracts tar archives (.tar, .tar.gz), and (2) can download from URLs (though this is discouraged -- use RUN curl instead for cache control). Using COPY makes your Dockerfile more explicit and predictable.</p>
+            <div class="q">Q4: COPY vs ADD -- when to use which?</div>
+            <div class="a"><p>Always prefer <code>COPY</code> unless you specifically need ADD's extra features. COPY simply copies files from build context to image. ADD does the same but also: (1) auto-extracts tar archives (.tar, .tar.gz), and (2) can download from URLs (though this is discouraged -- use RUN curl instead for cache control). Using COPY makes your Dockerfile more explicit and predictable.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Explain multi-stage builds. Why use them?</h4>
-            <p><strong>A:</strong> Multi-stage builds use multiple FROM statements in one Dockerfile. You build in one stage (with compilers, dev dependencies) and copy only the final artifacts to a minimal production stage. Benefits: (1) Final image is 5-10x smaller (no build tools), (2) Smaller attack surface, (3) Faster deploys and pulls, (4) Single Dockerfile for build and run. Example: build a Go binary in golang:1.26 image, then COPY --from=builder the binary to a scratch image (just the binary, no OS = ~5MB).</p>
+            <div class="q">Q5: Explain multi-stage builds. Why use them?</div>
+            <div class="a"><p>Multi-stage builds use multiple FROM statements in one Dockerfile. You build in one stage (with compilers, dev dependencies) and copy only the final artifacts to a minimal production stage. Benefits: (1) Final image is 5-10x smaller (no build tools), (2) Smaller attack surface, (3) Faster deploys and pulls, (4) Single Dockerfile for build and run. Example: build a Go binary in golang:1.27 image, then COPY --from=builder the binary to a scratch image (just the binary, no OS = ~5MB).</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Explain Docker networking types and when to use each.</h4>
-            <p><strong>A:</strong> <strong>Bridge</strong> (default): containers get isolated network, communicate via IP or DNS (custom bridge only). Use for most containers. <strong>Host</strong>: container uses host's network stack directly. Use when you need maximum network performance or host port access without mapping. <strong>None</strong>: no networking at all. Use for batch processing that needs no network. <strong>Overlay</strong>: spans multiple Docker hosts (Swarm). Use for multi-host communication. <strong>Macvlan</strong>: assigns MAC address, container appears on physical LAN. Use for legacy apps requiring LAN presence.</p>
+            <div class="q">Q6: Explain Docker networking types and when to use each.</div>
+            <div class="a"><p><strong>Bridge</strong> (default): containers get isolated network, communicate via IP or DNS (custom bridge only). Use for most containers. <strong>Host</strong>: container uses host's network stack directly. Use when you need maximum network performance or host port access without mapping. <strong>None</strong>: no networking at all. Use for batch processing that needs no network. <strong>Overlay</strong>: spans multiple Docker hosts (Swarm) over VXLAN; data traffic is encrypted only with <code>--opt encrypted</code>. Use for multi-host communication. <strong>Macvlan</strong>: assigns MAC address, container appears on physical LAN. Use for legacy apps requiring LAN presence.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: What is the difference between volumes and bind mounts?</h4>
-            <p><strong>A:</strong> <strong>Volumes</strong> are managed by Docker (stored in /var/lib/docker/volumes/), portable, work on all platforms, support volume drivers for cloud storage, and are the recommended approach for persistent data. <strong>Bind mounts</strong> map a specific host path into the container, are host-dependent (not portable), but allow real-time file sharing between host and container. Use volumes for production data (databases), bind mounts for development (live code reload).</p>
+            <div class="q">Q7: What is the difference between volumes and bind mounts?</div>
+            <div class="a"><p><strong>Volumes</strong> are managed by Docker (stored in /var/lib/docker/volumes/), portable, work on all platforms, support volume drivers for cloud storage, and are the recommended approach for persistent data. <strong>Bind mounts</strong> map a specific host path into the container, are host-dependent (not portable), but allow real-time file sharing between host and container. Use volumes for production data (databases), bind mounts for development (live code reload).</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: How do you reduce Docker image size? Name 5 techniques.</h4>
-            <p><strong>A:</strong> (1) <strong>Multi-stage builds</strong> -- only copy artifacts, not build tools. (2) <strong>Use alpine/slim/distroless base images</strong> -- alpine is ~5-8MB vs ~78MB for ubuntu:24.04 and ~1GB+ for full language images like node:24 or python:3.12. (3) <strong>Combine RUN commands</strong> -- clean up in same layer (apt-get install && rm -rf /var/lib/apt/lists/*). (4) <strong>Use .dockerignore</strong> -- exclude .git, node_modules, tests from context. (5) <strong>Remove unnecessary files</strong> -- docs, man pages, locale files, package caches. Bonus: (6) Use scratch for static binaries (Go, Rust).</p>
+            <div class="q">Q8: How do you reduce Docker image size? Name 5 techniques.</div>
+            <div class="a"><p>(1) <strong>Multi-stage builds</strong> -- only copy artifacts, not build tools. (2) <strong>Use alpine/slim/distroless base images</strong> -- compressed amd64 sizes on Docker Hub (December 2026): alpine:3.25 about 3 MB, ubuntu:26.04 about 42 MB, and full language images about 400-450 MB (node:26, python:3.15). (3) <strong>Combine RUN commands</strong> -- clean up in same layer (apt-get install &amp;&amp; rm -rf /var/lib/apt/lists/*). (4) <strong>Use .dockerignore</strong> -- exclude .git, node_modules, tests from context. (5) <strong>Remove unnecessary files</strong> -- docs, man pages, locale files, package caches. Bonus: (6) Use scratch for static binaries (Go, Rust).</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: What are Docker security best practices?</h4>
-            <p><strong>A:</strong> (1) Run as non-root user (USER instruction). (2) Use read-only filesystems (--read-only). (3) Drop all capabilities, add back only needed ones (--cap-drop ALL). (4) Set resource limits (--memory, --cpus). (5) Never use --privileged in production. (6) Scan images for vulnerabilities (Trivy, Snyk). (7) Use minimal base images. (8) Never store secrets in images. (9) Sign images with Sigstore/cosign or Notation and verify signatures at admission (Docker Content Trust is deprecated). (10) Use seccomp/AppArmor profiles.</p>
+            <div class="q">Q9: What are Docker security best practices?</div>
+            <div class="a"><p>(1) Run as non-root user (USER instruction). (2) Use read-only filesystems (--read-only). (3) Drop all capabilities, add back only needed ones (--cap-drop ALL). (4) Set resource limits (--memory, --cpus). (5) Never use --privileged in production. (6) Scan images for vulnerabilities (Trivy, Snyk). (7) Use minimal base images. (8) Never store secrets in images. (9) Sign images with Sigstore/cosign or Notation and verify signatures at admission (Docker Content Trust is deprecated). (10) Use seccomp/AppArmor profiles. (11) Never mount the Docker socket into an untrusted container: socket access equals root on the host.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Docker vs Kubernetes -- when to use which?</h4>
-            <p><strong>A:</strong> Use <strong>Docker Compose</strong> for: local development, single-server apps, small teams, prototypes, CI/CD pipelines, budget-constrained projects. Use <strong>Kubernetes</strong> for: production microservices needing high availability, auto-scaling, multi-team environments with RBAC, zero-downtime deployments, compliance requirements, and when running across multiple nodes/regions. Docker is your build tool regardless -- it creates the images that K8s runs.</p>
+            <div class="q">Q10: Docker vs Kubernetes -- when to use which?</div>
+            <div class="a"><p>Use <strong>Docker Compose</strong> for: local development, single-server apps, small teams, prototypes, CI/CD pipelines, budget-constrained projects. Use <strong>Kubernetes</strong> for: production microservices needing high availability, auto-scaling, multi-team environments with RBAC, zero-downtime deployments, compliance requirements, and when running across multiple nodes/regions. Docker is your build tool regardless -- it creates the images that K8s runs.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: What happened to Docker in Kubernetes (dockershim removal)?</h4>
-            <p><strong>A:</strong> In Kubernetes 1.24 (May 2022), <strong>dockershim was removed</strong>. Previously, K8s used Docker as its container runtime via a compatibility layer called dockershim. This was replaced by direct containerd/CRI-O integration via the CRI (Container Runtime Interface). Impact: Docker-built images still work perfectly (OCI standard), but the Docker daemon is no longer needed on K8s nodes. K8s nodes now run containerd or CRI-O directly, which is lighter and more efficient.</p>
+            <div class="q">Q11: What happened to Docker in Kubernetes (dockershim removal)?</div>
+            <div class="a"><p>In Kubernetes 1.24 (May 2022), <strong>dockershim was removed</strong>. Previously, K8s used Docker as its container runtime via a compatibility layer called dockershim. This was replaced by direct containerd/CRI-O integration via the CRI (Container Runtime Interface). Impact: Docker-built images still work perfectly (OCI standard), but the Docker daemon is no longer needed on K8s nodes. K8s nodes now run containerd or CRI-O directly, which is lighter and more efficient. Teams that still need Docker Engine on nodes use the separate cri-dockerd adapter.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Explain the container lifecycle.</h4>
-            <p><strong>A:</strong> <strong>Created</strong> (docker create): filesystem layers assembled, config set, but process not started. <strong>Running</strong> (docker start): main process (PID 1) executing. <strong>Paused</strong> (docker pause): process frozen via cgroups freezer, still in memory. <strong>Stopped</strong> (docker stop): SIGTERM sent, then SIGKILL after grace period (default 10s). <strong>Deleted</strong> (docker rm): container and writable layer removed. <code>docker run</code> combines create + start in one command.</p>
+            <div class="q">Q12: Explain the container lifecycle.</div>
+            <div class="a"><p><strong>Created</strong> (docker create): filesystem layers assembled, config set, but process not started. <strong>Running</strong> (docker start): main process (PID 1) executing. <strong>Paused</strong> (docker pause): process frozen via cgroups freezer, still in memory. <strong>Stopped</strong> (docker stop): SIGTERM sent, then SIGKILL after grace period (default 10s). <strong>Deleted</strong> (docker rm): container and writable layer removed. <code>docker run</code> combines create + start in one command.</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: What is a dangling image?</h4>
-            <p><strong>A:</strong> A dangling image is a layer that has no tag and is not referenced by any other image. They are typically created when you rebuild an image with the same tag -- the old image loses its tag and becomes &lt;none&gt;:&lt;none&gt;. They waste disk space. Remove them with: <code>docker image prune</code> (dangling only) or <code>docker image prune -a</code> (all unused images, including those without containers).</p>
+            <div class="q">Q13: What is a dangling image?</div>
+            <div class="a"><p>A dangling image is an untagged image that is not referenced by any tagged image (it shows as &lt;none&gt;:&lt;none&gt;). They are typically created when you rebuild an image with the same tag -- the old image loses its tag and becomes &lt;none&gt;:&lt;none&gt;. They waste disk space. Remove them with: <code>docker image prune</code> (dangling only) or <code>docker image prune -a</code> (all unused images, including those without containers).</p></div>
         </div>
 
         <div class="qa">
-            <h4>Q: Docker Compose vs Docker Swarm vs Kubernetes?</h4>
-            <p><strong>A:</strong> <strong>Docker Compose</strong>: Multi-container apps on a single host. Development and simple deployments. Not an orchestrator. <strong>Docker Swarm</strong>: Docker's native orchestrator. Multi-host, built into Docker, simpler than K8s but fewer features. Good for small clusters. Swarm mode is still supported in Docker Engine but has a much smaller ecosystem. <strong>Kubernetes</strong>: Industry-standard orchestrator. Multi-host, auto-scaling, self-healing, extensive ecosystem. Complex but most powerful. Production standard for microservices at scale. Most organizations choose K8s over Swarm today.</p>
+            <div class="q">Q14: Docker Compose vs Docker Swarm vs Kubernetes?</div>
+            <div class="a"><p><strong>Docker Compose</strong>: Multi-container apps on a single host. Development and simple deployments. Not an orchestrator. <strong>Docker Swarm</strong>: Docker's native orchestrator. Multi-host, built into Docker, simpler than K8s but fewer features. Good for small clusters. Swarm mode is still supported in Docker Engine but has a much smaller ecosystem. <strong>Kubernetes</strong>: Industry-standard orchestrator. Multi-host, auto-scaling, self-healing, extensive ecosystem. Complex but most powerful. Production standard for microservices at scale. Most organizations choose K8s over Swarm today.</p></div>
         </div>
 
     </div>
@@ -1748,7 +1926,7 @@ CMD ["--port", "8000"]
     <!-- SECTION 11: REAL-WORLD SCENARIOS & TROUBLESHOOTING -->
     <!-- ============================================================ -->
 
-    <h2>11. Real-World Scenarios &amp; Troubleshooting</h2>
+    <h2 id="real-world-scenarios-troubleshooting">11. Real-World Scenarios &amp; Troubleshooting</h2>
 
     <table>
         <thead>
@@ -1777,8 +1955,8 @@ CMD ["--port", "8000"]
             </tr>
             <tr>
                 <td><strong>Disk space full</strong></td>
-                <td>Dangling images, stopped containers, unused volumes, build cache.</td>
-                <td><code>docker system df</code> (show usage), then <code>docker system prune -a --volumes</code> (removes unused containers, networks, images and anonymous volumes; add <code>docker volume prune -a</code> for unused named volumes).</td>
+                <td>Dangling images, stopped containers, unused volumes, build cache, or container logs: the default <code>json-file</code> driver never rotates.</td>
+                <td><code>docker system df</code> (show usage), then <code>docker system prune -a --volumes</code> (removes unused containers, networks, images and anonymous volumes; add <code>docker volume prune -a</code> for unused named volumes). For logs, find big files with <code>du -sh /var/lib/docker/containers/*/*-json.log</code> and set rotation (see <a href="#logging">Logging Drivers and Rotation</a>).</td>
             </tr>
             <tr>
                 <td><strong>Permission denied on volume</strong></td>
@@ -1798,7 +1976,53 @@ CMD ["--port", "8000"]
         </tbody>
     </table>
 
-    <h3>Debug Commands Cheat Sheet</h3>
+    <h3 id="logging">Logging Drivers and Rotation</h3>
+
+    <p>Docker captures each container's stdout and stderr through a logging driver. The default, <code>json-file</code>, writes <code>/var/lib/docker/containers/&lt;id&gt;/&lt;id&gt;-json.log</code> with <strong>no size limit</strong>, so a chatty container can fill the host disk. This is one of the most common causes of "disk full" on Docker hosts.</p>
+
+    <table>
+        <thead>
+            <tr><th>Driver</th><th>Rotation by default</th><th><code>docker logs</code> works</th><th>Use for</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>json-file</code> (default)</td><td>No (set <code>max-size</code>, <code>max-file</code>)</td><td>Yes</td><td>Compatibility; tools that read the JSON files</td></tr>
+            <tr><td><code>local</code></td><td>Yes (20 MB x 5 files, compressed)</td><td>Yes</td><td>Single hosts where nothing reads the files directly</td></tr>
+            <tr><td><code>journald</code></td><td>Handled by journald</td><td>Yes</td><td>systemd hosts already shipping the journal</td></tr>
+            <tr><td><code>awslogs</code>, <code>gcplogs</code>, <code>fluentd</code>, <code>syslog</code></td><td>Remote system handles it</td><td>Yes, through a local cache (dual logging, Engine 20.10+)</td><td>Sending logs straight to a central system</td></tr>
+        </tbody>
+    </table>
+
+    <div class="code-block">
+        <div class="code-header">/etc/docker/daemon.json (host-wide default)</div>
+        <pre><code>{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}</code></pre>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">Per container and per Compose service</div>
+        <pre><code># Restart dockerd after editing daemon.json; the new defaults apply only to
+# containers created afterwards (recreate existing ones)
+sudo systemctl restart docker
+
+# Per container
+docker run -d --log-driver local --log-opt max-size=10m myapp:v1.2.3
+
+# Compose service:
+#   logging:
+#     driver: json-file
+#     options:
+#       max-size: "10m"
+#       max-file: "3"</code></pre>
+    </div>
+
+    <p>Option values in <code>daemon.json</code> must be strings (<code>"3"</code>, not <code>3</code>), or dockerd refuses to start. In Kubernetes the kubelet rotates container logs itself (<code>containerLogMaxSize</code>, default 10Mi), so this setting matters for plain Docker and Compose hosts.</p>
+
+    <h3 id="debug-commands-cheat-sheet">Debug Commands Cheat Sheet</h3>
 
     <div class="code-block">
         <div class="code-header">Essential Debugging Commands</div>
@@ -1852,9 +2076,9 @@ docker system df -v      # detailed per-image/container/volume</code></pre>
     <!-- SECTION 12: COMMON DOCKERFILE MISTAKES -->
     <!-- ============================================================ -->
 
-    <h2>12. Common Dockerfile Mistakes (Wrong vs Correct)</h2>
+    <h2 id="common-dockerfile-mistakes-wrong-vs-correct">12. Common Dockerfile Mistakes (Wrong vs Correct)</h2>
 
-    <h3>Mistake 1: Using :latest Tag</h3>
+    <h3 id="mistake-1-using-latest-tag">Mistake 1: Using :latest Tag</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Unpinned base image</div>
@@ -1867,17 +2091,21 @@ FROM nginx:latest</code></pre>
     <div class="code-block">
         <div class="code-header">CORRECT: Pinned version and variant</div>
         <pre><code># CORRECT - specific version, reproducible builds
-FROM node:24.11-alpine3.22
-FROM python:3.12-slim-bookworm
-FROM nginx:1.28-alpine</code></pre>
+FROM node:26.15-alpine3.24
+FROM python:3.15-slim-trixie
+FROM nginx:1.30-alpine
+
+# MOST REPRODUCIBLE - a tag can be re-pushed, a digest cannot
+# (get it with: docker buildx imagetools inspect python:3.15-slim-trixie)
+FROM python:3.15-slim-trixie@sha256:&lt;digest&gt;</code></pre>
     </div>
 
-    <h3>Mistake 2: Running as Root</h3>
+    <h3 id="mistake-2-running-as-root">Mistake 2: Running as Root</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Container runs as root (default)</div>
         <pre><code># WRONG - if container is compromised, attacker has root access
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY . .
 RUN npm install
@@ -1888,7 +2116,7 @@ CMD ["node", "server.js"]
     <div class="code-block">
         <div class="code-header">CORRECT: Non-root user</div>
         <pre><code># CORRECT - minimal privileges
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 
 # Create non-root user
@@ -1908,12 +2136,12 @@ CMD ["node", "server.js"]
 # Process runs as appuser (non-root)</code></pre>
     </div>
 
-    <h3>Mistake 3: Not Using Multi-Stage Builds</h3>
+    <h3 id="mistake-3-not-using-multi-stage-builds">Mistake 3: Not Using Multi-Stage Builds</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Single stage includes build tools (image: ~1.2GB)</div>
         <pre><code># WRONG - final image contains gcc, make, devDependencies, source
-FROM node:24
+FROM node:26
 WORKDIR /app
 COPY . .
 RUN npm install       # includes devDependencies
@@ -1925,7 +2153,7 @@ CMD ["node", "dist/server.js"]
     <div class="code-block">
         <div class="code-header">CORRECT: Multi-stage build (image: ~150MB)</div>
         <pre><code># CORRECT - build stage discarded, only runtime artifacts kept
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -1933,7 +2161,7 @@ COPY . .
 RUN npm run build
 RUN npm prune --omit=dev
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
@@ -1942,13 +2170,13 @@ CMD ["node", "dist/server.js"]
 # Image size: ~150MB</code></pre>
     </div>
 
-    <h3>Mistake 4: COPY Before Dependency Install (Cache Bust)</h3>
+    <h3 id="mistake-4-copy-before-dependency-install-cache-bust">Mistake 4: COPY Before Dependency Install (Cache Bust)</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Any source change invalidates npm install cache</div>
         <pre><code># WRONG - copying all source first means ANY file change
 # invalidates the npm install cache (slow rebuilds!)
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY . .                  # &lt;-- source changes bust ALL cache below
 RUN npm install           # Re-runs every time any file changes!
@@ -1958,7 +2186,7 @@ CMD ["node", "server.js"]</code></pre>
     <div class="code-block">
         <div class="code-header">CORRECT: Copy dependency manifest first, then source</div>
         <pre><code># CORRECT - dependency install is cached until package.json changes
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./   # &lt;-- changes rarely
 RUN npm ci                               # Cached until package.json changes
@@ -1966,12 +2194,12 @@ COPY . .                                 # &lt;-- source changes only affect thi
 CMD ["node", "server.js"]</code></pre>
     </div>
 
-    <h3>Mistake 5: Using ADD When COPY Suffices</h3>
+    <h3 id="mistake-5-using-add-when-copy-suffices">Mistake 5: Using ADD When COPY Suffices</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: ADD has hidden behavior</div>
         <pre><code># WRONG - ADD auto-extracts tars and can fetch URLs (surprising behavior)
-FROM node:24-alpine
+FROM node:26-alpine
 ADD . /app                    # Might accidentally extract tar files
 ADD https://example.com/file /app/file  # Downloaded at build time, not cached well</code></pre>
     </div>
@@ -1979,14 +2207,14 @@ ADD https://example.com/file /app/file  # Downloaded at build time, not cached w
     <div class="code-block">
         <div class="code-header">CORRECT: Explicit COPY (use ADD only for tar extraction)</div>
         <pre><code># CORRECT - COPY is explicit and predictable
-FROM node:24-alpine
+FROM node:26-alpine
 COPY . /app
 
 # Only use ADD when you specifically want tar extraction:
 ADD rootfs.tar.gz /</code></pre>
     </div>
 
-    <h3>Mistake 6: Not Cleaning Up in Same RUN Layer</h3>
+    <h3 id="mistake-6-not-cleaning-up-in-same-run-layer">Mistake 6: Not Cleaning Up in Same RUN Layer</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Cleanup in separate layer (files still in previous layer)</div>
@@ -2007,7 +2235,7 @@ RUN apt-get update && \
     && apt-get clean</code></pre>
     </div>
 
-    <h3>Mistake 7: Storing Secrets in ENV or ARG</h3>
+    <h3 id="mistake-7-storing-secrets-in-env-or-arg">Mistake 7: Storing Secrets in ENV or ARG</h3>
 
     <div class="code-block">
         <div class="code-header">WRONG: Secrets visible in image history and inspect</div>
@@ -2020,12 +2248,31 @@ RUN echo "machine github.com login token password ${GITHUB_TOKEN}" > ~/.netrc</c
 
     <div class="code-block">
         <div class="code-header">CORRECT: Use BuildKit secrets or runtime injection</div>
-        <pre><code># CORRECT Option 1: BuildKit secret mounts (never stored in layers)
-# syntax=docker/dockerfile:1
+        <pre><code># syntax=docker/dockerfile:1
+# (a parser directive only counts on the very first line of the Dockerfile)
+
+# CORRECT Option 1: BuildKit secret mount, clone in a throwaway stage
+# The secret is mounted only for this RUN and never written to a layer.
+# Send it as an HTTP header instead of in the URL: git saves a clone URL
+# (token included) in .git/config, which would end up in the layer.
+FROM alpine/git:v2.52.0 AS source
 RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN=$(cat /run/secrets/github_token) && \
-    git clone https://${GITHUB_TOKEN}@github.com/org/repo.git
-# Build with: docker build --secret id=github_token,src=./token.txt .
+    AUTH=$(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 | tr -d '\n') &amp;&amp; \
+    git -c http.extraHeader="Authorization: Basic ${AUTH}" \
+        clone --depth 1 https://github.com/org/repo.git /src &amp;&amp; \
+    rm -rf /src/.git
+
+FROM node:26-alpine
+# Only the checked-out files reach the final image: no .git, no token
+COPY --from=source /src /app
+# Build with: docker build --secret id=github_token,env=GITHUB_TOKEN .
+#        or:  docker build --secret id=github_token,src=./token.txt .
+
+# CORRECT Option 1b: let BuildKit fetch the repo (no git in your image)
+# ADD of a Git URL leaves out .git unless --keep-git-dir=true, and reads
+# the token from the GIT_AUTH_TOKEN build secret:
+# ADD https://github.com/org/repo.git#main /app
+# docker build --secret id=GIT_AUTH_TOKEN,env=GITHUB_TOKEN .
 
 # CORRECT Option 2: Runtime environment variables (not in image)
 # Pass at runtime only:
@@ -2040,14 +2287,14 @@ RUN --mount=type=secret,id=github_token \
     <!-- QUICK REFERENCE -->
     <!-- ============================================================ -->
 
-    <h2>Quick Reference: Common Docker Commands</h2>
+    <h2 id="quick-reference-common-docker-commands">Quick Reference: Common Docker Commands</h2>
 
     <div class="code-block">
         <div class="code-header">Docker Command Cheat Sheet</div>
         <pre><code># === IMAGE MANAGEMENT ===
 docker build -t myapp:v1 .                    # Build image from Dockerfile
 docker images                                  # List local images
-docker pull nginx:1.28-alpine                  # Pull image from registry
+docker pull nginx:1.30-alpine                  # Pull image from registry
 docker push myregistry.com/myapp:v1           # Push to registry
 docker rmi myapp:v1                           # Remove image
 docker image prune -a                          # Remove all unused images
@@ -2055,7 +2302,7 @@ docker save myapp:v1 -o myapp.tar             # Export image to tar
 docker load -i myapp.tar                       # Import image from tar
 
 # === CONTAINER LIFECYCLE ===
-docker run -d -p 8080:80 --name web nginx     # Create + start (detached)
+docker run -d -p 8080:80 --name web nginx:1.30-alpine  # Create + start (detached)
 docker start/stop/restart web                  # Lifecycle management
 docker rm web                                  # Remove stopped container
 docker rm -f web                               # Force remove (running)

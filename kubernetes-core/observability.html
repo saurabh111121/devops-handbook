@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Observability | K8s Reference</title>
+    <title>Kubernetes Observability - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes observability: probes, logging with Fluent Bit and Loki, Prometheus alerts and SLO burn rates, events, and OpenTelemetry tracing, with Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/observability.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Observability">
+    <meta property="og:description" content="Kubernetes observability: probes, logging with Fluent Bit and Loki, Prometheus alerts and SLO burn rates, events, and OpenTelemetry tracing, with Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/observability.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,18 @@
 
     <div class="container">
 
-        <p class="breadcrumb"><a href="../index.html">Home</a> / Kubernetes Observability</p>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Observability</span></nav>
 
         <h1>Kubernetes Observability</h1>
         <p class="subtitle">Health probes, logging architecture, monitoring with Prometheus, alerting, events, and distributed tracing</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Prometheus 3.17 · Fluent Bit 5.2 · OpenTelemetry Collector 0.167</p>
 
         <!-- ============================================ -->
         <!-- SECTION 1: Health Probes -->
         <!-- ============================================ -->
-        <h2>1. Health Probes</h2>
+        <h2 id="health-probes">1. Health Probes</h2>
 
-        <h3>Probe Types Comparison</h3>
+        <h3 id="probe-types-comparison">Probe Types Comparison</h3>
 
         <table>
             <tr><th>Probe</th><th>Purpose</th><th>Failure Action</th><th>When to Use</th></tr>
@@ -38,7 +48,7 @@
                 <td><code>readinessProbe</code></td>
                 <td>Is the container ready to serve traffic?</td>
                 <td>Pod removed from Service endpoints</td>
-                <td>Warmup time, dependency checks, load shedding</td>
+                <td>Warmup time, local overload / load shedding (keep it local: see below)</td>
             </tr>
             <tr>
                 <td><code>startupProbe</code></td>
@@ -55,10 +65,11 @@
                 <li><strong>Startup probe</strong> disables liveness and readiness probes until it succeeds</li>
                 <li>A failing readiness probe means the pod stays running but receives no traffic</li>
                 <li>A failing liveness probe causes a restart (CrashLoopBackOff if repeated)</li>
+                <li><strong>Keep readiness local</strong> ("can <em>this</em> pod serve?"). If every replica's readiness checks a shared dependency (database, cache), one blip in that dependency removes <em>all</em> pods from the Service at once and turns a partial outage into a full one. Handle dependency failures in the app (circuit breaker, degraded mode, fast 503s) instead.</li>
             </ul>
         </div>
 
-        <h3>Probe Mechanisms</h3>
+        <h3 id="probe-mechanisms">Probe Mechanisms</h3>
 
         <table>
             <tr><th>Mechanism</th><th>How It Works</th><th>Success Criteria</th></tr>
@@ -68,7 +79,7 @@
             <tr><td><code>grpc</code></td><td>gRPC health check on specified port</td><td>SERVING status returned</td></tr>
         </table>
 
-        <h3>HTTP Probe Example</h3>
+        <h3 id="http-probe-example">HTTP Probe Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -121,7 +132,7 @@ spec:
 </pre>
         </div>
 
-        <h3>TCP Socket Probe</h3>
+        <h3 id="tcp-socket-probe">TCP Socket Probe</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -136,7 +147,7 @@ metadata:
 spec:
   containers:
   - name: postgres
-    image: postgres:15
+    image: postgres:19
     ports:
     - containerPort: 5432
     livenessProbe:
@@ -152,7 +163,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Exec Probe</h3>
+        <h3 id="exec-probe">Exec Probe</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -181,12 +192,12 @@ spec:
         command:
         - /bin/sh
         - -c
-        - "pg_isready -h localhost -p 5432"
+        - "test -f /tmp/ready"   # app creates this file when it can take work
       periodSeconds: 5
 </pre>
         </div>
 
-        <h3>gRPC Probe</h3>
+        <h3 id="grpc-probe">gRPC Probe</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -221,9 +232,9 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 2: Logging -->
         <!-- ============================================ -->
-        <h2>2. Logging Architecture</h2>
+        <h2 id="logging-architecture">2. Logging Architecture</h2>
 
-        <h3>Node-Level Logging</h3>
+        <h3 id="node-level-logging">Node-Level Logging</h3>
 
         <div class="diagram">
             <div class="diagram-label">Kubernetes Logging Architecture</div>
@@ -247,7 +258,8 @@ spec:
  |  +----+-------------+-------------+-----+                 |
  |  |         Log Files on Node             |                 |
  |  |  /var/log/containers/*.log            |                 |
- |  |  (JSON format, rotated by kubelet)    |                 |
+ |  |  (CRI format, not JSON; symlinks      |                 |
+ |  |     to /var/log/pods; kubelet rotates)  |                 |
  |  +----+---------------------------------+                 |
  |       |                                                   |
  +-------+---------------------------------------------------+
@@ -278,7 +290,7 @@ spec:
 </pre>
         </div>
 
-        <h3>DaemonSet Log Collector (Fluent Bit)</h3>
+        <h3 id="daemonset-log-collector-fluent-bit">DaemonSet Log Collector (Fluent Bit)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -307,7 +319,9 @@ spec:
       - operator: Exists    # Run on ALL nodes including control plane
       containers:
       - name: fluent-bit
-        image: fluent/fluent-bit:2.2
+        image: fluent/fluent-bit:5.2.2
+        # containerd / CRI-O write the CRI log format, not Docker JSON:
+        # in the tail input use "multiline.parser cri" (a JSON parser breaks)
         resources:
           requests:
             cpu: 100m
@@ -319,25 +333,63 @@ spec:
         - name: varlog
           mountPath: /var/log
           readOnly: true
-        - name: containers-log
-          mountPath: /var/log/containers
-          readOnly: true
+        # /var/log covers /var/log/containers (symlinks) and /var/log/pods (targets)
         - name: config
           mountPath: /fluent-bit/etc/
       volumes:
       - name: varlog
         hostPath:
           path: /var/log
-      - name: containers-log
-        hostPath:
-          path: /var/log/containers
       - name: config
         configMap:
           name: fluent-bit-config
 </pre>
         </div>
 
-        <h3>EFK vs Loki Stack</h3>
+        <div class="card card-info">
+            <p><strong>Log files on the node:</strong> the kubelet rotates container logs by size (<code>containerLogMaxSize</code>, default 10Mi; <code>containerLogMaxFiles</code>, default 5), so a collector that falls behind loses lines. See also: <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> for running the OTel Collector or Alloy as the node log collector.</p>
+        </div>
+
+        <h3 id="sidecar-log-shippers-native-sidecars-ga-in-1-33">Sidecar Log Shippers (Native Sidecars, GA in 1.33)</h3>
+
+        <div class="card">
+            <p>When an app writes to files instead of stdout, or a tenant needs its own pipeline, ship logs from a sidecar. Declare it as an init container with <code>restartPolicy: Always</code>: the kubelet starts it before the app, keeps it running, and stops it <strong>after</strong> the app, so the last lines are not lost, and it does not block a Job from completing. More on sidecars: <a href="../kubernetes-advanced/advanced-topics.html">Advanced Topics</a>.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">sidecar-log-shipper.yaml</span>
+                <span class="tag tag-green">Native sidecar</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: legacy-app
+spec:
+  initContainers:
+  - name: log-shipper
+    image: fluent/fluent-bit:5.2.2
+    restartPolicy: Always          # native sidecar: starts first, stops last
+    volumeMounts:
+    - name: app-logs
+      mountPath: /var/log/app
+      readOnly: true
+    # (Fluent Bit config that tails /var/log/app/*.log omitted)
+  containers:
+  - name: app
+    image: legacy-app:v1           # writes /var/log/app/*.log instead of stdout
+    volumeMounts:
+    - name: app-logs
+      mountPath: /var/log/app
+  volumes:
+  - name: app-logs
+    emptyDir:
+      sizeLimit: 1Gi
+</pre>
+        </div>
+
+        <h3 id="efk-vs-loki-stack">EFK vs Loki Stack</h3>
 
         <table>
             <tr><th>Aspect</th><th>EFK (Elasticsearch + Fluentd + Kibana)</th><th>Loki (Alloy + Loki + Grafana)</th></tr>
@@ -349,7 +401,7 @@ spec:
             <tr><td>Collector</td><td>Fluentd / Fluent Bit</td><td>Grafana Alloy (Promtail and Grafana Agent are EOL) / OTel Collector / Fluent Bit</td></tr>
         </table>
 
-        <h3>Structured Logging Best Practices</h3>
+        <h3 id="structured-logging-best-practices">Structured Logging Best Practices</h3>
 
         <div class="card card-info">
             <ul>
@@ -366,9 +418,9 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 3: Monitoring -->
         <!-- ============================================ -->
-        <h2>3. Monitoring with Prometheus</h2>
+        <h2 id="monitoring-with-prometheus">3. Monitoring with Prometheus</h2>
 
-        <h3>Prometheus Architecture</h3>
+        <h3 id="prometheus-architecture">Prometheus Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">Prometheus Monitoring Architecture</div>
@@ -383,10 +435,11 @@ spec:
                                      | PromQL queries
                                      v
  +-------------------+     +---------+----------+     +--------------------+
- |  Alertmanager     |&lt;----+    Prometheus       |     | Thanos / Cortex    |
- |                   |     |    Server           |     | (Long-term storage)|
- |  - Route alerts   |     |                    +----&gt;|                    |
- |  - Deduplicate    |     |  - TSDB (local)    |     +--------------------+
+ |  Alertmanager     |&lt;----+    Prometheus       |     | Thanos / Mimir /   |
+ |                   |     |    Server           |     | VictoriaMetrics    |
+ |  - Route alerts   |     |                    +----&gt;| (long-term, via    |
+ |  - Deduplicate    |     |  - TSDB (local)    |     |  remote_write)     |
+ |                   |     |                    |     +--------------------+
  |  - Silence        |     |  - Rule evaluation |
  |  - Notify         |     |  - Alert firing    |
  +-------------------+     |  - Service disc.   |
@@ -416,7 +469,7 @@ spec:
 </pre>
         </div>
 
-        <h3>ServiceMonitor YAML</h3>
+        <h3 id="servicemonitor-yaml">ServiceMonitor YAML</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -444,7 +497,8 @@ spec:
     path: /metrics
     interval: 15s
     scrapeTimeout: 10s
-    honorLabels: true
+    # No honorLabels here: it lets the target overwrite job/namespace/pod labels.
+    # Use it only for federation or Pushgateway targets.
   - port: metrics
     path: /metrics/detailed
     interval: 60s
@@ -455,7 +509,25 @@ spec:
 </pre>
         </div>
 
-        <h3>Key Metrics Sources</h3>
+        <h3 id="prometheus-3-and-cardinality">Prometheus 3 and Cardinality</h3>
+
+        <table>
+            <tr><th>Change in Prometheus 3.x</th><th>What it means for you</th></tr>
+            <tr><td>Native histograms (stable since 3.8)</td><td>One series per histogram instead of one per bucket, with much finer resolution. Turn on scraping with <code>scrape_native_histograms: true</code> (and <code>send_native_histograms</code> for remote write); the old <code>native-histograms</code> feature flag does nothing from 3.9.</td></tr>
+            <tr><td>Built-in OTLP receiver</td><td>Apps or an OTel Collector can push metrics with <code>--web.enable-otlp-receiver</code> at <code>/api/v1/otlp/v1/metrics</code>, no separate adapter.</td></tr>
+            <tr><td>UTF-8 metric and label names (on by default)</td><td>OTel names with dots, such as <code>http.server.request.duration</code>, are kept as is; since 3.17 PromQL accepts them unquoted.</td></tr>
+        </table>
+
+        <div class="card card-warning">
+            <h4>Cardinality: the usual cause of a Prometheus OOM</h4>
+            <ul>
+                <li>Every unique label combination is a separate series. Never put unbounded values in labels: user IDs, request IDs, full URLs, pod IPs, timestamps.</li>
+                <li>Find the worst metrics: <code>topk(10, count by (__name__)({__name__=~".+"}))</code>, or the TSDB status page (<code>/tsdb-status</code>).</li>
+                <li>Drop or rewrite at scrape time with <code>metricRelabelings</code> (above), and cap each target with <code>sampleLimit</code> / <code>labelLimit</code> on the ServiceMonitor so one bad deploy cannot take Prometheus down.</li>
+            </ul>
+        </div>
+
+        <h3 id="key-metrics-sources">Key Metrics Sources</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -471,7 +543,7 @@ spec:
             </div>
             <div class="card">
                 <h4>node-exporter</h4>
-                <p>Exposes hardware and OS metrics from each node (DaemonSet):</p>
+                <p>Exposes hardware and OS metrics from each node (DaemonSet). <a href="../infrastructure/linux-performance.html#method">Linux Performance &amp; eBPF</a> explains the same signals on the node itself. Key metrics:</p>
                 <ul>
                     <li><code>node_cpu_seconds_total</code></li>
                     <li><code>node_memory_MemAvailable_bytes</code></li>
@@ -485,9 +557,9 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 4: Alerting -->
         <!-- ============================================ -->
-        <h2>4. Alerting</h2>
+        <h2 id="alerting">4. Alerting</h2>
 
-        <h3>Alertmanager Configuration</h3>
+        <h3 id="alertmanager-configuration">Alertmanager Configuration</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -513,9 +585,9 @@ stringData:
       group_interval: 5m
       repeat_interval: 4h
       routes:
-      # Critical alerts - page immediately
+      # Critical and high (for example the 6x burn-rate alert) - page immediately, 24/7
       - matchers:
-        - severity = "critical"
+        - severity =~ "critical|high"
         receiver: 'pagerduty-critical'
         group_wait: 10s
         repeat_interval: 1h
@@ -562,7 +634,11 @@ stringData:
 </pre>
         </div>
 
-        <h3>PrometheusRule (Alert Rules)</h3>
+        <div class="card card-info">
+            <p><strong>How this Secret is loaded:</strong> with the Prometheus Operator, an <code>Alertmanager</code> resource named <code>main</code> reads the Secret <code>alertmanager-main</code> by default, or the Secret named in its <code>spec.configSecret</code>; rename the Secret above or point <code>configSecret: alertmanager-config</code> at it. With kube-prometheus-stack, put the same YAML under the chart's <code>alertmanager.config</code> value, or let teams add routes with <code>AlertmanagerConfig</code> resources (<code>monitoring.coreos.com/v1alpha1</code>). Keep the Slack and PagerDuty keys out of Git (see External Secrets).</p>
+        </div>
+
+        <h3 id="prometheusrule-alert-rules">PrometheusRule (Alert Rules)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -581,27 +657,28 @@ spec:
   groups:
   - name: kubernetes.pod.rules
     rules:
-    # Pod CrashLooping
+    # Pod CrashLooping (same logic as kube-prometheus KubePodCrashLooping)
     - alert: PodCrashLooping
       expr: |
-        rate(kube_pod_container_status_restarts_total[15m]) * 60 * 5 > 0
+        max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) &gt;= 1
       for: 15m
       labels:
         severity: warning
       annotations:
         summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping"
-        description: "Pod has restarted {{ $value | humanize }} times in last 15m"
+        description: "Container {{ $labels.container }} has been in CrashLoopBackOff for 15 minutes"
+    # Alternative: restart count, e.g. increase(kube_pod_container_status_restarts_total[15m]) &gt; 3
         runbook_url: "https://runbooks.example.com/pod-crashloop"
 
-    # Pod not ready
+    # Pod stuck not running (phase-based, so completed Job pods do not fire)
     - alert: PodNotReady
       expr: |
-        kube_pod_status_ready{condition="true"} == 0
-      for: 5m
+        sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown|Failed"}) &gt; 0
+      for: 15m
       labels:
         severity: warning
       annotations:
-        summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} not ready"
+        summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been Pending/Unknown/Failed for 15m"
 
     # High memory usage
     - alert: ContainerMemoryHigh
@@ -634,6 +711,31 @@ spec:
       annotations:
         summary: "Node {{ $labels.node }} has disk pressure"
 
+  # Recording rules the burn-rate alerts below depend on. Without them the alerts
+  # query empty series and silently never fire. SLO: 99.9% (error budget 0.001).
+  - name: slo.recording
+    rules:
+    - record: job:slo_errors_per_request:ratio_rate5m
+      expr: |
+        sum by (job) (rate(http_requests_total{code=~"5.."}[5m]))
+          / sum by (job) (rate(http_requests_total[5m]))
+    - record: job:slo_errors_per_request:ratio_rate30m
+      expr: |
+        sum by (job) (rate(http_requests_total{code=~"5.."}[30m]))
+          / sum by (job) (rate(http_requests_total[30m]))
+    - record: job:slo_errors_per_request:ratio_rate1h
+      expr: |
+        sum by (job) (rate(http_requests_total{code=~"5.."}[1h]))
+          / sum by (job) (rate(http_requests_total[1h]))
+    - record: job:slo_errors_per_request:ratio_rate6h
+      expr: |
+        sum by (job) (rate(http_requests_total{code=~"5.."}[6h]))
+          / sum by (job) (rate(http_requests_total[6h]))
+    - record: job:slo_errors_per_request:ratio_rate3d
+      expr: |
+        sum by (job) (rate(http_requests_total{code=~"5.."}[3d]))
+          / sum by (job) (rate(http_requests_total[3d]))
+
   - name: slo.burn.rate
     rules:
     # Burn-rate alert (Multi-window, multi-burn-rate)
@@ -652,7 +754,7 @@ spec:
         summary: "High error budget burn rate for {{ $labels.job }}"
         description: "Burning error budget 14.4x faster than sustainable (~2% of 30-day budget per hour). Will exhaust in ~2 days."
 
-    - alert: ErrorBudgetBurnMedium
+    - alert: ErrorBudgetBurnHigh
       expr: |
         (
           job:slo_errors_per_request:ratio_rate6h{job="web-api"} &gt; (6 * 0.001)
@@ -661,10 +763,10 @@ spec:
         )
       for: 15m
       labels:
-        severity: warning
+        severity: high          # routed to the pager 24/7, like critical
         slo: "availability"
       annotations:
-        summary: "Medium error budget burn for {{ $labels.job }}"
+        summary: "High error budget burn (6x) for {{ $labels.job }}"
         description: "Burning error budget 6x faster than sustainable (~5% of budget per 6h). Will exhaust in ~5 days."
 
     - alert: ErrorBudgetBurnSlow
@@ -684,35 +786,40 @@ spec:
 </pre>
         </div>
 
-        <h3>Burn-Rate Alerts Explained</h3>
+        <h3 id="burn-rate-alerts-explained">Burn-Rate Alerts Explained</h3>
 
         <div class="card card-info">
             <p><strong>Multi-window, multi-burn-rate alerts</strong> balance detection speed with false-positive rate:</p>
             <ul>
                 <li><strong>Fast burn (14.4x)</strong> - Uses ~2% of the 30-day budget per hour; exhausts it in ~2 days. Use short windows (1h + 5m). Page immediately.</li>
-                <li><strong>Medium burn (6x)</strong> - Uses ~5% of the budget per 6h; exhausts it in ~5 days. Windows: 6h + 30m. Alert with urgency.</li>
+                <li><strong>Medium burn (6x)</strong> - Uses ~5% of the budget per 6h; exhausts it in ~5 days. Windows: 6h + 30m. Page at any hour, as the SRE Workbook does: a 6x burn left from Friday evening to Monday morning uses about half the monthly budget.</li>
                 <li><strong>Slow burn (1x)</strong> - Consumes budget at sustainable pace; exhausted in exactly 30 days. Windows: 3d + 6h. Ticket/low priority.</li>
             </ul>
             <p>Two windows per alert prevent alerting on very brief spikes (short window) while ensuring recent relevance (long window).</p>
+            <p>The <code>slo.recording</code> group above computes the error ratio for each window. Tools such as <a href="https://sloth.dev">Sloth</a> or <a href="https://github.com/pyrra-dev/pyrra">Pyrra</a> generate both the recording rules and the alerts from a short SLO definition, which avoids typos between the two.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- SECTION 5: Kubernetes Events -->
         <!-- ============================================ -->
-        <h2>5. Kubernetes Events</h2>
+        <h2 id="kubernetes-events">5. Kubernetes Events</h2>
 
         <div class="card card-info">
             <p>Events are API objects that record state changes and important occurrences. They provide insight into what is happening inside the cluster without needing external monitoring.</p>
         </div>
 
-        <h3>Watching Events</h3>
+        <h3 id="watching-events">Watching Events</h3>
 
-        <div class="cmd">kubectl get events --sort-by='.lastTimestamp' -n production</div>
-        <div class="cmd">kubectl get events --field-selector type=Warning -A</div>
-        <div class="cmd">kubectl get events --field-selector involvedObject.kind=Pod,involvedObject.name=my-pod</div>
-        <div class="cmd">kubectl get events -w  # Watch mode (stream new events)</div>
+        <div class="cmd">kubectl events -n production</div>
+        <div class="cmd">kubectl events --types=Warning -A</div>
+        <div class="cmd">kubectl events --for pod/my-pod -n production</div>
+        <div class="cmd">kubectl events -w -n production  # Watch mode (stream new events)</div>
 
-        <h3>Event Lifecycle</h3>
+        <div class="card card-info">
+            <p><code>kubectl events</code> sorts events by when they happened. Avoid <code>kubectl get events --sort-by='.lastTimestamp'</code>: events written through the newer <code>events.k8s.io/v1</code> API often leave <code>lastTimestamp</code> empty, so that sort order is wrong.</p>
+        </div>
+
+        <h3 id="event-lifecycle">Event Lifecycle</h3>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -723,7 +830,7 @@ spec:
         <div class="point">
             <span class="point-num">2</span>
             <div class="point-content">
-                <span class="point-title">Deduplication</span> - Repeated identical events are aggregated (count incremented, lastTimestamp updated) instead of creating new objects.
+                <span class="point-title">Deduplication</span> - Repeated identical events are aggregated instead of creating new objects: the core/v1 view increments <code>count</code> and updates <code>lastTimestamp</code>; the <code>events.k8s.io/v1</code> API records them as a <code>series</code> (<code>series.count</code>, <code>series.lastObservedTime</code>).
             </div>
         </div>
         <div class="point">
@@ -733,7 +840,7 @@ spec:
             </div>
         </div>
 
-        <h3>Useful Event Patterns</h3>
+        <h3 id="useful-event-patterns">Useful Event Patterns</h3>
 
         <table>
             <tr><th>Event Reason</th><th>Source</th><th>Indicates</th></tr>
@@ -745,7 +852,7 @@ spec:
             <tr><td><code>FailedScheduling</code></td><td>scheduler</td><td>No suitable node found</td></tr>
             <tr><td><code>BackOff</code></td><td>kubelet</td><td>Back-off restarting failed container</td></tr>
             <tr><td><code>FailedMount</code></td><td>kubelet</td><td>Volume mount failed</td></tr>
-            <tr><td><code>OOMKilling</code></td><td>kernel</td><td>Container exceeded memory limit</td></tr>
+            <tr><td><code>OOMKilled</code> (not an event)</td><td>container status</td><td>Container exceeded its memory limit: shown as <code>Last State: Terminated, Reason: OOMKilled, Exit Code: 137</code> in <code>kubectl describe pod</code>. A node event named <code>OOMKilling</code> exists only if node-problem-detector is installed.</td></tr>
             <tr><td><code>ScalingReplicaSet</code></td><td>deployment-controller</td><td>Deployment scaling up/down</td></tr>
             <tr><td><code>SuccessfulRescale</code></td><td>HPA</td><td>HPA scaled the workload</td></tr>
         </table>
@@ -753,13 +860,13 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 6: Distributed Tracing -->
         <!-- ============================================ -->
-        <h2>6. Distributed Tracing</h2>
+        <h2 id="distributed-tracing">6. Distributed Tracing</h2>
 
         <div class="card card-info">
             <p>Distributed tracing follows a request as it traverses multiple services, providing visibility into latency, errors, and dependencies across the system.</p>
         </div>
 
-        <h3>Core Concepts</h3>
+        <h3 id="core-concepts">Core Concepts</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -768,7 +875,7 @@ spec:
             </div>
             <div class="card">
                 <h4>Span</h4>
-                <p>A single operation within a trace (e.g., HTTP call, DB query). Has start time, duration, tags, and parent span reference.</p>
+                <p>A single operation within a trace (e.g., HTTP call, DB query). Has start time, duration, attributes (key-value pairs), span events, a status, and a parent span ID.</p>
             </div>
         </div>
 
@@ -790,12 +897,14 @@ spec:
  - span_id, parent_span_id
  - service name, operation name
  - start_time, duration
- - tags: http.method, http.status_code, error
- - logs: timestamped events within the span
+ - attributes: http.request.method, http.response.status_code,
+   server.address (OTel semantic conventions)
+ - span events: timestamped events within the span (e.g. exception)
+ - status: Unset / Ok / Error
 </pre>
         </div>
 
-        <h3>OpenTelemetry Architecture</h3>
+        <h3 id="opentelemetry-architecture">OpenTelemetry Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">OpenTelemetry Collection Pipeline</div>
@@ -815,7 +924,7 @@ spec:
     |         (DaemonSet agent -&gt; gateway)          |
     |                                               |
     |  Receivers:  OTLP, Jaeger, Zipkin             |
-    |  Processors: Batch, Filter, Tail-sample       |
+    |  Processors: Memory limit, Filter, Tail-sample|
     |  Exporters:  OTLP (Jaeger/Tempo), awsxray     |
     +---+-------------------+-------------------+---+
         |                   |                   |
@@ -842,8 +951,11 @@ spec:
 <pre>
 # Agent tier: one collector per node. Receives spans and metrics, then forwards
 # traces to the gateway, routed by traceID so all spans of a trace reach one pod.
-# loadbalancing, tail_sampling and the prometheus exporter ship only in the
-# contrib (or a custom) distribution: set spec.image to a collector-contrib image.
+# load_balancing, tail_sampling and the prometheus exporter ship only in the
+# contrib (or a custom) distribution, so both CRs set spec.image explicitly.
+# Collector 0.167 names: component types are snake_case (load_balancing,
+# otlp_grpc), and batching is set on each exporter (sending_queue.batch)
+# because the batch processor is deprecated.
 apiVersion: opentelemetry.io/v1beta1
 kind: OpenTelemetryCollector
 metadata:
@@ -851,6 +963,7 @@ metadata:
   namespace: observability
 spec:
   mode: daemonset
+  image: otel/opentelemetry-collector-contrib:0.167.0
   config:
     receivers:
       otlp:
@@ -864,16 +977,16 @@ spec:
         check_interval: 1s
         limit_mib: 512
         spike_limit_mib: 128
-      batch:
-        timeout: 5s
-        send_batch_size: 1024
     exporters:
-      loadbalancing:
+      load_balancing:
         routing_key: traceID
         protocol:
           otlp:
             tls:
               insecure: true
+            sending_queue:             # batch in the exporter, not a processor
+              batch:
+                enabled: true
         resolver:
           dns:
             hostname: otel-gateway-collector-headless.observability.svc.cluster.local
@@ -884,12 +997,12 @@ spec:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
-          exporters: [loadbalancing]
+          processors: [memory_limiter]
+          exporters: [load_balancing]
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
-          exporters: [prometheus]
+          processors: [memory_limiter]
+          exporters: [prometheus]       # pull exporter: Prometheus scrapes :8889
 ---
 # Gateway tier: sees complete traces, so tail sampling decisions are correct.
 apiVersion: opentelemetry.io/v1beta1
@@ -900,6 +1013,7 @@ metadata:
 spec:
   mode: statefulset
   replicas: 3
+  image: otel/opentelemetry-collector-contrib:0.167.0
   config:
     receivers:
       otlp:
@@ -923,34 +1037,36 @@ spec:
         - name: probabilistic
           type: probabilistic
           probabilistic: {sampling_percentage: 10}
-      batch:
-        timeout: 5s
-        send_batch_size: 1024
     exporters:
-      otlp/jaeger:
+      otlp_grpc/jaeger:                # Jaeger v2 accepts OTLP natively
         endpoint: jaeger-collector:4317
         tls:
           insecure: true
+        sending_queue:
+          batch:
+            enabled: true
     service:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, tail_sampling, batch]
-          exporters: [otlp/jaeger]
+          processors: [memory_limiter, tail_sampling]
+          exporters: [otlp_grpc/jaeger]
 </pre>
         </div>
+
+        <p>See also: <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> for SDK setup, the <code>k8s_attributes</code> processor (formerly <code>k8sattributes</code>), operator auto-instrumentation, and linking traces to logs and metrics.</p>
 
         <!-- ============================================ -->
         <!-- SECTION 7: Interview Q&A -->
         <!-- ============================================ -->
-        <h2>7. Interview Q&A</h2>
+        <h2 id="interview-q-a">7. Interview Q&A</h2>
 
         <div class="qa">
             <p class="q">Q: What is the difference between a liveness probe and a readiness probe?</p>
             <div class="a">
                 <p><strong>Liveness probe:</strong> Determines if the container is alive. If it fails, kubelet <strong>kills and restarts</strong> the container. Use to detect deadlocks or unrecoverable states.</p>
                 <p><strong>Readiness probe:</strong> Determines if the container can serve traffic. If it fails, the pod is <strong>removed from Service endpoints</strong> but NOT restarted. Use during startup, warmup, or when temporarily unable to serve (e.g., loading cache, waiting for dependency).</p>
-                <p><strong>Common mistake:</strong> Using the same endpoint for both. Liveness should check "am I alive?" (simple), readiness should check "can I handle requests?" (may include dependency checks).</p>
+                <p><strong>Common mistake:</strong> Using the same endpoint for both. Liveness should check "am I alive?" (simple), readiness should check "can <em>this</em> pod handle requests?". Keep readiness local: if every replica fails readiness when a shared database blips, all pods leave the Service at once and a partial outage becomes a full one. Handle dependency failures in the app (circuit breaker, degraded mode) instead.</p>
             </div>
         </div>
 
@@ -964,7 +1080,7 @@ spec:
                     <li><strong>Set up Grafana dashboards</strong> - import community dashboards for cluster, node, pod metrics</li>
                     <li><strong>Define PrometheusRules</strong> for alerts (pod crashes, node issues, SLO violations)</li>
                     <li><strong>Configure Alertmanager</strong> routing to Slack/PagerDuty based on severity</li>
-                    <li><strong>Add long-term storage</strong> (Thanos/Cortex) if needed for retention beyond local TSDB</li>
+                    <li><strong>Add long-term storage</strong> (Thanos, Grafana Mimir or VictoriaMetrics, fed by <code>remote_write</code>) if needed for retention beyond local TSDB</li>
                     <li><strong>Deploy logging</strong> (Loki + Grafana Alloy) and tracing (Tempo + OTel) for full observability</li>
                 </ol>
             </div>
@@ -1009,7 +1125,7 @@ spec:
                 <p><strong>Strategies to reduce alert fatigue:</strong></p>
                 <ul>
                     <li><strong>SLO-based alerting:</strong> Only alert when error budget is being consumed too fast (burn-rate alerts)</li>
-                    <li><strong>Proper severity levels:</strong> Critical = page (customer impact), Warning = ticket (degraded), Info = dashboard only</li>
+                    <li><strong>Proper severity levels:</strong> Critical = page (customer impact), Warning = ticket or team channel (degraded), Info = low-priority channel or dashboard only, never a page (the example config routes info to a quiet <code>#alerts-info</code> channel)</li>
                     <li><strong>Inhibition rules:</strong> Suppress downstream alerts when root cause is known (e.g., suppress pod alerts when node is down)</li>
                     <li><strong>Grouping:</strong> Aggregate related alerts into a single notification</li>
                     <li><strong>For/duration:</strong> Add <code>for: 5m</code> to prevent alerting on transient blips</li>
@@ -1060,7 +1176,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 8: Scenarios -->
         <!-- ============================================ -->
-        <h2>8. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">8. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1071,10 +1187,10 @@ spec:
                 <p><strong>Symptom:</strong> Users report intermittent 503 errors. Some pods are Running but READY shows 0/1. Service has fewer endpoints than expected.</p>
                 <div class="scenario-step"><span class="step-num">1.</span> Check pod status: <code>kubectl get pods -l app=web -o wide</code> - look for pods with READY 0/1</div>
                 <div class="scenario-step"><span class="step-num">2.</span> Describe the pod: <code>kubectl describe pod web-xyz</code> - check Events for "Readiness probe failed"</div>
-                <div class="scenario-step"><span class="step-num">3.</span> Check endpoints: <code>kubectl get endpoints web-service</code> - verify which pods are in the endpoint list</div>
+                <div class="scenario-step"><span class="step-num">3.</span> Check endpoints: <code>kubectl get endpointslices -l kubernetes.io/service-name=web-service</code> - verify which pods are listed as ready endpoints</div>
                 <div class="scenario-step"><span class="step-num">4.</span> Test the readiness endpoint manually: <code>kubectl exec web-xyz -- curl -s localhost:8080/healthz/ready</code></div>
                 <div class="scenario-step"><span class="step-num">5.</span> Check application logs: <code>kubectl logs web-xyz</code> - look for dependency failures (DB, cache)</div>
-                <p><strong>Common Causes:</strong> Database connection pool exhausted, downstream service unavailable, application overloaded (increase failureThreshold or adjust probe endpoint logic).</p>
+                <p><strong>Common Causes:</strong> Database connection pool exhausted, downstream service unavailable, application overloaded (increase failureThreshold or adjust probe endpoint logic). If <em>all</em> pods went unready together, check whether the readiness endpoint tests a shared dependency: make it local so a dependency blip degrades the app instead of emptying the Service.</p>
             </div>
         </div>
 

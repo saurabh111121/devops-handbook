@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SRE Principles - DevOps/SRE Reference</title>
+    <meta name="description" content="SRE fundamentals: SLIs, SLOs and error budgets, burn-rate alerts, incident response, postmortems, on-call load and the five DORA metrics.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/sre.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="SRE Principles">
+    <meta property="og:description" content="SRE fundamentals: SLIs, SLOs and error budgets, burn-rate alerts, incident response, postmortems, on-call load and the five DORA metrics.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/sre.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,21 +23,20 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / SRE Principles
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">SRE Principles</span></nav>
 
         <h1>SRE Principles</h1>
         <p class="subtitle">Site Reliability Engineering - Reliability at scale through engineering discipline</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Prometheus 3.17 · LitmusChaos 3.33 · Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. SLIs, SLOs, SLAs -->
         <!-- ============================================ -->
-        <h2>1. SLIs, SLOs, and SLAs</h2>
+        <h2 id="slis-slos-and-slas">1. SLIs, SLOs, and SLAs</h2>
 
         <div class="grid-2">
             <div class="card card-info">
-                <h4>SLI - Service Level Indicator</h4>
+                <h3 id="sli-service-level-indicator" class="heading-sm">SLI - Service Level Indicator</h3>
                 <p>A carefully defined quantitative measure of some aspect of the level of service provided. It is the <strong>metric</strong> you measure.</p>
                 <p><strong>Examples:</strong></p>
                 <ul>
@@ -39,7 +47,7 @@
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>SLO - Service Level Objective</h4>
+                <h3 id="slo-service-level-objective" class="heading-sm">SLO - Service Level Objective</h3>
                 <p>A target value or range of values for a service level that is measured by an SLI. It is the <strong>goal</strong> you set.</p>
                 <p><strong>Examples:</strong></p>
                 <ul>
@@ -49,7 +57,7 @@
                 </ul>
             </div>
             <div class="card card-warning">
-                <h4>SLA - Service Level Agreement</h4>
+                <h3 id="sla-service-level-agreement" class="heading-sm">SLA - Service Level Agreement</h3>
                 <p>A contract with your users that includes consequences of meeting (or missing) the SLOs it contains. It is the <strong>promise</strong> with penalties.</p>
                 <p><strong>Examples:</strong></p>
                 <ul>
@@ -59,14 +67,14 @@
                 </ul>
             </div>
             <div class="card">
-                <h4>Relationship</h4>
+                <h3 id="relationship" class="heading-sm">Relationship</h3>
                 <p><code>SLI</code> measures the metric, <code>SLO</code> sets the target, <code>SLA</code> defines the contract.</p>
                 <p>Typical pattern: SLA &lt; SLO &lt; actual performance</p>
                 <p><strong>Example:</strong> SLA promises 99.9%, SLO targets 99.95%, system actually delivers 99.99%</p>
             </div>
         </div>
 
-        <h3>SLI Formulas</h3>
+        <h3 id="sli-formulas">SLI Formulas</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -108,18 +116,46 @@ Durability SLI = (Stored objects retrievable / Total stored objects) x 100%
             </pre>
         </div>
 
+        <h3 id="slos-across-dependencies">SLOs Across Dependencies</h3>
+
+        <p>A service cannot be more available than the hard dependencies it calls in series. If every request needs both a 99.9% database and a 99.9% auth service, and they fail independently, the best you can promise is roughly their product:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Composite availability</span>
+                <span class="tag tag-green">Calculation</span>
+            </div>
+<pre>
+Serial (every request needs all of them):
+  A = A1 x A2 x ... x An
+  two 99.9% deps:   0.999 x 0.999         = 0.998   (99.8%, 86 min/month)
+  three 99.9% deps: 0.999 x 0.999 x 0.999 = 0.997   (99.7%)
+
+Redundant (either copy can serve, failures independent):
+  A = 1 - (1 - A1) x (1 - A2)
+  two 99% replicas: 1 - 0.01 x 0.01       = 0.9999  (99.99%)
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Start from critical user journeys</strong> (log in, search, check out), not from individual services: the journey's SLO is what users feel.</li>
+            <li><strong>Give each dependency a budget:</strong> a 99.9% journey SLO with three serial dependencies needs each at about 99.97% or better, or the journey misses its target even when your own code is perfect.</li>
+            <li><strong>Soften hard dependencies</strong> with caching, fallbacks and asynchronous work so a dependency's failure does not count against the journey.</li>
+            <li>Real failures are often correlated (same region, same network), so the product is an optimistic estimate, not a guarantee.</li>
+        </ul>
+
         <!-- ============================================ -->
         <!-- 2. Error Budgets -->
         <!-- ============================================ -->
-        <h2>2. Error Budgets</h2>
+        <h2 id="error-budgets">2. Error Budgets</h2>
 
         <div class="card card-info">
-            <h4>What is an Error Budget?</h4>
+            <h3 id="what-is-an-error-budget" class="heading-sm">What is an Error Budget?</h3>
             <p>The error budget is the maximum amount of time or failures your service can have before violating its SLO. It represents the acceptable level of unreliability.</p>
             <p><strong>Formula:</strong> <code>Error Budget = 1 - SLO</code></p>
         </div>
 
-        <h3>Error Budget Calculation</h3>
+        <h3 id="error-budget-calculation">Error Budget Calculation</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -147,7 +183,7 @@ Common SLO Downtime Allowances (per month):
             </pre>
         </div>
 
-        <h3>Error Budget Policy</h3>
+        <h3 id="error-budget-policy">Error Budget Policy</h3>
 
         <div class="card">
             <p>An error budget policy defines what happens when the budget is exhausted:</p>
@@ -159,7 +195,7 @@ Common SLO Downtime Allowances (per month):
             </ul>
         </div>
 
-        <h3>Burn Rate Alerting</h3>
+        <h3 id="burn-rate-alerting">Burn Rate Alerting</h3>
 
         <div class="card card-warning">
             <h4>Multi-Window, Multi-Burn-Rate Alerts</h4>
@@ -167,9 +203,11 @@ Common SLO Downtime Allowances (per month):
             <ul>
                 <li><strong>Burn rate 1x:</strong> Budget consumed exactly over the SLO window (e.g., 30 days)</li>
                 <li><strong>Burn rate 2x:</strong> Budget consumed in half the time (15 days)</li>
+                <li><strong>Burn rate 6x:</strong> Budget consumed in 5 days (page, at any hour)</li>
                 <li><strong>Burn rate 14.4x:</strong> Budget consumed in ~2 days (page immediately)</li>
                 <li><strong>Burn rate 36x:</strong> Budget consumed in ~20 hours (critical alert)</li>
             </ul>
+            <p>The SRE Workbook (chapter 5, "Alerting on SLOs") pages for both 14.4x over 1 hour and 6x over 6 hours, and files a ticket for 1x over 3 days. A 6x alert held until business hours is too late: starting Friday 17:00, the 64 hours to Monday 09:00 burn 64 &times; 6 / 720 = 53% of the monthly budget. The <a href="observability.html">Observability</a> page uses the same tiers.</p>
         </div>
 
         <div class="code-block">
@@ -181,6 +219,8 @@ Common SLO Downtime Allowances (per month):
 # Multi-window burn rate alert
 # SLO: 99.9% over 30 days = error budget of 0.1%
 # Burn rate 14.4x = budget exhausted in 2 days
+# The status-code label is "status" here; some client libraries
+# (Go's promhttp) name it "code". Match what your /metrics exposes.
 
 groups:
   - name: slo-burn-rate
@@ -189,12 +229,12 @@ groups:
       - alert: HighErrorBudgetBurn
         expr: |
           (
-            sum(rate(http_requests_total{code=~"5.."}[1h]))
+            sum(rate(http_requests_total{status=~"5.."}[1h]))
             / sum(rate(http_requests_total[1h]))
           ) > (14.4 * 0.001)
           AND
           (
-            sum(rate(http_requests_total{code=~"5.."}[5m]))
+            sum(rate(http_requests_total{status=~"5.."}[5m]))
             / sum(rate(http_requests_total[5m]))
           ) > (14.4 * 0.001)
         labels:
@@ -202,34 +242,82 @@ groups:
         annotations:
           summary: "Error budget burning at 14.4x rate"
 
-      # Warning: 6x burn rate over 6h AND 30m windows
-      - alert: ErrorBudgetBurnWarning
+      # Page: 6x burn rate over 6h AND 30m windows (5% of budget in 6h)
+      - alert: ErrorBudgetBurnHigh
         expr: |
           (
-            sum(rate(http_requests_total{code=~"5.."}[6h]))
+            sum(rate(http_requests_total{status=~"5.."}[6h]))
             / sum(rate(http_requests_total[6h]))
           ) > (6 * 0.001)
           AND
           (
-            sum(rate(http_requests_total{code=~"5.."}[30m]))
+            sum(rate(http_requests_total{status=~"5.."}[30m]))
             / sum(rate(http_requests_total[30m]))
           ) > (6 * 0.001)
         labels:
-          severity: warning
+          severity: high      # routed to the pager 24/7, like critical
+        annotations:
+          summary: "Error budget burning at 6x rate"
             </pre>
         </div>
+
+        <h3 id="building-slos-in-practice">Building SLOs in Practice</h3>
+
+        <table>
+            <thead>
+                <tr><th>Choice</th><th>Options</th><th>Trade-off</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Window</strong></td><td>Rolling (last 28 or 30 days) or calendar (this month)</td><td>Rolling reflects what users felt recently and never "resets"; calendar matches SLA reporting and planning cycles</td></tr>
+                <tr><td><strong>SLI type</strong></td><td>Request-based (good requests / all requests) or window-based (good minutes / all minutes)</td><td>Request-based weights busy times by traffic; window-based treats a quiet-hour outage like a peak-hour one</td></tr>
+                <tr><td><strong>Implementation</strong></td><td>Recording rules for the error ratio at each window (5m, 30m, 1h, 6h, 3d), alerts on top</td><td>Cheap alert evaluation, but many rules to keep consistent by hand</td></tr>
+            </tbody>
+        </table>
+
+        <p>Generators write those rules for you from a short spec. <strong>Sloth</strong> (v0.16.0 as of December 2026) turns a YAML spec into Prometheus recording rules plus page and ticket burn-rate alerts. <strong>Pyrra</strong> (v0.10.2) does the same from a Kubernetes <code>ServiceLevelObjective</code> resource and adds a UI. <strong>OpenSLO</strong> is a vendor-neutral YAML format for SLO definitions.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">payment-slo.sloth.yaml</span>
+                <span class="tag tag-blue">Sloth</span>
+            </div>
+<pre>
+version: "prometheus/v1"
+service: "payment"
+labels:
+  owner: "team-payments"
+slos:
+  - name: "requests-availability"
+    objective: 99.9                 # percent, over a 30-day window by default
+    description: "99.9% of payment API requests succeed."
+    sli:
+      events:
+        error_query: sum(rate(http_requests_total{job="payment",status=~"5.."}[{{.window}}]))
+        total_query: sum(rate(http_requests_total{job="payment"}[{{.window}}]))
+    alerting:
+      name: "PaymentHighErrorRate"
+      page_alert:
+        labels:
+          severity: "critical"
+      ticket_alert:
+        labels:
+          severity: "medium"
+</pre>
+        </div>
+
+        <p>Sloth fills in <code>{{.window}}</code> for each burn-rate window and generates the multi-window, multi-burn-rate alerts shown above.</p>
 
         <!-- ============================================ -->
         <!-- 3. Toil -->
         <!-- ============================================ -->
-        <h2>3. Toil</h2>
+        <h2 id="toil">3. Toil</h2>
 
         <div class="card card-info">
-            <h4>Definition</h4>
+            <h3 id="definition" class="heading-sm">Definition</h3>
             <p>Toil is the kind of work tied to running a production service that tends to be manual, repetitive, automatable, tactical, devoid of enduring value, and scales linearly as the service grows.</p>
         </div>
 
-        <h3>Characteristics of Toil</h3>
+        <h3 id="characteristics-of-toil">Characteristics of Toil</h3>
 
         <div class="point">
             <div class="point-num">1</div>
@@ -274,7 +362,7 @@ groups:
             </div>
         </div>
 
-        <h3>Toil Measurement</h3>
+        <h3 id="toil-measurement">Toil Measurement</h3>
 
         <div class="card">
             <p>Google SRE targets: <strong>no more than 50% of an SRE's time should be spent on toil</strong>. The other 50% should be engineering work (automation, tooling, architecture).</p>
@@ -287,22 +375,24 @@ groups:
             </ul>
         </div>
 
-        <h3>Toil Reduction Strategies</h3>
+        <h3 id="toil-reduction-strategies">Toil Reduction Strategies</h3>
 
         <table>
             <tr><th>Strategy</th><th>Example</th><th>Impact</th></tr>
             <tr><td>Automate repetitive tasks</td><td>Auto-scaling instead of manual capacity adds</td><td>High</td></tr>
-            <tr><td>Self-healing systems</td><td>K8s liveness probes auto-restart failed pods</td><td>High</td></tr>
+            <tr><td>Self-healing systems</td><td>K8s liveness probes make the kubelet restart failed containers</td><td>High</td></tr>
             <tr><td>Better monitoring</td><td>Reduce false alerts to cut interrupt-driven work</td><td>Medium</td></tr>
             <tr><td>Eliminate root causes</td><td>Fix memory leaks instead of restarting weekly</td><td>High</td></tr>
             <tr><td>Improve documentation</td><td>Runbooks reduce time-to-resolution</td><td>Medium</td></tr>
             <tr><td>Platform engineering</td><td>Self-service infrastructure provisioning</td><td>High</td></tr>
         </table>
 
+        <p>Auto-scaling only removes toil if you know the limits it scales between. See also: <a href="load-testing.html">Load Testing &amp; Capacity Planning</a> for k6 and Locust, test types and capacity math.</p>
+
         <!-- ============================================ -->
         <!-- 4. Incident Management -->
         <!-- ============================================ -->
-        <h2>4. Incident Management</h2>
+        <h2 id="incident-management">4. Incident Management</h2>
 
         <div class="diagram">
             <div class="diagram-label">Incident Lifecycle</div>
@@ -322,7 +412,7 @@ groups:
             </pre>
         </div>
 
-        <h3>Incident Roles</h3>
+        <h3 id="incident-roles">Incident Roles</h3>
 
         <div class="grid-2">
             <div class="card card-warning">
@@ -367,7 +457,7 @@ groups:
             </div>
         </div>
 
-        <h3>Communication During Incidents</h3>
+        <h3 id="communication-during-incidents">Communication During Incidents</h3>
 
         <div class="card">
             <p><strong>Key principles:</strong></p>
@@ -383,14 +473,14 @@ groups:
         <!-- ============================================ -->
         <!-- 5. Blameless Postmortems -->
         <!-- ============================================ -->
-        <h2>5. Blameless Postmortems</h2>
+        <h2 id="blameless-postmortems">5. Blameless Postmortems</h2>
 
         <div class="card card-info">
-            <h4>Core Philosophy</h4>
+            <h3 id="core-philosophy" class="heading-sm">Core Philosophy</h3>
             <p>A blameless postmortem assumes that everyone involved in an incident had good intentions and made the best decisions they could given the information available at the time. The goal is to understand <strong>what happened</strong> and <strong>how to prevent it</strong>, not who to blame.</p>
         </div>
 
-        <h3>Postmortem Template</h3>
+        <h3 id="postmortem-template">Postmortem Template</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -452,7 +542,7 @@ groups:
             </pre>
         </div>
 
-        <h3>5 Whys Technique</h3>
+        <h3 id="whys-technique">5 Whys Technique</h3>
 
         <div class="card">
             <p>A root cause analysis technique that asks "why" repeatedly to drill past symptoms to the underlying cause:</p>
@@ -501,7 +591,7 @@ groups:
         <!-- ============================================ -->
         <!-- 6. Severity Classification -->
         <!-- ============================================ -->
-        <h2>6. Severity Classification</h2>
+        <h2 id="severity-classification">6. Severity Classification</h2>
 
         <table>
             <tr>
@@ -542,7 +632,7 @@ groups:
         </table>
 
         <div class="card card-warning">
-            <h4>Escalation Rules</h4>
+            <h3 id="escalation-rules" class="heading-sm">Escalation Rules</h3>
             <ul>
                 <li><strong>P1:</strong> Immediately page on-call, IC assigned within 5 min, VP notified within 15 min</li>
                 <li><strong>P2:</strong> Page on-call, IC assigned within 15 min, manager notified within 30 min</li>
@@ -554,14 +644,14 @@ groups:
         <!-- ============================================ -->
         <!-- 7. Chaos Engineering -->
         <!-- ============================================ -->
-        <h2>7. Chaos Engineering</h2>
+        <h2 id="chaos-engineering">7. Chaos Engineering</h2>
 
         <div class="card card-info">
-            <h4>Definition</h4>
+            <h3 id="definition-2" class="heading-sm">Definition</h3>
             <p>Chaos Engineering is the discipline of experimenting on a system to build confidence in the system's capability to withstand turbulent conditions in production.</p>
         </div>
 
-        <h3>Principles of Chaos Engineering</h3>
+        <h3 id="principles-of-chaos-engineering">Principles of Chaos Engineering</h3>
 
         <div class="point">
             <div class="point-num">1</div>
@@ -599,7 +689,7 @@ groups:
             </div>
         </div>
 
-        <h3>Chaos Engineering Tools</h3>
+        <h3 id="chaos-engineering-tools">Chaos Engineering Tools</h3>
 
         <table>
             <tr><th>Tool</th><th>Platform</th><th>Key Features</th></tr>
@@ -610,7 +700,7 @@ groups:
             <tr><td><strong>Toxiproxy</strong></td><td>Any</td><td>Network-level chaos proxy, latency/bandwidth/disconnect simulation</td></tr>
         </table>
 
-        <h3>Game Days</h3>
+        <h3 id="game-days">Game Days</h3>
 
         <div class="card">
             <h4>Running a Game Day</h4>
@@ -659,9 +749,9 @@ spec:
         <!-- ============================================ -->
         <!-- 8. On-Call Best Practices -->
         <!-- ============================================ -->
-        <h2>8. On-Call Best Practices</h2>
+        <h2 id="on-call-best-practices">8. On-Call Best Practices</h2>
 
-        <h3>Rotation Design</h3>
+        <h3 id="rotation-design">Rotation Design</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -678,8 +768,8 @@ spec:
             <div class="card">
                 <h4>On-Call Load Targets</h4>
                 <ul>
-                    <li>&lt; 2 pages per shift (target)</li>
-                    <li>&lt; 25% of on-call time on incidents</li>
+                    <li>At most 2 incidents per 12-hour shift (Google's figure counts incidents, not pages)</li>
+                    <li>No more than 25% of an engineer's time on-call, and at least 50% on engineering work (the rest is other ops work)</li>
                     <li>Maximum 1 week on-call per month</li>
                     <li>No more than 2 consecutive on-call shifts</li>
                     <li>Post-incident recovery time (day off after P1)</li>
@@ -687,7 +777,7 @@ spec:
             </div>
         </div>
 
-        <h3>Escalation Policies</h3>
+        <h3 id="escalation-policies">Escalation Policies</h3>
 
         <div class="diagram">
             <div class="diagram-label">Escalation Chain</div>
@@ -717,7 +807,7 @@ spec:
             </pre>
         </div>
 
-        <h3>Runbooks</h3>
+        <h3 id="runbooks">Runbooks</h3>
 
         <div class="card card-success">
             <h4>What Makes a Good Runbook</h4>
@@ -732,14 +822,48 @@ spec:
             </ul>
         </div>
 
+        <h3 id="production-readiness-reviews">Production Readiness Reviews</h3>
+
+        <p>Before a service joins the on-call rotation (or launches), run a production readiness review (PRR): a checklist the owning team completes and SRE signs off. It catches the gaps that otherwise surface as the first incident.</p>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Reliability and operations</h4>
+                <ul>
+                    <li>SLOs defined for the critical user journeys, with burn-rate alerts that link to runbooks</li>
+                    <li>Dashboards for RED (service) and USE (resources)</li>
+                    <li>Load tested to expected peak plus headroom, with N+2 capacity (survive one planned and one unplanned loss)</li>
+                    <li>Dependencies listed, with timeouts, retry limits and a fallback for each</li>
+                    <li>On-call rotation and escalation policy in place</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Change and recovery</h4>
+                <ul>
+                    <li>Progressive rollout (canary or blue/green) with automated rollback</li>
+                    <li>Rollback tested; database migrations backward-compatible</li>
+                    <li>Backups taken and a restore actually tested</li>
+                    <li>Security review done: secrets in a secret manager, least-privilege access</li>
+                    <li>Failure modes rehearsed in a game day</li>
+                </ul>
+            </div>
+        </div>
+
+        <p>See also: <a href="load-testing.html">Load Testing &amp; Capacity Planning</a> for headroom and N+2 sizing, and <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a> for canaries with automated, burn-rate-driven rollback.</p>
+
         <!-- ============================================ -->
         <!-- 9. DORA Metrics -->
         <!-- ============================================ -->
-        <h2>9. DORA Metrics</h2>
+        <h2 id="dora-metrics">9. DORA Metrics</h2>
 
         <div class="card card-info">
-            <p><strong>DORA</strong> (DevOps Research and Assessment) identified four key metrics that predict software delivery performance and organizational outcomes.</p>
-            <p>The bands below come from the 2021 Accelerate State of DevOps Report. Starting in 2023, DORA renamed MTTR to <strong>failed deployment recovery time</strong>. The performance clusters are recalculated from each year's survey data, so the thresholds (and even the number of tiers) change from report to report. Treat these bands as a reference point, not a fixed standard.</p>
+            <p><strong>DORA</strong> (DevOps Research and Assessment) measures software delivery performance with <strong>five metrics</strong> as of December 2026 (it started with the "four keys"), in two groups:</p>
+            <ul>
+                <li><strong>Throughput:</strong> change lead time, deployment frequency, failed deployment recovery time</li>
+                <li><strong>Instability:</strong> change fail rate, deployment rework rate</li>
+            </ul>
+            <p>"Mean time to restore" (MTTR) was renamed <strong>failed deployment recovery time</strong>: it now measures recovery from a failed deployment, not from any incident. The latest report is "State of AI-assisted Software Development" (2025).</p>
+            <p>The bands below come from the 2021 Accelerate State of DevOps Report and cover the original four metrics (deployment rework rate is newer and has no 2021 band). The performance clusters are recalculated from each year's survey data, so the thresholds (and even the number of tiers) change from report to report. Treat these bands as a reference point, not a fixed standard.</p>
         </div>
 
         <table>
@@ -772,7 +896,7 @@ spec:
                 <td>16-30%</td>
             </tr>
             <tr>
-                <td><strong>Mean Time to Restore (MTTR)</strong><br><em>Time to recover from failure</em></td>
+                <td><strong>Failed Deployment Recovery Time</strong> (formerly MTTR)<br><em>Time to recover from a deployment that needs immediate intervention</em></td>
                 <td>&lt; 1 hour</td>
                 <td>&lt; 1 day</td>
                 <td>1 day to 1 week</td>
@@ -781,23 +905,24 @@ spec:
         </table>
 
         <div class="card">
-            <h4>How to Measure DORA Metrics</h4>
+            <h3 id="how-to-measure-dora-metrics" class="heading-sm">How to Measure DORA Metrics</h3>
             <ul>
                 <li><strong>Deployment Frequency:</strong> Count production deployments per time period (CI/CD pipeline data)</li>
                 <li><strong>Lead Time:</strong> Measure from first commit on branch to production deploy timestamp</li>
-                <li><strong>Change Failure Rate:</strong> (Failed deploys + hotfix deploys) / Total deploys</li>
-                <li><strong>MTTR:</strong> Time from incident detection to service restoration (PagerDuty/incident data)</li>
+                <li><strong>Change Fail Rate:</strong> Deployments that needed immediate intervention (rollback or hotfix) / Total deploys</li>
+                <li><strong>Failed Deployment Recovery Time:</strong> Time from a failed deployment to recovery (deploy events joined with incident or rollback data)</li>
+                <li><strong>Deployment Rework Rate:</strong> Unplanned deployments made because of a production incident / Total deploys</li>
             </ul>
         </div>
 
         <!-- ============================================ -->
         <!-- 10. USE and RED Methods -->
         <!-- ============================================ -->
-        <h2>10. USE and RED Methods</h2>
+        <h2 id="use-and-red-methods">10. USE and RED Methods</h2>
 
         <div class="grid-2">
             <div class="card card-warning">
-                <h4>USE Method (Infrastructure/Resources)</h4>
+                <h3 id="use-method-infrastructure-resources" class="heading-sm">USE Method (Infrastructure/Resources)</h3>
                 <p>Created by Brendan Gregg. For every resource (CPU, memory, disk, network):</p>
                 <ul>
                     <li><strong>U</strong>tilization: % of resource busy (e.g., CPU at 85%)</li>
@@ -807,7 +932,7 @@ spec:
                 <p><strong>Best for:</strong> Infrastructure monitoring, hardware resources, system-level troubleshooting</p>
             </div>
             <div class="card card-info">
-                <h4>RED Method (Services/Requests)</h4>
+                <h3 id="red-method-services-requests" class="heading-sm">RED Method (Services/Requests)</h3>
                 <p>Created by Tom Wilkie. For every service:</p>
                 <ul>
                     <li><strong>R</strong>ate: Requests per second</li>
@@ -818,8 +943,10 @@ spec:
             </div>
         </div>
 
+        <p>The Linux commands behind each USE signal (run queue, PSI, <code>iostat</code>, <code>ss</code>, conntrack) are on <a href="../infrastructure/linux-performance.html#method">Linux Performance &amp; eBPF</a>.</p>
+
         <div class="card">
-            <h4>When to Use Each</h4>
+            <h3 id="when-to-use-each" class="heading-sm">When to Use Each</h3>
             <table>
                 <tr><th>Scenario</th><th>Method</th><th>Why</th></tr>
                 <tr><td>Database server running slow</td><td>USE</td><td>Check CPU, memory, disk I/O saturation</td></tr>
@@ -834,7 +961,7 @@ spec:
         <!-- ============================================ -->
         <!-- 11. 12-Factor App -->
         <!-- ============================================ -->
-        <h2>11. The 12-Factor App (with Kubernetes Mapping)</h2>
+        <h2 id="the-12-factor-app-with-kubernetes-mapping">11. The 12-Factor App (with Kubernetes Mapping)</h2>
 
         <table>
             <tr><th>#</th><th>Factor</th><th>Principle</th><th>Kubernetes Implementation</th></tr>
@@ -855,7 +982,7 @@ spec:
         <!-- ============================================ -->
         <!-- 12. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>12. Interview Q&A - SRE Concepts</h2>
+        <h2 id="interview-q-a-sre-concepts">12. Interview Q&A - SRE Concepts</h2>
 
         <div class="qa">
             <div class="q">Q: What is the difference between SLI, SLO, and SLA?</div>
@@ -879,7 +1006,7 @@ spec:
 
         <div class="qa">
             <div class="q">Q: What are the DORA metrics and why do they matter?</div>
-            <div class="a">DORA metrics are four measures of software delivery performance: <strong>Deployment Frequency, Lead Time for Changes, Change Failure Rate, and Mean Time to Restore</strong>. They matter because research shows they predict both organizational performance and team wellbeing. Elite performers deploy multiple times/day with &lt;1h lead time, 0-15% failure rate, and &lt;1h MTTR. These metrics help teams identify bottlenecks and measure improvement.</div>
+            <div class="a"><p>As of December 2026 DORA uses five measures of software delivery performance. <strong>Throughput:</strong> change lead time, deployment frequency and failed deployment recovery time (formerly MTTR). <strong>Instability:</strong> change fail rate and deployment rework rate (unplanned deploys caused by production incidents). They matter because research shows they predict both organizational performance and team wellbeing, and speed and stability move together rather than trading off. In the 2021 bands, elite performers deployed on demand with &lt;1h lead time, 0-15% change fail rate and &lt;1h recovery. These metrics help teams identify bottlenecks and measure improvement.</p></div>
         </div>
 
         <div class="qa">
@@ -894,7 +1021,7 @@ spec:
 
         <div class="qa">
             <div class="q">Q: How do you approach on-call sustainably?</div>
-            <div class="a">Key practices: (1) <strong>Team size</strong> of at least 8 for weekly rotation. (2) <strong>Target &lt;2 pages per shift</strong>; more means systems need reliability work. (3) <strong>Every alert must be actionable</strong> - if it doesn't require action, delete it. (4) <strong>Runbooks for every alert</strong> - reduce cognitive load at 3am. (5) <strong>Post-incident recovery time</strong> after P1s. (6) <strong>Toil budget</strong> - invest in automation to reduce page frequency. (7) <strong>Fair compensation</strong> for out-of-hours work. (8) <strong>Regular review</strong> of alert frequency and on-call load.</div>
+            <div class="a">Key practices: (1) <strong>Team size</strong> of at least 8 for weekly rotation. (2) <strong>At most 2 incidents per 12-hour shift</strong> (Google's figure), and no more than 25% of an engineer's time on-call; more means systems need reliability work. (3) <strong>Every alert must be actionable</strong> - if it doesn't require action, delete it. (4) <strong>Runbooks for every alert</strong> - reduce cognitive load at 3am. (5) <strong>Post-incident recovery time</strong> after P1s. (6) <strong>Toil budget</strong> - invest in automation to reduce page frequency. (7) <strong>Fair compensation</strong> for out-of-hours work. (8) <strong>Regular review</strong> of alert frequency and on-call load.</div>
         </div>
 
         <div class="qa">
@@ -909,7 +1036,7 @@ spec:
 
         <div class="qa">
             <div class="q">Q: How do you prevent alert fatigue?</div>
-            <div class="a">Strategies: (1) <strong>Every alert must be actionable</strong> - if no action needed, remove it. (2) <strong>Use burn rate alerts</strong> instead of threshold alerts for SLOs. (3) <strong>Group related alerts</strong> - one page for correlated issues, not five. (4) <strong>Tune thresholds</strong> - review false positive rate monthly. (5) <strong>Route by severity</strong> - page for P1/P2, ticket for P3/P4. (6) <strong>Deduplicate</strong> - suppress repeat notifications for same incident. (7) <strong>Regular hygiene</strong> - delete alerts nobody acts on. Target: &lt;2 pages per on-call shift.</div>
+            <div class="a">Strategies: (1) <strong>Every alert must be actionable</strong> - if no action needed, remove it. (2) <strong>Use burn rate alerts</strong> instead of threshold alerts for SLOs. (3) <strong>Group related alerts</strong> - one page for correlated issues, not five. (4) <strong>Tune thresholds</strong> - review false positive rate monthly. (5) <strong>Route by severity</strong> - page for P1/P2 (14.4x and 6x burns, at any hour), ticket for P3/P4. (6) <strong>Deduplicate</strong> - suppress repeat notifications for same incident. (7) <strong>Regular hygiene</strong> - delete alerts nobody acts on. Target: at most 2 incidents per 12-hour on-call shift.</div>
         </div>
 
         <div class="qa">
@@ -920,18 +1047,18 @@ spec:
         <!-- ============================================ -->
         <!-- 13. Real Scenarios -->
         <!-- ============================================ -->
-        <h2>13. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">13. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
                 <span class="icon">!!</span>
-                <span class="title">Scenario: Error Budget Exhausted</span>
+                <span class="title">Scenario: Error Budget Nearly Exhausted</span>
             </div>
             <div class="scenario-body">
-                <p><strong>Situation:</strong> Your payment service has a 99.95% availability SLO (21.6 minutes/month budget). It's day 15 of the month and you've already used 20 minutes due to two incidents.</p>
+                <p><strong>Situation:</strong> Your payment service has a 99.95% availability SLO (21.6 minutes/month budget). It's day 15 of the month and you've already used 20 minutes due to two incidents: 92.6% of the budget, with 1.6 minutes left for the next 15 days. By the policy in section 2 (&lt;25% remaining) that is "nearly exhausted"; one more short incident exhausts it.</p>
 
-                <h4>Response Plan:</h4>
-                <div class="scenario-step"><span class="step-num">1.</span> Declare feature freeze immediately - no new deployments unless they improve reliability</div>
+                <h3 id="response-plan" class="heading-sm">Response Plan:</h3>
+                <div class="scenario-step"><span class="step-num">1.</span> Freeze non-critical deployments now - nothing ships unless it improves reliability (a full freeze if the budget hits 0%)</div>
                 <div class="scenario-step"><span class="step-num">2.</span> Review both incidents - identify common patterns or systemic issues</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Prioritize reliability improvements: add circuit breakers, improve health checks, reduce blast radius</div>
                 <div class="scenario-step"><span class="step-num">4.</span> Tighten deployment process: require additional review, canary all changes, reduce deployment batch size</div>
@@ -952,19 +1079,19 @@ spec:
             <div class="scenario-body">
                 <p><strong>Situation:</strong> Service A calls Service B, which calls Service C. Service C's database becomes slow, causing timeouts in B, which causes retries from A, which amplifies the load on B and C, eventually bringing down all three services.</p>
 
-                <h4>Immediate Response:</h4>
+                <h3 id="immediate-response" class="heading-sm">Immediate Response:</h3>
                 <div class="scenario-step"><span class="step-num">1.</span> Identify the cascade: look at error rates propagating upstream in distributed traces</div>
                 <div class="scenario-step"><span class="step-num">2.</span> Break the cascade: enable circuit breakers on Service A to stop retries to B</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Shed load: rate-limit incoming traffic to Service A to reduce overall system pressure</div>
                 <div class="scenario-step"><span class="step-num">4.</span> Fix the root cause: address Service C's database issue (slow query, connection exhaustion, etc.)</div>
-                <div class="scenario-step"><span class="step-num">5.</span> Gradually restore: remove rate limits, re-enable circuit breakers in controlled fashion</div>
+                <div class="scenario-step"><span class="step-num">5.</span> Gradually restore traffic: lift rate limits in steps and let the circuit breakers close on their own through half-open probes (the breakers stay enabled throughout)</div>
 
-                <h4>Prevention Strategies:</h4>
+                <h3 id="prevention-strategies" class="heading-sm">Prevention Strategies:</h3>
                 <ul>
-                    <li><strong>Circuit breakers:</strong> Stop calling failing services (Hystrix pattern, Istio)</li>
-                    <li><strong>Timeouts:</strong> Always set timeouts shorter than the caller's timeout</li>
+                    <li><strong>Circuit breakers:</strong> Stop calling failing services (Resilience4j, Envoy/Istio outlier detection; Netflix Hystrix has been in maintenance mode since 2018)</li>
+                    <li><strong>Timeouts and deadlines:</strong> A callee's whole budget (all attempts plus backoff) must fit inside the caller's timeout. Propagate the remaining deadline downstream (gRPC deadlines, a header) so work stops once the user has given up</li>
                     <li><strong>Bulkheads:</strong> Isolate failure domains (separate thread pools, connection pools)</li>
-                    <li><strong>Retry with backoff:</strong> Exponential backoff + jitter, capped retries</li>
+                    <li><strong>Retry at one layer only, with backoff:</strong> Exponential backoff + jitter, capped retries, and a retry budget (e.g. retries at most 10% of requests). Retries at every layer multiply: 3 attempts at A &times; 2 at B is up to 6 calls to C per user request</li>
                     <li><strong>Graceful degradation:</strong> Return cached/default data when downstream is down</li>
                     <li><strong>Load shedding:</strong> Reject excess traffic early rather than processing slowly</li>
                 </ul>
@@ -980,9 +1107,14 @@ spec:
  |        |    fallback    |        |    cached      |  SLOW  |
  +--------+                +--------+    response    +--------+
      |                         |                         |
-     |  Timeout: 2s            |  Timeout: 1s            |  Query: 30s
-     |  Retries: 2             |  Retries: 1             |  (problem!)
-     |  Backoff: exp+jitter    |  Backoff: exp+jitter    |
+     |  Deadline: 2s           |  Per try: 600ms         |  Query: 30s
+     |  Retries: 0             |  Retries: 1 (+backoff)  |  (problem!)
+     |  Passes deadline down   |  Total: &lt;= 1.5s        |
+     |                         |  Retry budget: 10%      |
+
+  Worst case at B: 600ms + ~200ms backoff + 600ms = 1.4s, inside
+  A's 2s deadline, so A never gives up while B is still working,
+  and C sees at most 2 calls per user request.
                     </pre>
                 </div>
             </div>
@@ -996,22 +1128,22 @@ spec:
             <div class="scenario-body">
                 <p><strong>Situation:</strong> Your team receives 50+ alerts per on-call shift. Engineers are ignoring alerts, real issues get buried, and morale is dropping. Last week a P1 was missed because it looked like another false positive.</p>
 
-                <h4>Diagnosis:</h4>
+                <h3 id="diagnosis" class="heading-sm">Diagnosis:</h3>
                 <div class="scenario-step"><span class="step-num">1.</span> Audit all alerts from the past 30 days: categorize as actionable, non-actionable, duplicate, or false positive</div>
                 <div class="scenario-step"><span class="step-num">2.</span> Measure signal-to-noise ratio: what % of alerts required human action?</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Identify top offenders: which alerts fire most frequently?</div>
 
-                <h4>Remediation Plan:</h4>
+                <h3 id="remediation-plan" class="heading-sm">Remediation Plan:</h3>
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Delete non-actionable alerts:</strong> If no one does anything when it fires, remove it or convert to a dashboard metric</div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Fix the root cause:</strong> If an alert fires daily for the same issue, fix the issue instead of alerting on it</div>
                 <div class="scenario-step"><span class="step-num">3.</span> <strong>Tune thresholds:</strong> Increase thresholds to reduce false positives (accept slightly later detection for much fewer pages)</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Use burn-rate alerts:</strong> Replace threshold alerts with SLO-based multi-window burn-rate alerts</div>
                 <div class="scenario-step"><span class="step-num">5.</span> <strong>Group correlated alerts:</strong> One incident = one page, not 15 alerts from the same root cause</div>
                 <div class="scenario-step"><span class="step-num">6.</span> <strong>Route appropriately:</strong> P3/P4 to tickets, not pages. Only P1/P2 should page.</div>
-                <div class="scenario-step"><span class="step-num">7.</span> <strong>Set targets:</strong> Aim for &lt;2 pages per shift. Review weekly until achieved.</div>
+                <div class="scenario-step"><span class="step-num">7.</span> <strong>Set targets:</strong> Aim for at most 2 incidents per 12-hour shift. Review weekly until achieved.</div>
 
                 <div class="card card-info" style="margin-top: 1rem;">
-                    <p><strong>Success criteria:</strong> Every alert that pages results in an engineer taking a meaningful action. If you achieve this, you will never miss a real incident because trust in the alerting system is restored.</p>
+                    <p><strong>Success criteria:</strong> Every alert that pages results in an engineer taking a meaningful action. If you achieve this, you greatly reduce the chance of missing a real incident, because trust in the alerting system is restored.</p>
                 </div>
             </div>
         </div>

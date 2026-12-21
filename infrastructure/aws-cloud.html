@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AWS Cloud - DevOps/SRE Reference</title>
+    <meta name="description" content="AWS for DevOps interviews: IAM, EKS Pod Identity and access entries, IMDSv2, VPC design, S3, Route 53, Lambda, cost, and cloud equivalents.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/aws-cloud.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="AWS Cloud">
+    <meta property="og:description" content="AWS for DevOps interviews: IAM, EKS Pod Identity and access entries, IMDSv2, VPC design, S3, Route 53, Lambda, cost, and cloud equivalents.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/aws-cloud.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,19 +23,18 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Infrastructure</a> &gt; AWS Cloud
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">AWS Cloud</span></nav>
 
         <h1>AWS Cloud</h1>
         <p class="subtitle">Comprehensive AWS services reference: compute, networking, storage, security, and cost optimization</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: AWS CLI 2.44 · Amazon EKS with Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. AWS Core Services -->
         <!-- ============================================ -->
-        <h2>1. AWS Core Services</h2>
+        <h2 id="aws-core-services">1. AWS Core Services</h2>
 
-        <h3>Compute</h3>
+        <h3 id="compute">Compute</h3>
         <table>
             <thead>
                 <tr>
@@ -70,7 +78,7 @@
             </tbody>
         </table>
 
-        <h3>Storage</h3>
+        <h3 id="storage">Storage</h3>
         <table>
             <thead>
                 <tr>
@@ -102,7 +110,7 @@
             </tbody>
         </table>
 
-        <h3>Database</h3>
+        <h3 id="database">Database</h3>
         <table>
             <thead>
                 <tr>
@@ -129,12 +137,12 @@
                     <td><strong>ElastiCache</strong></td>
                     <td>In-Memory Cache</td>
                     <td>Session store, caching, real-time analytics</td>
-                    <td>Redis or Memcached, cluster mode, replication</td>
+                    <td>Valkey (supported since October 2024; AWS's recommended engine), Redis OSS or Memcached; cluster mode, replication</td>
                 </tr>
             </tbody>
         </table>
 
-        <h3>Networking</h3>
+        <h3 id="networking">Networking</h3>
         <table>
             <thead>
                 <tr>
@@ -172,13 +180,57 @@
             </tbody>
         </table>
 
+        <h3 id="aws-google-cloud-and-azure-equivalents">AWS, Google Cloud and Azure equivalents</h3>
+
+        <p>Closest matches for the services on this page (as of December 2026). They are not drop-in replacements: limits, pricing and defaults differ.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Category</th>
+                    <th>AWS</th>
+                    <th>Google Cloud</th>
+                    <th>Azure</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Virtual machines</td><td>EC2</td><td>Compute Engine</td><td>Virtual Machines</td></tr>
+                <tr><td>Arm CPUs</td><td>Graviton</td><td>Axion</td><td>Cobalt</td></tr>
+                <tr><td>Managed Kubernetes</td><td>EKS (Auto Mode for managed nodes)</td><td>GKE (Autopilot)</td><td>AKS (Automatic)</td></tr>
+                <tr><td>Simple container service</td><td>ECS on Fargate</td><td>Cloud Run</td><td>Azure Container Apps</td></tr>
+                <tr><td>Serverless functions</td><td>Lambda</td><td>Cloud Run functions</td><td>Azure Functions</td></tr>
+                <tr><td>Object storage</td><td>S3</td><td>Cloud Storage</td><td>Blob Storage</td></tr>
+                <tr><td>Block storage</td><td>EBS</td><td>Persistent Disk, Hyperdisk</td><td>Managed Disks</td></tr>
+                <tr><td>Shared file storage</td><td>EFS, FSx</td><td>Filestore</td><td>Azure Files, Azure NetApp Files</td></tr>
+                <tr><td>Managed relational DB</td><td>RDS, Aurora</td><td>Cloud SQL, AlloyDB</td><td>Azure Database for PostgreSQL / MySQL, Azure SQL Database</td></tr>
+                <tr><td>NoSQL key-value / document</td><td>DynamoDB</td><td>Firestore, Bigtable</td><td>Cosmos DB</td></tr>
+                <tr><td>In-memory cache</td><td>ElastiCache</td><td>Memorystore</td><td>Azure Managed Redis</td></tr>
+                <tr><td>Virtual network</td><td>VPC (per Region)</td><td>VPC (global, subnets per Region)</td><td>Virtual Network (VNet)</td></tr>
+                <tr><td>Instance firewall</td><td>Security groups, NACLs</td><td>VPC firewall rules and policies</td><td>Network security groups</td></tr>
+                <tr><td>Hub-and-spoke networking</td><td>Transit Gateway</td><td>Network Connectivity Center</td><td>Virtual WAN, hub VNets</td></tr>
+                <tr><td>Private access to services</td><td>VPC endpoints (PrivateLink)</td><td>Private Service Connect</td><td>Private Link, private endpoints</td></tr>
+                <tr><td>L7 load balancer</td><td>ALB</td><td>Application Load Balancer</td><td>Application Gateway</td></tr>
+                <tr><td>L4 load balancer</td><td>NLB</td><td>Network Load Balancer</td><td>Azure Load Balancer</td></tr>
+                <tr><td>DNS</td><td>Route 53</td><td>Cloud DNS</td><td>Azure DNS (Traffic Manager for DNS routing policies)</td></tr>
+                <tr><td>CDN</td><td>CloudFront</td><td>Cloud CDN</td><td>Azure Front Door</td></tr>
+                <tr><td>Identity and access</td><td>IAM, IAM Identity Center</td><td>Cloud IAM</td><td>Microsoft Entra ID, Azure RBAC</td></tr>
+                <tr><td>Pod identity for Kubernetes</td><td>EKS Pod Identity, IRSA</td><td>Workload Identity Federation for GKE</td><td>Microsoft Entra Workload ID</td></tr>
+                <tr><td>Multi-account guardrails</td><td>Organizations, SCPs, RCPs</td><td>Resource Manager, Organization Policy</td><td>Management groups, Azure Policy</td></tr>
+                <tr><td>Keys and secrets</td><td>KMS, Secrets Manager</td><td>Cloud KMS, Secret Manager</td><td>Key Vault</td></tr>
+                <tr><td>Metrics and logs</td><td>CloudWatch</td><td>Cloud Monitoring, Cloud Logging</td><td>Azure Monitor, Log Analytics</td></tr>
+                <tr><td>API audit log</td><td>CloudTrail</td><td>Cloud Audit Logs</td><td>Activity Log</td></tr>
+                <tr><td>Discounted interruptible VMs</td><td>Spot Instances</td><td>Spot VMs</td><td>Azure Spot Virtual Machines</td></tr>
+                <tr><td>Commitment discounts</td><td>Savings Plans, Reserved Instances</td><td>Committed use discounts</td><td>Savings plan for compute, Reservations</td></tr>
+            </tbody>
+        </table>
+
         <!-- ============================================ -->
         <!-- 2. IAM Deep Dive -->
         <!-- ============================================ -->
-        <h2>2. IAM Deep Dive</h2>
+        <h2 id="iam-deep-dive">2. IAM Deep Dive</h2>
 
         <div class="card card-info">
-            <h4>IAM Core Concepts</h4>
+            <h3 id="iam-core-concepts" class="heading-sm">IAM Core Concepts</h3>
             <ul>
                 <li><strong>Users:</strong> Individual identities with long-term credentials (password, access keys)</li>
                 <li><strong>Groups:</strong> Collection of users. Policies attached to groups apply to all members</li>
@@ -187,7 +239,7 @@
             </ul>
         </div>
 
-        <h3>IAM Policy JSON Structure</h3>
+        <h3 id="iam-policy-json-structure">IAM Policy JSON Structure</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -222,7 +274,9 @@
             </pre>
         </div>
 
-        <h3>Policy Example: S3 Read-Only Access</h3>
+        <p><strong>Where <code>Principal</code> belongs:</strong> only in resource-based policies (S3 bucket policies, KMS key policies, SQS queue policies) and in role trust policies. An identity policy attached to a user, group or role names no principal (it applies to whoever it is attached to), and IAM rejects one that contains <code>Principal</code>.</p>
+
+        <h3 id="policy-example-s3-read-only-access">Policy Example: S3 Read-Only Access</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -251,7 +305,7 @@
             </pre>
         </div>
 
-        <h3>Policy Example: EC2 Admin (Scoped)</h3>
+        <h3 id="policy-example-ec2-admin-scoped">Policy Example: EC2 Admin (Scoped)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -289,7 +343,7 @@
             </pre>
         </div>
 
-        <h3>OIDC Federation and IRSA</h3>
+        <h3 id="oidc-federation-and-irsa">OIDC Federation and IRSA</h3>
 
         <div class="diagram">
             <div class="diagram-label">IRSA (IAM Roles for Service Accounts) in EKS</div>
@@ -321,20 +375,166 @@
   4. STS returns temporary credentials for the IAM role
   5. Pod uses credentials to access AWS services
 
-  Trust Policy on IAM Role:
+  Trust Policy on IAM Role (one statement):
   {
+    "Effect": "Allow",
     "Principal": {
       "Federated": "arn:aws:iam::ACCOUNT:oidc-provider/oidc.eks.REGION.amazonaws.com/id/CLUSTER_ID"
     },
+    "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": {
         "oidc.eks.REGION.amazonaws.com/id/CLUSTER_ID:sub":
-          "system:serviceaccount:NAMESPACE:SA_NAME"
+          "system:serviceaccount:NAMESPACE:SA_NAME",
+        "oidc.eks.REGION.amazonaws.com/id/CLUSTER_ID:aud": "sts.amazonaws.com"
       }
     }
   }
             </pre>
         </div>
+
+        <h3 id="eks-pod-identity-and-access-entries">EKS Pod Identity and Access Entries</h3>
+
+        <p>EKS has two separate identity questions, and each has a current answer (as of December 2026):</p>
+        <ul>
+            <li><strong>Pod to AWS API</strong> (a pod reads S3): <strong>EKS Pod Identity</strong> (GA 2023) or IRSA.</li>
+            <li><strong>Person or role to Kubernetes API</strong> (an engineer runs <code>kubectl</code>): <strong>access entries</strong>. The <code>aws-auth</code> ConfigMap is deprecated.</li>
+        </ul>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Aspect</th>
+                    <th>EKS Pod Identity</th>
+                    <th>IRSA</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Setup per cluster</td><td>Pod Identity Agent add-on (<code>eks-pod-identity-agent</code>); built into EKS Auto Mode</td><td>IAM OIDC provider per cluster</td></tr>
+                <tr><td>Link to the role</td><td>Association made through the EKS API (cluster, namespace, service account, role)</td><td><code>eks.amazonaws.com/role-arn</code> annotation on the ServiceAccount</td></tr>
+                <tr><td>Trust policy</td><td>One fixed principal, <code>pods.eks.amazonaws.com</code>: the same role works in any cluster</td><td>Names each cluster's OIDC provider: edit the role for every new cluster</td></tr>
+                <tr><td>Session tags</td><td>Yes (cluster, namespace, service account) for ABAC conditions</td><td>No</td></tr>
+                <tr><td>Where it runs</td><td>EC2 Linux nodes only: not Fargate, Windows, Outposts or EKS Anywhere</td><td>Everywhere, including Fargate</td></tr>
+            </tbody>
+        </table>
+
+        <p><strong>When IRSA still applies:</strong> pods on Fargate or Windows nodes, clusters that are not EKS (self-managed Kubernetes can use an OIDC provider), and SDKs too old to read the Pod Identity credentials endpoint. Both can run in one cluster.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">pod-identity-trust-policy.json</span>
+                <span class="tag tag-blue">IAM</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowEksAuthToAssumeRoleForPodIdentity",
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "pods.eks.amazonaws.com"
+      },
+      "Action": [
+        "sts:AssumeRole",
+        "sts:TagSession"
+      ]
+    }
+  ]
+}
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">pod-identity.sh</span>
+                <span class="tag tag-green">AWS CLI</span>
+            </div>
+            <pre>
+# 1. Install the agent (skip on EKS Auto Mode)
+aws eks create-addon --cluster-name prod-cluster --addon-name eks-pod-identity-agent
+
+# 2. Bind namespace/service account to the role (no annotation needed)
+aws eks create-pod-identity-association \
+  --cluster-name prod-cluster \
+  --namespace payments \
+  --service-account payments-api \
+  --role-arn arn:aws:iam::123456789012:role/payments-s3-reader
+
+# Same with eksctl, which also creates the role from policy ARNs
+eksctl create podidentityassociation \
+  --cluster prod-cluster \
+  --namespace payments \
+  --service-account-name payments-api \
+  --permission-policy-arns arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
+            </pre>
+        </div>
+
+        <p><strong>Access entries</strong> map an IAM principal to Kubernetes permissions through the EKS API, so a broken ConfigMap edit can no longer lock everyone out. Switch the cluster's authentication mode first (<code>CONFIG_MAP</code> to <code>API_AND_CONFIG_MAP</code> to <code>API</code>; the change is one-way, you cannot go back to <code>CONFIG_MAP</code>), then grant access with an AWS-managed access policy or with Kubernetes RBAC groups.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">access-entries.sh</span>
+                <span class="tag tag-green">AWS CLI</span>
+            </div>
+            <pre>
+# Allow access entries alongside aws-auth (one-way change)
+aws eks update-cluster-config --name prod-cluster \
+  --access-config authenticationMode=API_AND_CONFIG_MAP
+
+# Register the IAM role with the cluster
+aws eks create-access-entry \
+  --cluster-name prod-cluster \
+  --principal-arn arn:aws:iam::123456789012:role/PlatformAdmin
+
+# Cluster-wide admin
+aws eks associate-access-policy \
+  --cluster-name prod-cluster \
+  --principal-arn arn:aws:iam::123456789012:role/PlatformAdmin \
+  --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
+  --access-scope type=cluster
+
+# Developers: edit rights in two namespaces only
+aws eks create-access-entry \
+  --cluster-name prod-cluster \
+  --principal-arn arn:aws:iam::123456789012:role/Developers
+aws eks associate-access-policy \
+  --cluster-name prod-cluster \
+  --principal-arn arn:aws:iam::123456789012:role/Developers \
+  --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy \
+  --access-scope type=namespace,namespaces=payments,orders
+            </pre>
+        </div>
+
+        <h3 id="imdsv2-and-containers">IMDSv2 and Containers</h3>
+
+        <p>The instance metadata service (IMDS, <code>169.254.169.254</code>) hands out the node role's credentials. IMDSv1 answers a plain GET, so one server-side request forgery (SSRF) bug leaks them. IMDSv2 needs a session token from a PUT first. Two settings matter:</p>
+        <ul>
+            <li><strong><code>HttpTokens=required</code></strong> turns IMDSv1 off.</li>
+            <li><strong>Hop limit</strong> (<code>HttpPutResponseHopLimit</code>, 1 to 64) is the IP TTL of the token response. A container on a bridge network is one hop further away than the node, so <strong>1 keeps pods out of IMDS</strong> (they use Pod Identity or IRSA instead) and <strong>2 lets containers reach it</strong> (needed only when a pod must use the node role). AMIs marked <code>ImdsSupport: v2.0</code> launch with hop limit 2.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">imdsv2.sh</span>
+                <span class="tag tag-green">AWS CLI</span>
+            </div>
+            <pre>
+# One running instance: IMDSv2 only, pods cannot reach IMDS
+aws ec2 modify-instance-metadata-options \
+  --instance-id i-0123456789abcdef0 \
+  --http-tokens required \
+  --http-put-response-hop-limit 1 \
+  --http-endpoint enabled
+
+# Account default for new launches in this Region (existing instances keep their settings)
+aws ec2 modify-instance-metadata-defaults \
+  --http-tokens required \
+  --http-put-response-hop-limit 2
+            </pre>
+        </div>
+
+        <p><strong>Enforcing it:</strong> set the account default per Region (above), set <code>MetadataOptions</code> in every launch template (EKS managed node groups and Karpenter EC2NodeClasses both take it), and block drift with an organization-wide declarative policy or an SCP that denies <code>ec2:RunInstances</code> when <code>ec2:MetadataHttpTokens</code> is not <code>required</code>. New accounts are not IMDSv2-only automatically.</p>
 
         <div class="card card-warning">
             <h4>IAM Best Practices</h4>
@@ -345,14 +545,15 @@
                 <li>Use <strong>conditions</strong> to restrict by IP, region, time, MFA status</li>
                 <li>Regularly audit with <strong>IAM Access Analyzer</strong> and remove unused permissions</li>
                 <li>Use <strong>permission boundaries</strong> to limit maximum permissions delegatable</li>
-                <li>Never embed credentials in code - use IAM roles, IRSA, or Secrets Manager</li>
+                <li>Never embed credentials in code - use IAM roles, EKS Pod Identity or IRSA, or Secrets Manager (delivery into pods and rotation: <a href="../devops/secrets-management.html#cloud-secret-stores">Secrets Management</a>)</li>
+                <li>Guardrails across accounts (SCPs, RCPs) live in AWS Organizations: see <a href="../infrastructure/aws-organizations.html">AWS Organizations &amp; Guardrails</a></li>
             </ul>
         </div>
 
         <!-- ============================================ -->
         <!-- 3. VPC Architecture -->
         <!-- ============================================ -->
-        <h2>3. VPC Architecture</h2>
+        <h2 id="vpc-architecture">3. VPC Architecture</h2>
 
         <div class="diagram">
             <div class="diagram-label">Production VPC Architecture (Multi-AZ)</div>
@@ -365,7 +566,7 @@
   |  |  Public Subnet: 10.0.1.0/24            |    |  Public Subnet: 10.0.2.0/24           |
   |  |  Route: 0.0.0.0/0 -> IGW               |    |  Route: 0.0.0.0/0 -> IGW              |
   |  |  +--------+  +--------+  +--------+    |    |  +--------+  +--------+              |
-  |  |  |  ALB   |  | NAT GW |  |Bastion |    |    |  |  ALB   |  | NAT GW |              |
+  |  |  |  ALB   |  | NAT GW |  |Bastion*|    |    |  |  ALB   |  | NAT GW |              |
   |  |  | (ENI)  |  |  (A)   |  | (opt)  |    |    |  | (ENI)  |  |  (B)   |              |
   |  |  +--------+  +---+----+  +--------+    |    |  +--------+  +---+----+              |
   |  |                   |                     |    |                   |                   |
@@ -401,10 +602,15 @@
        +-------+-------+               +-------------+  |  ECR, Logs, etc) |
                |                                         +------------------+
            Internet
+
+  * Bastion is optional and legacy: prefer SSM Session Manager (no inbound ports,
+    no public IP, sessions logged to CloudTrail).
             </pre>
         </div>
 
-        <h3>Security Groups vs NACLs</h3>
+        <p><strong>Regional NAT gateway (zonal is the classic kind):</strong> the diagram shows the classic pattern, one zonal NAT gateway per AZ in a public subnet. AWS now also offers a regional NAT gateway: one resource that needs no public subnet and expands to each AZ where you have workloads (expansion can take up to 60 minutes). It cannot do private NAT, so keep zonal NAT gateways for that. Either way you pay per hour plus per GB processed, so send S3 and DynamoDB traffic through free gateway endpoints.</p>
+
+        <h3 id="security-groups-vs-nacls">Security Groups vs NACLs</h3>
 
         <table>
             <thead>
@@ -442,8 +648,8 @@
                 </tr>
                 <tr>
                     <td><strong>Default</strong></td>
-                    <td>Deny all inbound, allow all outbound</td>
-                    <td>Allow all inbound and outbound</td>
+                    <td>New SG: no inbound rules, all outbound allowed. The VPC's default SG also allows inbound from members of itself</td>
+                    <td>The VPC's default NACL allows all inbound and outbound. A new custom NACL denies everything until you add rules</td>
                 </tr>
                 <tr>
                     <td><strong>Best For</strong></td>
@@ -453,7 +659,7 @@
             </tbody>
         </table>
 
-        <h3>VPC Peering vs Transit Gateway</h3>
+        <h3 id="vpc-peering-vs-transit-gateway">VPC Peering vs Transit Gateway</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -483,7 +689,7 @@
         <!-- ============================================ -->
         <!-- 4. EKS (Elastic Kubernetes Service) -->
         <!-- ============================================ -->
-        <h2>4. EKS (Elastic Kubernetes Service)</h2>
+        <h2 id="eks-elastic-kubernetes-service">4. EKS (Elastic Kubernetes Service)</h2>
 
         <div class="diagram">
             <div class="diagram-label">EKS Architecture</div>
@@ -497,7 +703,7 @@
   |  +----------+  +----------+  +----------+  |
   |                                             |
   |  - Multi-AZ, auto-scaled                   |
-  |  - Auto-patched and upgraded               |
+  |  - Auto-patched; minor upgrades are yours  |
   |  - Accessible via public/private endpoint  |
   +=====================+=======================+
                         |
@@ -527,7 +733,7 @@
             </pre>
         </div>
 
-        <h3>EKS Networking (VPC CNI)</h3>
+        <h3 id="eks-networking-vpc-cni">EKS Networking (VPC CNI)</h3>
 
         <div class="card card-info">
             <h4>AWS VPC CNI Plugin</h4>
@@ -535,13 +741,13 @@
                 <li><strong>How it works:</strong> Each pod gets a real VPC IP address (from the subnet CIDR)</li>
                 <li><strong>ENI allocation:</strong> Each node has multiple ENIs, each ENI has multiple secondary IPs</li>
                 <li><strong>Max pods per node:</strong> Limited by instance type ENI count and IPs per ENI</li>
-                <li><strong>Benefit:</strong> Pods are first-class VPC citizens - SGs, NACLs, route tables all apply directly</li>
+                <li><strong>Benefit:</strong> Pods have real VPC IPs, so NACLs, route tables and VPC Flow Logs apply to them directly. Security groups are the node ENI's by default: per-pod SGs need <strong>Security Groups for Pods</strong> (branch ENIs plus a <code>SecurityGroupPolicy</code>)</li>
                 <li><strong>Prefix delegation:</strong> Assign /28 prefixes (16 IPs) per ENI slot for more pod density</li>
                 <li><strong>Custom networking:</strong> Pod IPs from different subnets than node IPs (for IP exhaustion)</li>
             </ul>
         </div>
 
-        <h3>EKS Storage (CSI Drivers)</h3>
+        <h3 id="eks-storage-csi-drivers">EKS Storage (CSI Drivers)</h3>
 
         <table>
             <thead>
@@ -574,7 +780,7 @@
             </tbody>
         </table>
 
-        <h3>eksctl Commands</h3>
+        <h3 id="eksctl-commands">eksctl Commands</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -586,7 +792,7 @@
 eksctl create cluster \
   --name my-cluster \
   --region us-east-1 \
-  --version 1.34 \
+  --version 1.36 \
   --nodegroup-name standard-workers \
   --node-type m5.xlarge \
   --nodes 3 \
@@ -594,14 +800,24 @@ eksctl create cluster \
   --nodes-max 5 \
   --managed
 
-# Create Fargate profile
+# Create Fargate profile (CLI flags take one namespace)
 eksctl create fargateprofile \
   --cluster my-cluster \
   --name fp-default \
-  --namespace default \
-  --namespace kube-system
+  --namespace default
 
-# Enable OIDC provider (required for IRSA)
+# More namespaces: use fargateProfiles[].selectors in a config file (below)
+eksctl create fargateprofile -f cluster.yaml
+
+# Pod Identity (no OIDC provider needed): agent add-on, then association
+eksctl create addon --cluster my-cluster --name eks-pod-identity-agent
+eksctl create podidentityassociation \
+  --cluster my-cluster \
+  --namespace my-app \
+  --service-account-name my-sa \
+  --permission-policy-arns arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
+
+# IRSA alternative (needed on Fargate): enable the OIDC provider
 eksctl utils associate-iam-oidc-provider \
   --cluster my-cluster \
   --approve
@@ -620,20 +836,90 @@ eksctl scale nodegroup \
   --name standard-workers \
   --nodes 5
 
-# Upgrade cluster
-eksctl upgrade cluster --name my-cluster --version 1.35 --approve
+# Upgrade cluster (one minor version at a time)
+eksctl upgrade cluster --name my-cluster --version 1.37 --approve
 
-# Install add-on
-eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
+# Install the EBS CSI add-on with its IAM role (without one it cannot create volumes)
+eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver \
+  --auto-apply-pod-identity-associations
             </pre>
         </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">cluster.yaml</span>
+                <span class="tag tag-blue">eksctl</span>
+            </div>
+            <pre>
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: my-cluster
+  region: us-east-1
+fargateProfiles:
+  - name: fp-default
+    selectors:
+      - namespace: default
+      - namespace: kube-system
+  - name: fp-dev
+    selectors:
+      - namespace: dev
+        labels:
+          env: dev
+            </pre>
+        </div>
+
+        <p>See also: node autoscaling with NodePools, consolidation and Spot is covered in <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a>.</p>
+
+        <h3 id="eks-version-lifecycle-and-upgrades">EKS Version Lifecycle and Upgrades</h3>
+
+        <p>Each Kubernetes minor version gets <strong>14 months of standard support</strong> on EKS, then <strong>12 months of extended support</strong>. The control plane costs $0.10 per cluster-hour in standard support and $0.60 in extended support, so a forgotten cluster on an old version costs six times as much (about $440 a month instead of $73).</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Status (December 2026)</th>
+                    <th>Versions</th>
+                    <th>Meaning</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Standard support</td><td>1.37 (newest on EKS, released 2026-10-01), 1.36, 1.35</td><td>Normal price; 1.37 standard support ends 2027-12-01</td></tr>
+                <tr><td>Extended support</td><td>1.34, 1.33, 1.32</td><td>Six times the control-plane price; fixes continue</td></tr>
+                <tr><td>End of extended support</td><td>1.31 and older</td><td>EKS upgrades the control plane for you</td></tr>
+            </tbody>
+        </table>
+
+        <p>Upstream Kubernetes 1.38 came out on 2026-12-16; EKS adds versions some weeks after upstream. Check what your Region offers before you plan:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">eks-upgrade-checks.sh</span>
+                <span class="tag tag-green">AWS CLI</span>
+            </div>
+            <pre>
+# Versions EKS offers and their support status
+aws eks describe-cluster-versions --version-status STANDARD_SUPPORT
+
+# Upgrade blockers EKS found (deprecated APIs, kubelet skew, add-on versions)
+aws eks list-insights --cluster-name prod-cluster \
+  --filter categories=UPGRADE_READINESS
+
+# Opt out of extended support: at end of standard support the cluster
+# is upgraded automatically instead (only while still in standard support)
+aws eks update-cluster-config --name prod-cluster \
+  --upgrade-policy supportType=STANDARD
+            </pre>
+        </div>
+
+        <p><strong>Upgrade order:</strong> (1) fix every upgrade insight and removed API; (2) upgrade the control plane one minor version at a time (it cannot be rolled back); (3) update add-ons (VPC CNI, CoreDNS, kube-proxy, EBS CSI) to versions built for the new release; (4) roll the nodes (managed node groups, a new AMI in Karpenter, or nothing on Auto Mode). Nodes may lag the control plane by up to three minor versions, but no node may be newer. The general procedure (skew rules, drains, PDBs) is in <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a>.</p>
 
         <!-- ============================================ -->
         <!-- 5. S3 -->
         <!-- ============================================ -->
-        <h2>5. S3 (Simple Storage Service)</h2>
+        <h2 id="s3-simple-storage-service">5. S3 (Simple Storage Service)</h2>
 
-        <h3>Storage Classes</h3>
+        <h3 id="storage-classes">Storage Classes</h3>
 
         <table>
             <thead>
@@ -686,7 +972,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                     <td>99.99%</td>
                     <td>90 days</td>
                     <td>Per GB + per request</td>
-                    <td>Archive, 1-12 hour retrieval</td>
+                    <td>Archive, minutes to 12 hours (expedited 1-5 min, standard 3-5 h, bulk 5-12 h)</td>
                 </tr>
                 <tr>
                     <td><strong>S3 Glacier Deep Archive</strong></td>
@@ -698,7 +984,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </tbody>
         </table>
 
-        <h3>S3 Bucket Policy Example</h3>
+        <h3 id="s3-bucket-policy-example">S3 Bucket Policy Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -726,12 +1012,15 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
       ]
     },
     {
-      "Sid": "DenyUnencryptedUploads",
+      "Sid": "DenyWrongEncryptionHeader",
       "Effect": "Deny",
       "Principal": "*",
       "Action": "s3:PutObject",
       "Resource": "arn:aws:s3:::my-app-data/*",
       "Condition": {
+        "Null": {
+          "s3:x-amz-server-side-encryption": "false"
+        },
         "StringNotEquals": {
           "s3:x-amz-server-side-encryption": "aws:kms"
         }
@@ -757,7 +1046,9 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </pre>
         </div>
 
-        <h3>S3 Lifecycle Rules</h3>
+        <p><strong>Why the encryption deny checks for a header first:</strong> S3 encrypts every new object (SSE-S3 by default since January 2023), and the clean way to require KMS is the bucket's default encryption set to SSE-KMS with an S3 Bucket Key. A deny on a missing header would reject every client that relies on that default. The <code>Null</code> condition makes the statement deny only an upload that asks for a different encryption type.</p>
+
+        <h3 id="s3-lifecycle-rules">S3 Lifecycle Rules</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -795,7 +1086,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
         }
       ],
       "NoncurrentVersionExpiration": {
-        "NoncurrentDays": 90
+        "NoncurrentDays": 120
       }
     }
   ]
@@ -803,12 +1094,14 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </pre>
         </div>
 
+        <p>Glacier Flexible Retrieval bills at least 90 days and Deep Archive at least 180 days from the transition, so each tier above stays long enough: noncurrent versions move at 30 days and expire at 120 (30 + 90), not earlier.</p>
+
         <div class="card">
             <h4>S3 Key Features</h4>
             <ul>
                 <li><strong>Versioning:</strong> Keep all versions of objects. Protects against accidental deletes (delete marker instead of actual deletion)</li>
                 <li><strong>Replication:</strong> CRR (Cross-Region) for DR, SRR (Same-Region) for compliance/aggregation. Requires versioning enabled</li>
-                <li><strong>Encryption:</strong> SSE-S3 (AWS managed), SSE-KMS (customer KMS key), SSE-C (customer-provided key)</li>
+                <li><strong>Encryption:</strong> SSE-S3 (S3-managed keys, applied to every new object by default since January 2023), SSE-KMS (KMS key; add an S3 Bucket Key to cut KMS request costs), DSSE-KMS (two layers of KMS encryption, for compliance rules that demand it), SSE-C (customer-provided key; blocked by default on new buckets since April 2026, re-enable per bucket only if a client needs it)</li>
                 <li><strong>Consistency:</strong> Strong read-after-write consistency for all operations (since Dec 2020)</li>
                 <li><strong>Event Notifications:</strong> Trigger Lambda, SQS, SNS on object creation/deletion</li>
             </ul>
@@ -817,9 +1110,9 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
         <!-- ============================================ -->
         <!-- 6. Route 53 -->
         <!-- ============================================ -->
-        <h2>6. Route 53</h2>
+        <h2 id="route-53">6. Route 53</h2>
 
-        <h3>DNS Record Types</h3>
+        <h3 id="dns-record-types">DNS Record Types</h3>
 
         <table>
             <thead>
@@ -873,7 +1166,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </tbody>
         </table>
 
-        <h3>Routing Policies</h3>
+        <h3 id="routing-policies">Routing Policies</h3>
 
         <table>
             <thead>
@@ -927,10 +1220,22 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                     <td>Yes</td>
                     <td>Simple load balancing at DNS level</td>
                 </tr>
+                <tr>
+                    <td><strong>IP-based</strong></td>
+                    <td>Route by the client's source IP range (CIDR collections you define)</td>
+                    <td>Yes</td>
+                    <td>Known ISP or office ranges, cost-aware routing</td>
+                </tr>
+                <tr>
+                    <td><strong>AZ-affinity</strong></td>
+                    <td>Route to a resource in the same AZ, Zone Group or Region the query comes from</td>
+                    <td>Falls back to a less specific location automatically</td>
+                    <td>Keeping traffic in-AZ to cut latency and cross-AZ data charges</td>
+                </tr>
             </tbody>
         </table>
 
-        <h3>Health Checks</h3>
+        <h3 id="health-checks">Health Checks</h3>
 
         <div class="card">
             <h4>Route 53 Health Check Types</h4>
@@ -939,17 +1244,17 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 <li><strong>Calculated:</strong> Combine multiple health checks (AND/OR logic). "Healthy if 2 of 3 children are healthy"</li>
                 <li><strong>CloudWatch Alarm:</strong> Based on CloudWatch alarm state. Useful for monitoring internal resources</li>
             </ul>
-            <p>Health checkers run from multiple AWS regions. Resource considered unhealthy if &gt;18% of checkers report unhealthy.</p>
+            <p>Health checkers run from multiple AWS regions. An endpoint counts as <strong>healthy if more than 18% of checkers report it healthy</strong>, so it is unhealthy only when fewer than 18% do (AWS notes the threshold may change).</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 7. CloudWatch -->
         <!-- ============================================ -->
-        <h2>7. CloudWatch</h2>
+        <h2 id="cloudwatch">7. CloudWatch</h2>
 
         <div class="grid-2">
             <div class="card">
-                <h4>CloudWatch Components</h4>
+                <h3 id="cloudwatch-components" class="heading-sm">CloudWatch Components</h3>
                 <ul>
                     <li><strong>Metrics:</strong> Time-series data points (CPU, memory, custom). Namespace/dimension/metric-name. Standard (5min) or detailed (1min) monitoring</li>
                     <li><strong>Logs:</strong> Log groups > log streams. Filter patterns, Logs Insights for querying. Retention configurable</li>
@@ -958,7 +1263,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 </ul>
             </div>
             <div class="card">
-                <h4>CloudWatch Agent</h4>
+                <h3 id="cloudwatch-agent" class="heading-sm">CloudWatch Agent</h3>
                 <ul>
                     <li>Collects system-level metrics (memory, disk, processes)</li>
                     <li>Collects custom application logs</li>
@@ -969,7 +1274,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </div>
         </div>
 
-        <h3>CloudWatch vs Prometheus</h3>
+        <h3 id="cloudwatch-vs-prometheus">CloudWatch vs Prometheus</h3>
 
         <table>
             <thead>
@@ -1018,7 +1323,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 <tr>
                     <td><strong>Best For</strong></td>
                     <td>AWS-native monitoring, simple setup</td>
-                    <td>Kubernetes-native, high-cardinality metrics</td>
+                    <td>Kubernetes-native, label-rich metrics (watch label cardinality: every unique label set is a separate series)</td>
                 </tr>
             </tbody>
         </table>
@@ -1026,7 +1331,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
         <!-- ============================================ -->
         <!-- 8. Lambda -->
         <!-- ============================================ -->
-        <h2>8. Lambda</h2>
+        <h2 id="lambda">8. Lambda</h2>
 
         <div class="diagram">
             <div class="diagram-label">Lambda Event-Driven Architecture</div>
@@ -1068,7 +1373,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </pre>
         </div>
 
-        <h3>Cold Starts</h3>
+        <h3 id="cold-starts">Cold Starts</h3>
 
         <div class="card card-warning">
             <h4>Understanding Cold Starts</h4>
@@ -1079,7 +1384,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </ul>
         </div>
 
-        <h3>Lambda Best Practices</h3>
+        <h3 id="lambda-best-practices">Lambda Best Practices</h3>
 
         <div class="grid-2">
             <div class="card card-success">
@@ -1088,7 +1393,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                     <li>Use <strong>Provisioned Concurrency</strong> for latency-sensitive workloads</li>
                     <li>Minimize package size (remove unused deps, use layers)</li>
                     <li>Initialize SDK clients outside the handler (reuse across invocations)</li>
-                    <li>Use ARM64 (Graviton2) for better price-performance</li>
+                    <li>Use the arm64 architecture (Graviton) for better price-performance</li>
                     <li>Increase memory to get proportionally more CPU</li>
                 </ul>
             </div>
@@ -1097,7 +1402,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 <ul>
                     <li>Keep functions small and focused (single responsibility)</li>
                     <li>Use environment variables for configuration</li>
-                    <li>Use dead letter queues (DLQ) for failed async invocations</li>
+                    <li>For failed async invocations, prefer an on-failure destination (SQS, SNS, EventBridge, S3 or another Lambda): it records the error and request context. A dead-letter queue (DLQ) keeps only the event</li>
                     <li>Attach to a VPC only when you need private resources (with Hyperplane ENIs, VPC attachment no longer adds significant cold start latency)</li>
                     <li>Use Step Functions for orchestrating multiple Lambdas</li>
                 </ul>
@@ -1107,9 +1412,9 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
         <!-- ============================================ -->
         <!-- 9. Cost Optimization -->
         <!-- ============================================ -->
-        <h2>9. Cost Optimization</h2>
+        <h2 id="cost-optimization">9. Cost Optimization</h2>
 
-        <h3>Pricing Models</h3>
+        <h3 id="pricing-models">Pricing Models</h3>
 
         <table>
             <thead>
@@ -1131,21 +1436,21 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 </tr>
                 <tr>
                     <td><strong>Reserved Instances</strong></td>
-                    <td>Up to 72%</td>
+                    <td>Up to 72% (typically 30-40% blended)</td>
                     <td>1 or 3 years</td>
                     <td>Low (instance family/region locked)</td>
                     <td>Steady-state, predictable workloads</td>
                 </tr>
                 <tr>
                     <td><strong>Savings Plans</strong></td>
-                    <td>Up to 72%</td>
+                    <td>Up to 72% (typically 30-40% blended)</td>
                     <td>1 or 3 years ($/hr)</td>
                     <td>Medium (Compute SP is flexible)</td>
                     <td>Flexible compute commitment</td>
                 </tr>
                 <tr>
                     <td><strong>Spot Instances</strong></td>
-                    <td>Up to 90%</td>
+                    <td>Up to 90% (typically 60-70%)</td>
                     <td>None (can be interrupted)</td>
                     <td>High (but no guarantee)</td>
                     <td>Fault-tolerant, batch, CI/CD, ML training</td>
@@ -1153,13 +1458,13 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             </tbody>
         </table>
 
-        <h3>Cost Optimization Strategies</h3>
+        <h3 id="cost-optimization-strategies">Cost Optimization Strategies</h3>
 
         <div class="point">
             <div class="point-num">1</div>
             <div class="point-content">
                 <div class="point-title">Right-sizing</div>
-                <p>Use AWS Compute Optimizer and CloudWatch metrics to identify over-provisioned instances. Downsize instances with consistently low CPU/memory utilization (&lt;40%). Consider Graviton (ARM) instances for 20% better price-performance.</p>
+                <p>Use AWS Compute Optimizer and CloudWatch metrics to identify over-provisioned instances. Downsize instances with consistently low CPU/memory utilization (&lt;40%). Consider Graviton (Arm) instances: AWS says they cost up to 20% less than comparable x86 instances and use up to 60% less energy for the same performance (Graviton5, the M9g family, is the newest generation as of December 2026). Benchmark your own workload before switching.</p>
             </div>
         </div>
 
@@ -1167,7 +1472,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             <div class="point-num green">2</div>
             <div class="point-content">
                 <div class="point-title">Spot Instances for EKS</div>
-                <p>Use spot instances for non-critical node groups. Implement pod disruption budgets, use multiple instance types/AZs, and run stateless workloads. Combine with Karpenter for intelligent spot instance selection and fallback to on-demand.</p>
+                <p>Use spot instances for non-critical node groups. Implement pod disruption budgets, use multiple instance types/AZs, and run stateless workloads. Combine with Karpenter for intelligent spot instance selection and fallback to on-demand (see <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a>).</p>
             </div>
         </div>
 
@@ -1183,7 +1488,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             <div class="point-num orange">4</div>
             <div class="point-content">
                 <div class="point-title">Tagging Strategy</div>
-                <p>Enforce cost allocation tags: Team, Environment, Project, CostCenter. Use AWS Organizations SCPs to enforce tagging. Enable Cost Explorer with tag-based grouping for chargeback/showback.</p>
+                <p>Enforce cost allocation tags: Team, Environment, Project, CostCenter. Use AWS Organizations tag policies (allowed keys and values) and SCPs (deny creation without required tags) to enforce tagging (see <a href="../infrastructure/aws-organizations.html">AWS Organizations &amp; Guardrails</a>). Enable Cost Explorer with tag-based grouping for chargeback/showback.</p>
             </div>
         </div>
 
@@ -1191,28 +1496,28 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
             <div class="point-num red">5</div>
             <div class="point-content">
                 <div class="point-title">Eliminate Waste</div>
-                <p>Identify and remove: unattached EBS volumes, unused Elastic IPs, idle load balancers, oversized NAT Gateways, forgotten dev/test environments. Use AWS Trusted Advisor and Cost Explorer for anomaly detection.</p>
+                <p>Identify and remove: unattached EBS volumes, unused Elastic IPs, idle load balancers, forgotten dev/test environments. Cut NAT gateway data-processing charges (NAT gateways have no size: you pay per hour plus per GB) by sending S3 and DynamoDB traffic through free gateway endpoints. Use Trusted Advisor and Compute Optimizer to find waste, and AWS Cost Anomaly Detection to alert on unexpected spend.</p>
             </div>
         </div>
 
         <!-- ============================================ -->
         <!-- 10. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: When would you choose EKS vs ECS vs Lambda?</div>
-            <div class="a"><strong>EKS:</strong> When you need Kubernetes-specific features (CRDs, operators, service mesh), multi-cloud portability, or have existing K8s expertise. More complex but more flexible. <strong>ECS:</strong> AWS-native container orchestration, simpler than EKS, deep AWS integration (native IAM task roles, CloudMap service discovery). Good when you don't need K8s ecosystem. <strong>Lambda:</strong> Event-driven, short-lived tasks (&lt;15min), unpredictable traffic patterns, minimal ops overhead. Not suitable for long-running processes, websockets, or workloads needing persistent local state.</div>
+            <div class="a"><strong>EKS:</strong> When you need Kubernetes-specific features (CRDs, operators, service mesh), multi-cloud portability, or have existing K8s expertise. More complex but more flexible. <strong>ECS:</strong> AWS-native container orchestration, simpler than EKS, deep AWS integration (native IAM task roles, ECS Service Connect for service-to-service traffic, built on Cloud Map). Good when you don't need K8s ecosystem. <strong>Lambda:</strong> Event-driven, short-lived tasks (&lt;15min), unpredictable traffic patterns, minimal ops overhead. Not suitable for long-running processes or workloads needing persistent local state. WebSockets work only through API Gateway WebSocket APIs, which hold the connection and invoke Lambda per message.</div>
         </div>
 
         <div class="qa">
             <div class="q">Q2: Explain IAM OIDC federation and IRSA. Why is it important for EKS?</div>
-            <div class="a"><strong>IRSA</strong> (IAM Roles for Service Accounts) allows individual Kubernetes pods to assume specific IAM roles without sharing the node's role. Without IRSA, all pods on a node share the node's IAM role (overly permissive). With IRSA: (1) EKS exposes an OIDC provider, (2) K8s ServiceAccount is annotated with an IAM role ARN, (3) Pod gets a projected JWT token, (4) AWS SDK calls STS AssumeRoleWithWebIdentity, (5) STS validates the token against the OIDC provider and returns temporary credentials. This enables <strong>least privilege</strong> per pod.</div>
+            <div class="a"><strong>IRSA</strong> (IAM Roles for Service Accounts) allows individual Kubernetes pods to assume specific IAM roles without sharing the node's role. Without IRSA, all pods on a node share the node's IAM role (overly permissive). With IRSA: (1) EKS exposes an OIDC provider, (2) K8s ServiceAccount is annotated with an IAM role ARN, (3) Pod gets a projected JWT token, (4) AWS SDK calls STS AssumeRoleWithWebIdentity, (5) STS validates the token against the OIDC provider and returns temporary credentials. This enables <strong>least privilege</strong> per pod. <strong>In 2026, also name EKS Pod Identity:</strong> same goal without an OIDC provider; the role trusts <code>pods.eks.amazonaws.com</code>, so one role works across clusters, and an association replaces the annotation. IRSA remains the choice on Fargate and Windows. Either way, set the IMDS hop limit to 1 so pods cannot fall back to the node role.</div>
         </div>
 
         <div class="qa">
             <div class="q">Q3: Design a VPC for a production EKS cluster. What are the key considerations?</div>
-            <div class="a"><strong>Key decisions:</strong> (1) CIDR sizing: /16 VPC with /19 subnets (8192 IPs each) for pod IP density with VPC CNI. (2) Multi-AZ: minimum 3 AZs. (3) Subnet tiers: public (ALB, NAT GW), private (EKS nodes), private-data (RDS). (4) IP planning: VPC CNI assigns pod IPs from subnet - plan for max pods. Consider prefix delegation or custom networking for scale. (5) NAT GW per AZ for resilience. (6) VPC endpoints for ECR, S3, STS, Logs (reduce NAT costs, improve security). (7) DNS: enable DNS hostnames and resolution. (8) No overlapping CIDRs with other VPCs (for peering/TGW).</div>
+            <div class="a"><strong>Key decisions:</strong> (1) CIDR sizing: /16 VPC with /19 private node subnets (8,192 IPs each) for pod IP density with VPC CNI, and smaller /24 to /22 public and data subnets (a /16 holds only eight /19s, so nine /19s for three tiers in three AZs do not fit). (2) Multi-AZ: minimum 3 AZs. (3) Subnet tiers: public (ALB, NAT GW), private (EKS nodes), private-data (RDS). (4) IP planning: VPC CNI assigns pod IPs from subnet - plan for max pods. Consider prefix delegation or custom networking for scale. (5) NAT GW per AZ for resilience (or one regional NAT gateway, which spans AZs by itself). (6) VPC endpoints for ECR, S3, STS, Logs (reduce NAT costs, improve security). (7) DNS: enable DNS hostnames and resolution. (8) No overlapping CIDRs with other VPCs (for peering/TGW).</div>
         </div>
 
         <div class="qa">
@@ -1232,12 +1537,12 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
 
         <div class="qa">
             <div class="q">Q7: What is the difference between ALB and NLB? When do you use each?</div>
-            <div class="a"><strong>ALB (Application Load Balancer):</strong> Layer 7, understands HTTP/HTTPS. Supports path-based routing, host-based routing, gRPC, WebSocket, Lambda targets, WAF integration. Use for: web applications, microservices with URL-based routing, HTTP/2. <strong>NLB (Network Load Balancer):</strong> Layer 4, handles TCP/UDP/TLS. Ultra-low latency (~100us), millions of requests/sec, static IP/Elastic IP per AZ, preserves source IP. Use for: non-HTTP protocols (MQTT, gaming), extreme performance needs, when you need static IPs, or TCP passthrough. In EKS: ALB via AWS Load Balancer Controller for Ingress, NLB for LoadBalancer-type Services.</div>
+            <div class="a"><strong>ALB (Application Load Balancer):</strong> Layer 7, understands HTTP/HTTPS. Supports path-based routing, host-based routing, gRPC, WebSocket, Lambda targets, WAF integration. Use for: web applications, microservices with URL-based routing, HTTP/2. <strong>NLB (Network Load Balancer):</strong> Layer 4, handles TCP/UDP/TLS. Ultra-low latency (~100us), millions of requests/sec, static IP/Elastic IP per AZ, preserves source IP. Use for: non-HTTP protocols (MQTT, gaming), extreme performance needs, when you need static IPs, or TCP passthrough. NLBs support security groups, and source-IP preservation depends on target type (on by default for instance targets; for IP targets enable it or use proxy protocol). <strong>In EKS:</strong> the AWS Load Balancer Controller creates an ALB for Ingress, and an NLB for a <code>type: LoadBalancer</code> Service annotated <code>service.beta.kubernetes.io/aws-load-balancer-type: external</code>. Without the controller and annotation, the built-in cloud provider creates a Classic Load Balancer.</div>
         </div>
 
         <div class="qa">
             <div class="q">Q8: How does CloudFront work and how would you configure it for a web application?</div>
-            <div class="a"><strong>CloudFront</strong> is a CDN with 400+ edge locations. It caches content close to users. Architecture: (1) Client hits nearest edge location, (2) Cache hit = instant response, (3) Cache miss = fetch from origin (S3, ALB, custom). <strong>Configuration for web app:</strong> Origin 1: S3 bucket for static assets (path: /static/*). Origin 2: ALB for API (path: /api/*). Behaviors: cache static assets aggressively (TTL: 1 year with cache-busting), forward all headers for /api/* (no caching or short TTL). Add custom error pages, HTTPS redirect, Origin Access Control for S3 (block direct S3 access). Enable compression, HTTP/2, and Lambda@Edge for auth or A/B testing.</div>
+            <div class="a"><strong>CloudFront</strong> is a CDN with several hundred edge locations worldwide plus regional edge caches. It caches content close to users. Architecture: (1) Client hits nearest edge location, (2) Cache hit = instant response, (3) Cache miss = fetch from origin (S3, ALB, custom). <strong>Configuration for web app:</strong> Origin 1: S3 bucket for static assets (path: /static/*). Origin 2: ALB for API (path: /api/*). Behaviors: cache static assets aggressively (TTL: 1 year with cache-busting), forward all headers for /api/* (no caching or short TTL). Add custom error pages, HTTPS redirect, Origin Access Control for S3 (block direct S3 access). Enable compression, HTTP/2, and CloudFront Functions (lightweight header and URL logic) or Lambda@Edge (heavier logic) for auth or A/B testing.</div>
         </div>
 
         <div class="qa">
@@ -1247,13 +1552,13 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
 
         <div class="qa">
             <div class="q">Q10: How would you implement a disaster recovery strategy on AWS?</div>
-            <div class="a"><strong>DR strategies (increasing cost and lower RTO/RPO):</strong> (1) <strong>Backup & Restore:</strong> S3 cross-region replication, RDS automated backups, AMI copies. RPO: hours, RTO: hours. (2) <strong>Pilot Light:</strong> Core components running in DR region (RDS replica, minimal infra). Scale up on failover. RPO: minutes, RTO: 10-30min. (3) <strong>Warm Standby:</strong> Scaled-down version running in DR. Route 53 failover routing. RPO: seconds, RTO: minutes. (4) <strong>Active-Active:</strong> Full deployment in both regions, Route 53 latency routing, DynamoDB global tables, Aurora global database. RPO: ~0, RTO: ~0. <strong>Key services:</strong> Route 53 health checks trigger failover, S3 CRR, RDS cross-region read replicas, Aurora global DB, DynamoDB global tables.</div>
+            <div class="a"><strong>DR strategies (increasing cost and lower RTO/RPO):</strong> (1) <strong>Backup & Restore:</strong> S3 cross-region replication, RDS automated backups, AMI copies. RPO: hours, RTO: hours (up to about 24h). (2) <strong>Pilot Light:</strong> Core components running in DR region (RDS replica, minimal infra). Scale up on failover. RPO: minutes, RTO: tens of minutes (about 10-30 min). (3) <strong>Warm Standby:</strong> Scaled-down version running in DR. Route 53 failover routing. RPO: seconds, RTO: minutes. (4) <strong>Multi-site active/active:</strong> Full deployment in both regions, Route 53 latency routing, DynamoDB global tables, Aurora global database. RPO and RTO near-zero (seconds): replication is asynchronous, so true zero RPO needs synchronous replication and its latency cost. <strong>Key services:</strong> Route 53 health checks trigger failover, S3 CRR, RDS cross-region read replicas, Aurora global DB, DynamoDB global tables.</div>
         </div>
 
         <!-- ============================================ -->
         <!-- 11. Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Scenarios</h2>
+        <h2 id="scenarios">11. Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1273,15 +1578,15 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">3.</span>
-                    <span>Common causes: ASG max size reached, instance type unavailable in AZ, node group IAM role missing permissions, subnet has no available IPs</span>
+                    <span>Common causes: ASG max size reached, instance type unavailable in AZ, Cluster Autoscaler's IAM role missing permissions, subnet has no available IPs</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">4.</span>
-                    <span>Fix: Increase ASG max size, add instance type diversity, check subnet CIDR space, verify IAM permissions (autoscaling:SetDesiredCapacity, ec2:RunInstances)</span>
+                    <span>Fix: Increase ASG max size, add instance type diversity, check subnet CIDR space, verify the autoscaler's IAM role (through Pod Identity or IRSA) has <code>autoscaling:SetDesiredCapacity</code>, <code>autoscaling:TerminateInstanceInAutoScalingGroup</code> and the read-only <code>autoscaling:Describe*</code>, <code>ec2:Describe*</code> and <code>eks:DescribeNodegroup</code> calls. It does not need <code>ec2:RunInstances</code>: the ASG launches instances itself</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
-                    <span>Prevention: Use Karpenter instead (faster scaling, automatic instance type selection, consolidation). Set appropriate pod resource requests (not too high)</span>
+                    <span>Prevention: Use Karpenter or EKS Auto Mode instead (faster scaling, automatic instance type selection, consolidation; see <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a>). Set appropriate pod resource requests (not too high)</span>
                 </div>
             </div>
         </div>
@@ -1296,27 +1601,27 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
 
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
-                    <span>In Account A: Create IAM role with IRSA trust policy (EKS OIDC provider as principal)</span>
+                    <span>In Account A: Create the IAM role. With Pod Identity it trusts <code>pods.eks.amazonaws.com</code>; with IRSA it trusts the cluster's OIDC provider</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">2.</span>
-                    <span>In Account A: Role policy allows <code>s3:GetObject</code> on Account B bucket ARN</span>
+                    <span>In Account A: Role policy allows <code>s3:ListBucket</code> on <code>arn:aws:s3:::account-b-bucket</code> and <code>s3:GetObject</code> on <code>arn:aws:s3:::account-b-bucket/*</code></span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">3.</span>
-                    <span>In Account B: Add bucket policy allowing Account A's IAM role as principal</span>
+                    <span>In Account B: Add a bucket policy allowing Account A's IAM role the same two actions on the same ARNs. If the bucket uses SSE-KMS, the key must be a customer managed key whose key policy allows the role <code>kms:Decrypt</code> (the AWS managed <code>aws/s3</code> key cannot be shared across accounts)</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">4.</span>
-                    <span>In Account A (K8s): Create ServiceAccount annotated with the IAM role ARN</span>
+                    <span>In Account A (K8s): Create a Pod Identity association for the namespace and ServiceAccount (or, with IRSA, annotate the ServiceAccount with the role ARN)</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
-                    <span>Verify: Deploy test pod with SA, run <code>aws s3 ls s3://account-b-bucket/</code> from inside pod</span>
+                    <span>Verify from a test pod using the SA: <code>aws s3 ls s3://account-b-bucket/</code> (tests <code>s3:ListBucket</code>) and <code>aws s3 cp s3://account-b-bucket/test.txt -</code> (tests <code>s3:GetObject</code>)</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">6.</span>
-                    <span>Common issues: Missing bucket policy in Account B, OIDC provider not associated, wrong namespace/SA in trust policy condition</span>
+                    <span>Common issues: Missing bucket policy in Account B, <code>ListBucket</code> granted on <code>bucket/*</code> instead of the bucket ARN, KMS key policy, OIDC provider not associated or missing Pod Identity Agent, wrong namespace/SA, an SCP or RCP that blocks cross-account access</span>
                 </div>
             </div>
         </div>
@@ -1343,7 +1648,7 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">4.</span>
-                    <span>Check S3 Block Public Access settings (account-level and bucket-level)</span>
+                    <span>Check guardrails and boundaries: an SCP on the caller's account, an RCP on the bucket's account, a permissions boundary or session policy on the role. Then Object Ownership: if ACLs are still enabled (not "Bucket owner enforced"), objects another account uploaded may belong to that account. (Block Public Access only affects public grants, so it is not the cause for an authenticated caller.)</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
@@ -1366,11 +1671,11 @@ eksctl create addon --cluster my-cluster --name aws-ebs-csi-driver
                 <span class="title">Lambda Cold Start Optimization</span>
             </div>
             <div class="scenario-body">
-                <p><strong>Symptom:</strong> API responses are slow (~3-5s) intermittently. CloudWatch shows init duration spikes.</p>
+                <p><strong>Symptom:</strong> API responses are slow (~3-5s) intermittently. The function's logs show Init Duration spikes.</p>
 
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
-                    <span>Measure: Check CloudWatch metrics for "Init Duration" - this is the cold start. Look at "Duration" for warm execution time</span>
+                    <span>Measure: Init Duration is not a standard CloudWatch metric. It appears in the <code>REPORT</code> log line of each cold invocation: query <code>@initDuration</code> with CloudWatch Logs Insights, or enable Lambda Insights to get it as a metric. The <code>Duration</code> metric gives execution time</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">2.</span>

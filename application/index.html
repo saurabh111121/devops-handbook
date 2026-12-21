@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Application - K8s/DevOps/SRE Reference</title>
+    <title>Application: All Topics - DevOps/SRE Reference</title>
+    <meta name="description" content="Application topics for DevOps engineers: REST APIs, microservices, Prometheus and Grafana, OpenTelemetry and Alloy, logging stacks, Bash and Python scripting.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Application: All Topics">
+    <meta property="og:description" content="Application topics for DevOps engineers: REST APIs, microservices, Prometheus and Grafana, OpenTelemetry and Alloy, logging stacks, Bash and Python scripting.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,17 +24,16 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Application</span></nav>
 
         <h1>Application</h1>
-        <p class="subtitle">Application-level concerns including microservices architecture patterns, REST API design, scripting and automation, Prometheus and Grafana monitoring, and centralized logging stacks.</p>
+        <p class="subtitle">Application-level concerns: microservices architecture patterns, REST API design, scripting and automation, Prometheus and Grafana monitoring, centralized logging stacks, and OpenTelemetry instrumentation.</p>
 
         <div class="toc-grid">
 
             <a href="microservices.html" class="toc-card">
                 <span class="priority priority-critical">Must Know</span>
-                <h3>Microservices</h3>
+                <h2 id="microservices">Microservices</h2>
                 <p>Design patterns, decomposition strategies, inter-service communication, circuit breakers, saga patterns, and 12-factor apps.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Patterns</span>
@@ -37,7 +45,7 @@
 
             <a href="api-rest.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>APIs & REST</h3>
+                <h2 id="apis-rest">APIs & REST</h2>
                 <p>RESTful design principles, API versioning, authentication (OAuth2, JWT), rate limiting, OpenAPI specs, and gRPC.</p>
                 <div class="topics">
                     <span class="tag tag-blue">REST</span>
@@ -49,7 +57,7 @@
 
             <a href="scripting.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Scripting</h3>
+                <h2 id="scripting">Scripting</h2>
                 <p>Bash scripting, Python automation, jq/yq for JSON/YAML processing, cron jobs, and operational tooling patterns.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Bash</span>
@@ -61,7 +69,7 @@
 
             <a href="prometheus-grafana.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Prometheus & Grafana</h3>
+                <h2 id="prometheus-grafana">Prometheus & Grafana</h2>
                 <p>Metric types, PromQL, recording rules, alerting rules, Grafana dashboards, exporters, and monitoring architecture.</p>
                 <div class="topics">
                     <span class="tag tag-blue">PromQL</span>
@@ -73,13 +81,25 @@
 
             <a href="logging-stacks.html" class="toc-card">
                 <span class="priority priority-medium">Medium</span>
-                <h3>Logging Stacks</h3>
+                <h2 id="logging-stacks">Logging Stacks</h2>
                 <p>ELK stack, Loki, Fluentd/Fluent Bit, structured logging, log aggregation patterns, and centralized log management.</p>
                 <div class="topics">
                     <span class="tag tag-blue">ELK</span>
                     <span class="tag tag-green">Loki</span>
                     <span class="tag tag-orange">Fluentd</span>
                     <span class="tag tag-purple">Structured Logs</span>
+                </div>
+            </a>
+
+            <a href="opentelemetry.html" class="toc-card">
+                <span class="priority priority-high">High</span>
+                <h2 id="opentelemetry-alloy">OpenTelemetry &amp; Alloy</h2>
+                <p>Instrument once with OTel, run Collector or Alloy pipelines, and send traces, metrics and logs to any backend.</p>
+                <div class="topics">
+                    <span class="tag tag-blue">OTLP</span>
+                    <span class="tag tag-green">Collector</span>
+                    <span class="tag tag-orange">Alloy</span>
+                    <span class="tag tag-purple">Sampling</span>
                 </div>
             </a>
 

@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CI/CD & GitOps - DevOps/SRE Reference</title>
+    <title>CI/CD &amp; GitOps - DevOps/SRE Reference</title>
+    <meta name="description" content="CI/CD and GitOps for 2026: GitHub Actions pipelines with SHA-pinned actions and OIDC, Argo CD, Flux, Helm 4, artifact policies and canary rollouts.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/cicd.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="CI/CD &amp; GitOps">
+    <meta property="og:description" content="CI/CD and GitOps for 2026: GitHub Actions pipelines with SHA-pinned actions and OIDC, Argo CD, Flux, Helm 4, artifact policies and canary rollouts.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/cicd.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,26 +23,26 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / CI/CD & GitOps
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">CI/CD &amp; Pipelines</span></nav>
 
         <h1>CI/CD & GitOps</h1>
         <p class="subtitle">Continuous Integration, Continuous Delivery, and GitOps workflows for modern software delivery</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Argo CD 3.6 · Argo Rollouts 1.11 · Helm 4.3 · Flux 2.10 · GitHub Actions on node24 runners</p>
 
         <!-- ============================================ -->
         <!-- 1. Pipeline Design -->
         <!-- ============================================ -->
-        <h2>1. Pipeline Design</h2>
+        <h2 id="pipeline-design">1. Pipeline Design</h2>
 
         <div class="card card-info">
-            <h4>Core Pipeline Principles</h4>
+            <h3 id="core-pipeline-principles" class="heading-sm">Core Pipeline Principles</h3>
             <ul>
                 <li><strong>Fail-Fast:</strong> Run cheapest/fastest checks first (lint before integration tests)</li>
                 <li><strong>Immutable Artifacts:</strong> Build once, deploy the same artifact to every environment</li>
                 <li><strong>Environment Parity:</strong> Dev, staging, and production should be as identical as possible</li>
                 <li><strong>Reproducibility:</strong> Given the same inputs, the pipeline should produce the same outputs</li>
                 <li><strong>Traceability:</strong> Every artifact should be traceable to a specific commit</li>
+                <li><strong>Performance as a Gate:</strong> Run a short load test against staging before promotion and fail on p95 latency or error-rate thresholds (see <a href="load-testing.html#in-ci-with-github-actions">Load Testing</a>)</li>
             </ul>
         </div>
 
@@ -71,7 +80,7 @@ FAIL-FAST PRINCIPLE:
             </pre>
         </div>
 
-        <h3>Pipeline Anti-Patterns</h3>
+        <h3 id="pipeline-anti-patterns">Pipeline Anti-Patterns</h3>
 
         <div class="grid-2">
             <div class="card card-warning">
@@ -101,14 +110,14 @@ FAIL-FAST PRINCIPLE:
         <!-- ============================================ -->
         <!-- 2. GitOps -->
         <!-- ============================================ -->
-        <h2>2. GitOps</h2>
+        <h2 id="gitops">2. GitOps</h2>
 
         <div class="card card-info">
-            <h4>What is GitOps?</h4>
+            <h3 id="what-is-gitops" class="heading-sm">What is GitOps?</h3>
             <p>GitOps is a paradigm where <strong>Git is the single source of truth</strong> for declarative infrastructure and applications. All changes are made through Git commits, and an operator ensures the live state matches the desired state in Git.</p>
         </div>
 
-        <h3>Push vs Pull Model</h3>
+        <h3 id="push-vs-pull-model">Push vs Pull Model</h3>
 
         <table>
             <thead>
@@ -157,7 +166,9 @@ FAIL-FAST PRINCIPLE:
             </tbody>
         </table>
 
-        <h3>ArgoCD Architecture</h3>
+        <p>See also: <a href="jenkins.html">Jenkins</a> for Jenkinsfile pipelines, shared libraries and agents on Kubernetes.</p>
+
+        <h3 id="argocd-architecture">ArgoCD Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">ArgoCD Architecture & Flow</div>
@@ -204,7 +215,7 @@ FAIL-FAST PRINCIPLE:
                 <li><strong>Continuous Monitoring:</strong> The Repo Server clones the repo and generates manifests (plain YAML, Helm, Kustomize). The Application Controller compares desired state vs live state</li>
                 <li><strong>Drift Detection:</strong> If live state differs from Git (manual kubectl edit, etc.), ArgoCD marks the app as "OutOfSync"</li>
                 <li><strong>Sync (Reconciliation):</strong> Auto-sync or manual sync applies the Git-defined state to the cluster using kubectl apply semantics</li>
-                <li><strong>Health Assessment:</strong> ArgoCD monitors resource health (Healthy, Degraded, Progressing, Missing) and reports status back</li>
+                <li><strong>Health Assessment:</strong> ArgoCD monitors resource health (Healthy, Progressing, Degraded, Suspended, Missing, Unknown) and reports status back</li>
             </ol>
         </div>
 
@@ -255,7 +266,7 @@ spec:
             </pre>
         </div>
 
-        <h3>Flux Overview</h3>
+        <h3 id="flux-overview">Flux Overview</h3>
 
         <div class="card">
             <h4>Flux v2</h4>
@@ -269,7 +280,7 @@ spec:
             </ul>
         </div>
 
-        <h3>Drift Detection & Auto-Sync</h3>
+        <h3 id="drift-detection-auto-sync">Drift Detection & Auto-Sync</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -292,14 +303,72 @@ spec:
             </div>
         </div>
 
+        <h3 id="promoting-across-environments">Promoting Across Environments</h3>
+
+        <p>Build once, then promote the <em>same image</em> from dev to staging to production by changing Git, never by rebuilding. The usual layout is one directory (or overlay) per environment, often in a config repository separate from the application code, so application commits do not trigger deploys and production changes can require their own reviewers.</p>
+
+        <table>
+            <thead>
+                <tr><th>Approach</th><th>How promotion happens</th><th>Good for</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>CI writes to Git</strong> (section 4)</td><td>The pipeline commits the new tag to the dev overlay; a PR copies it to staging, then production</td><td>Simple setups; every promotion is a reviewed PR</td></tr>
+                <tr><td><strong>Argo CD ApplicationSet</strong></td><td>One template generates an Application per environment or cluster (list, cluster, Git-directory and matrix generators)</td><td>Many clusters or environments with the same app</td></tr>
+                <tr><td><strong>Argo CD Image Updater / Flux image automation</strong></td><td>A controller watches the registry and commits new tags that match a policy (for example semver <code>~1.4</code>)</td><td>Auto-updating dev or staging without CI write access to Git</td></tr>
+                <tr><td><strong>Kargo</strong></td><td>Models stages (dev, staging, prod) and promotes a tested set of artifacts from one stage to the next, with checks between them</td><td>Multi-stage pipelines with gates and audit of what moved where</td></tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">applicationset.yaml</span>
+                <span class="tag tag-blue">ArgoCD</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: my-app
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - env: staging
+            cluster: https://staging-api.example.com
+          - env: production
+            cluster: https://prod-api.example.com
+  template:
+    metadata:
+      name: 'my-app-{{.env}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/org/k8s-manifests.git
+        targetRevision: main
+        path: 'apps/my-app/overlays/{{.env}}'
+      destination:
+        server: '{{.cluster}}'
+        namespace: my-app
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+</pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- 3. Helm -->
         <!-- ============================================ -->
-        <h2>3. Helm</h2>
+        <h2 id="helm">3. Helm</h2>
 
         <div class="card card-info">
-            <h4>What is Helm?</h4>
+            <h3 id="what-is-helm" class="heading-sm">What is Helm?</h3>
             <p>Helm is the package manager for Kubernetes. It packages K8s manifests into reusable <strong>charts</strong>, allowing templating, versioning, and dependency management of complex applications.</p>
+            <p>As of December 2026, Helm 4 is current (v4.3.3; 4.0 went GA in November 2025). Helm 3 is end of life: its last feature release was in September 2026 and it gets security patches only through February 2027. The commands below work the same in Helm 4.</p>
             <p><strong>Key concepts:</strong></p>
             <ul>
                 <li><strong>Chart:</strong> A package of pre-configured Kubernetes resources</li>
@@ -387,7 +456,9 @@ env:
             </pre>
         </div>
 
-        <h3>Template Syntax</h3>
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p><p>The <code>className: nginx</code> above and the Rollouts <code>trafficRouting.nginx</code> example in section 6 assume an NGINX-based Ingress controller. Argo Rollouts drives Gateway API routes through its Gateway API traffic-router plugin instead.</p></div>
+
+        <h3 id="template-syntax">Template Syntax</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -428,7 +499,7 @@ spec:
             </pre>
         </div>
 
-        <h3>Common Helm Commands</h3>
+        <h3 id="common-helm-commands">Common Helm Commands</h3>
 
         <table>
             <thead>
@@ -485,10 +556,10 @@ spec:
         <!-- ============================================ -->
         <!-- 4. GitHub Actions -->
         <!-- ============================================ -->
-        <h2>4. GitHub Actions</h2>
+        <h2 id="github-actions">4. GitHub Actions</h2>
 
         <div class="card card-info">
-            <h4>GitHub Actions Concepts</h4>
+            <h3 id="github-actions-concepts" class="heading-sm">GitHub Actions Concepts</h3>
             <ul>
                 <li><strong>Workflow:</strong> Automated process defined in YAML, triggered by events</li>
                 <li><strong>Job:</strong> A set of steps that run on the same runner</li>
@@ -509,27 +580,31 @@ name: CI/CD Pipeline
 on:
   push:
     branches: [main]
+    tags: ['v*']          # release tags produce semver image tags
   pull_request:
     branches: [main]
 
+# Least privilege by default; jobs widen it only where needed
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   # ===========================
-  # Job 1: Lint & Test
+  # Job 1: Lint &amp; Test
   # ===========================
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned label: ubuntu-latest moved to 26.04
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: 26      # Active LTS as of December 2026
           cache: 'npm'
 
       - name: Install dependencies
@@ -542,7 +617,7 @@ jobs:
         run: npm test -- --coverage
 
       - name: Upload coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: coverage/
@@ -551,46 +626,56 @@ jobs:
   # Job 2: Security Scan
   # ===========================
   security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Checkout code (full history for the secret scan)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0        # default is 1 commit: Gitleaks would see no history
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: v0.77.0      # pin the Trivy binary too
           scan-type: 'fs'
           scan-ref: '.'
           severity: 'CRITICAL,HIGH'
           exit-code: '1'
 
       - name: Run Gitleaks (secret detection)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}  # free key; required for organization-owned repos
 
   # ===========================
-  # Job 3: Build & Push Docker
+  # Job 3: Build &amp; Push Docker
   # ===========================
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [test, security]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'   # main branch or a v* tag, never PRs
     permissions:
       contents: read
       packages: write
     outputs:
-      image-tag: ${{ steps.meta.outputs.tags }}
+      image: ${{ steps.image.outputs.name }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Image references must be lowercase; github.repository keeps the
+      # owner's case (e.g. MyOrg/app), so normalise it once here.
+      - name: Compute lowercase image name
+        id: image
+        run: echo "name=$(echo "${REGISTRY}/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" &gt;&gt; "$GITHUB_OUTPUT"
 
       - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -598,16 +683,15 @@ jobs:
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ steps.image.outputs.name }}
           tags: |
             type=sha,prefix=,format=long
             type=semver,pattern={{version}}
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
@@ -620,21 +704,29 @@ jobs:
   # Job 4: Deploy to Kubernetes
   # ===========================
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build
+    if: github.ref == 'refs/heads/main'
     environment: production
+    # One deploy at a time: two quick merges would otherwise race on git push.
+    # cancel-in-progress: false queues the newer run instead of killing a deploy.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
       - name: Checkout manifests repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: org/k8s-manifests
           token: ${{ secrets.DEPLOY_TOKEN }}
           path: manifests
 
       - name: Update image tag in manifests
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
         run: |
           cd manifests/apps/my-app/overlays/production
-          kustomize edit set image my-app=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          kustomize edit set image "my-app=${IMAGE}:${GITHUB_SHA}"
 
       - name: Commit and push manifest change
         run: |
@@ -642,7 +734,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
-          git commit -m "deploy: update my-app to ${{ github.sha }}"
+          # A re-run with no change must not fail the job
+          git diff --cached --quiet || git commit -m "deploy: update my-app to ${GITHUB_SHA}"
+          git pull --rebase
           git push
 
       # Done: ArgoCD (pull model) detects the manifest change and syncs.
@@ -651,14 +745,101 @@ jobs:
             </pre>
         </div>
 
+        <div class="card card-warning">
+            <h3 id="pin-actions-to-a-commit-sha-not-a-tag-or-branch" class="heading-sm">Pin Actions to a commit SHA, not a tag or branch</h3>
+            <p>A tag or branch (<code>@master</code>, <code>@v0</code>) can be moved to new code by whoever controls the action's repository, and that code runs with your job's token and secrets. This is not hypothetical: on 2026-03-19 <code>aquasecurity/trivy-action</code>, <code>setup-trivy</code> and the Trivy v0.69.4 release were compromised and served malicious code. A workflow that references a tag or branch runs whatever that ref points to at run time; a full 40-character commit SHA cannot be repointed. Keep the version in a comment so Dependabot or Renovate can propose updates.</p>
+            <ul>
+                <li><strong>Runtime:</strong> as of December 2026, JavaScript actions run on <code>node24</code>; Node 20 was removed from GitHub-hosted runners in September 2026, so old majors (<code>checkout@v4</code>, <code>setup-node@v4</code>, <code>gitleaks-action@v2</code>) fail. Self-hosted runners need a runner version that supports node24 (v2.327.1 or later).</li>
+                <li><strong>Runner labels:</strong> <code>ubuntu-latest</code> moved to Ubuntu 26.04. Pin <code>ubuntu-24.04</code> or <code>ubuntu-26.04</code> so an image change does not surprise you.</li>
+                <li><strong>Image tags:</strong> <code>type=semver</code> only produces a tag (e.g. <code>1.4.2</code> from Git tag <code>v1.4.2</code>) because the workflow also triggers on <code>v*</code> tags.</li>
+            </ul>
+            <p>See also: <a href="supply-chain-security.html">Supply-Chain Security</a> for SHA pinning at scale, image signing, SBOMs and SLSA provenance.</p>
+        </div>
+
+        <h3 id="github-actions-security">GitHub Actions Security</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Token permissions</h4>
+                <ul>
+                    <li>Set <code>permissions: contents: read</code> at the top of every workflow, then grant extra scopes per job (<code>packages: write</code> to push to GHCR, <code>id-token: write</code> for OIDC).</li>
+                    <li>Never put untrusted input (<code>${{ github.event.pull_request.title }}</code>, branch names) directly inside <code>run:</code>. Pass it through <code>env:</code> and quote it, or it becomes script injection.</li>
+                    <li>Use <code>environment:</code> with required reviewers for production, and scope secrets to that environment.</li>
+                </ul>
+            </div>
+            <div class="card card-danger">
+                <h4><code>pull_request_target</code> risks</h4>
+                <ul>
+                    <li>It runs in the context of the <strong>base</strong> repository, with secrets and a write token, even for PRs from forks.</li>
+                    <li>Checking out the PR's head and running its code (<code>npm install</code>, build scripts) hands your secrets to the PR author.</li>
+                    <li>Use plain <code>pull_request</code> for building and testing fork PRs. Use <code>pull_request_target</code> only for labelling or commenting, without running PR code.</li>
+                </ul>
+            </div>
+        </div>
+
+        <p>Prefer short-lived cloud credentials over stored keys. With OIDC, GitHub issues a signed token per job and AWS exchanges it for temporary role credentials; the IAM role's trust policy restricts which repository and branch (the token's <code>sub</code> claim) may assume it.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.github/workflows/deploy-aws.yaml (excerpt)</span>
+                <span class="tag tag-blue">GitHub Actions</span>
+            </div>
+<pre>
+jobs:
+  push-to-ecr:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write        # lets the job request an OIDC token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Assume AWS role via OIDC (no stored access keys)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/github-ecr-push
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Build and push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t "${REGISTRY}/my-app:${GITHUB_SHA}" .
+          docker push "${REGISTRY}/my-app:${GITHUB_SHA}"
+</pre>
+        </div>
+
+        <h3 id="pipeline-mechanics">Pipeline Mechanics</h3>
+
+        <table>
+            <thead>
+                <tr><th>Feature</th><th>What it does</th><th>Example</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Matrix builds</strong></td><td>Runs one job per combination of values, in parallel</td><td><code>strategy: { matrix: { node: [24, 26], os: [ubuntu-24.04, windows-latest] }, fail-fast: false }</code></td></tr>
+                <tr><td><strong>Reusable workflow</strong></td><td>A whole workflow (several jobs, own runners, secrets) called from another with <code>workflow_call</code></td><td><code>uses: org/ci-templates/.github/workflows/build.yaml@&lt;sha&gt;</code> at job level</td></tr>
+                <tr><td><strong>Composite action</strong></td><td>A bundle of steps that runs inside the caller's job</td><td><code>uses: ./.github/actions/setup-app</code> as a step</td></tr>
+                <tr><td><strong>Caching</strong></td><td>Restores dependency or build caches keyed on a lockfile hash</td><td><code>setup-node</code> with <code>cache: npm</code>; <code>actions/cache</code>; BuildKit <code>cache-from: type=gha</code></td></tr>
+                <tr><td><strong>Concurrency</strong></td><td>At most one running and one pending run per group</td><td><code>concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }</code> for PRs; <code>false</code> for deploys</td></tr>
+                <tr><td><strong>Environments</strong></td><td>Required reviewers, wait timers, branch rules and scoped secrets per target</td><td><code>environment: production</code></td></tr>
+                <tr><td><strong>Path filters</strong></td><td>Skip workflows when unrelated files change (monorepos)</td><td><code>on: push: paths: ['services/api/**']</code></td></tr>
+            </tbody>
+        </table>
+
+        <p><strong>Reusable workflow vs composite action:</strong> use a reusable workflow to standardise a whole pipeline across many repositories (the platform team owns it, callers pass inputs); use a composite action to share a few steps inside jobs you still own.</p>
+
         <!-- ============================================ -->
         <!-- 5. Artifact Management -->
         <!-- ============================================ -->
-        <h2>5. Artifact Management</h2>
+        <h2 id="artifact-management">5. Artifact Management</h2>
 
         <div class="grid-2">
             <div class="card card-info">
-                <h4>Immutable Tags</h4>
+                <h3 id="immutable-tags" class="heading-sm">Immutable Tags</h3>
                 <p>Never overwrite image tags. Use unique identifiers:</p>
                 <ul>
                     <li><code>myapp:abc1234</code> (commit SHA)</li>
@@ -668,7 +849,7 @@ jobs:
                 <p><strong>Never use:</strong> <code>:latest</code> in production (mutable, non-deterministic)</p>
             </div>
             <div class="card card-success">
-                <h4>Semantic Versioning</h4>
+                <h3 id="semantic-versioning" class="heading-sm">Semantic Versioning</h3>
                 <p><code>MAJOR.MINOR.PATCH</code></p>
                 <ul>
                     <li><strong>MAJOR:</strong> Breaking changes</li>
@@ -680,7 +861,7 @@ jobs:
         </div>
 
         <div class="card">
-            <h4>Vulnerability Scanning</h4>
+            <h3 id="vulnerability-scanning" class="heading-sm">Vulnerability Scanning</h3>
             <p>Scan at multiple stages:</p>
             <ul>
                 <li><strong>Source code:</strong> SAST (Static Application Security Testing) - SonarQube, Semgrep</li>
@@ -692,14 +873,17 @@ jobs:
         </div>
 
         <div class="card">
-            <h4>Lifecycle Policies & Image Signing</h4>
+            <h3 id="lifecycle-policies-image-signing" class="heading-sm">Lifecycle Policies & Image Signing</h3>
             <ul>
                 <li><strong>Retention policies:</strong> Keep last N tags, delete untagged after X days</li>
                 <li><strong>Image signing:</strong> Use Cosign/Sigstore to cryptographically sign images</li>
                 <li><strong>Admission control:</strong> Only allow signed images (Kyverno, OPA Gatekeeper)</li>
                 <li><strong>SBOM:</strong> Generate Software Bill of Materials for supply chain security</li>
             </ul>
+            <p>See also: <a href="supply-chain-security.html">Supply-Chain Security</a> for keyless cosign signing, SBOM and SLSA provenance attestations, and admission policies that verify them.</p>
         </div>
+
+        <p>The lifecycle policy below matches the tags the pipeline in section 4 pushes: release images tagged <code>1.4.2</code> (metadata-action's <code>{{version}}</code> drops the Git tag's <code>v</code>) and build images tagged with the 40-character commit SHA. ECR evaluates all rules, then applies them by priority: an image that matches a higher-priority rule's tag filter can never be expired by a lower-priority rule, so the 30 newest releases are safe from rule 2. Rule 2 keeps a count rather than an age, so the image production runs is never expired just because nobody deployed for a few weeks.</p>
 
         <div class="code-block">
             <div class="code-header">
@@ -711,10 +895,10 @@ jobs:
   "rules": [
     {
       "rulePriority": 1,
-      "description": "Keep last 30 production images",
+      "description": "Keep the 30 newest release images (semver tags like 1.4.2)",
       "selection": {
         "tagStatus": "tagged",
-        "tagPrefixList": ["v"],
+        "tagPatternList": ["*.*.*"],
         "countType": "imageCountMoreThan",
         "countNumber": 30
       },
@@ -722,12 +906,11 @@ jobs:
     },
     {
       "rulePriority": 2,
-      "description": "Delete untagged images older than 7 days",
+      "description": "Everything else (commit-SHA tags, untagged): keep the newest 200",
       "selection": {
-        "tagStatus": "untagged",
-        "countType": "sinceImagePushed",
-        "countUnit": "days",
-        "countNumber": 7
+        "tagStatus": "any",
+        "countType": "imageCountMoreThan",
+        "countNumber": 200
       },
       "action": { "type": "expire" }
     }
@@ -739,9 +922,11 @@ jobs:
         <!-- ============================================ -->
         <!-- 6. Deployment Strategies in CI/CD -->
         <!-- ============================================ -->
-        <h2>6. Deployment Strategies in CI/CD</h2>
+        <h2 id="deployment-strategies-in-ci-cd">6. Deployment Strategies in CI/CD</h2>
 
-        <h3>Canary with ArgoCD Rollouts</h3>
+        <h3 id="canary-with-argocd-rollouts">Canary with ArgoCD Rollouts</h3>
+
+        <p>See also: <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a> for Argo Rollouts and Flagger in depth, analysis-driven canaries and feature flags.</p>
 
         <div class="code-block">
             <div class="code-header">
@@ -797,12 +982,13 @@ spec:
       analysis:
         templates:
           - templateName: success-rate
-        startingStep: 2  # Start analysis at step 2
+        startingStep: 2  # 0-based step index: analysis starts at the second setWeight (20%)
         args:
           - name: service-name
             value: my-app-canary
 
-      # Auto-rollback on failure
+      # Seconds to keep canary pods after an abort (default 30).
+      # The rollback itself is triggered by the failed AnalysisRun.
       abortScaleDownDelaySeconds: 30
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -828,7 +1014,7 @@ spec:
             </pre>
         </div>
 
-        <h3>Blue/Green with Service Switch</h3>
+        <h3 id="blue-green-with-service-switch">Blue/Green with Service Switch</h3>
 
         <div class="diagram">
             <div class="diagram-label">Blue/Green Deployment Flow</div>
@@ -887,7 +1073,7 @@ spec:
             </pre>
         </div>
 
-        <h3>Feature Flags</h3>
+        <h3 id="feature-flags">Feature Flags</h3>
 
         <div class="card">
             <h4>Feature Flags in CI/CD</h4>
@@ -903,55 +1089,55 @@ spec:
         <!-- ============================================ -->
         <!-- 7. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>7. Interview Q&A</h2>
+        <h2 id="interview-q-a">7. Interview Q&A</h2>
 
-        <div class="card">
-            <h4>Q1: How would you design a CI/CD pipeline for a microservices architecture?</h4>
-            <p><strong>Answer:</strong> I would implement a pipeline per service with shared pipeline templates. Each service pipeline includes: lint, unit test, build container image with commit SHA tag, security scan (SAST + container scan), push to registry, update GitOps repo with new image tag. For the deployment side, I would use ArgoCD watching the GitOps repo. Shared libraries and base images have their own pipelines that trigger downstream rebuilds. Monorepo? Use path-based triggers. Key: each service is independently deployable.</p>
+        <div class="qa">
+            <div class="q">Q1: How would you design a CI/CD pipeline for a microservices architecture?</div>
+            <div class="a"><p>I would implement a pipeline per service with shared pipeline templates (reusable workflows). Each service pipeline includes: lint, unit test, build container image with commit SHA tag, security scan (SAST + container scan), push to registry, update GitOps repo with new image tag. For the deployment side, I would use ArgoCD watching the GitOps repo. Shared libraries and base images have their own pipelines that trigger downstream rebuilds. Monorepo? Use path-based triggers. Third-party actions are pinned to commit SHAs and each job gets a least-privilege token. Key: each service is independently deployable.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q2: What is the difference between push-based and pull-based GitOps?</h4>
-            <p><strong>Answer:</strong> Push-based (traditional): CI system has cluster credentials and pushes changes directly (kubectl apply). Pull-based (true GitOps): An agent running inside the cluster (ArgoCD, Flux) continuously polls a Git repo and reconciles the cluster state. Pull-based is more secure because cluster credentials never leave the cluster, provides automatic drift detection, and offers a complete audit trail through Git history. Push-based is simpler to set up but has a larger attack surface.</p>
+        <div class="qa">
+            <div class="q">Q2: What is the difference between push-based and pull-based GitOps?</div>
+            <div class="a"><p>Push-based (traditional): CI system has cluster credentials and pushes changes directly (kubectl apply). Pull-based (true GitOps): An agent running inside the cluster (ArgoCD, Flux) continuously polls a Git repo and reconciles the cluster state. Pull-based is more secure because cluster credentials never leave the cluster, provides automatic drift detection, and offers a complete audit trail through Git history. Push-based is simpler to set up but has a larger attack surface.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q3: When would you choose Helm over Kustomize (or vice versa)?</h4>
-            <p><strong>Answer:</strong> <strong>Helm</strong> when: you need to distribute charts to external users, have complex templating logic, need release management (rollback by revision), or want a package ecosystem. <strong>Kustomize</strong> when: you prefer overlay-based customization without templating, want native kubectl integration, need to patch third-party manifests without forking, or have simpler environments (base + overlays). Many teams use both: Helm for third-party charts, Kustomize for in-house apps. ArgoCD supports both natively.</p>
+        <div class="qa">
+            <div class="q">Q3: When would you choose Helm over Kustomize (or vice versa)?</div>
+            <div class="a"><p><strong>Helm</strong> when: you need to distribute charts to external users, have complex templating logic, need release management (rollback by revision), or want a package ecosystem. <strong>Kustomize</strong> when: you prefer overlay-based customization without templating, want native kubectl integration, need to patch third-party manifests without forking, or have simpler environments (base + overlays). Many teams use both: Helm for third-party charts, Kustomize for in-house apps. ArgoCD supports both natively.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q4: How do you handle rollbacks in a GitOps workflow?</h4>
-            <p><strong>Answer:</strong> In GitOps, rollback = git revert. Revert the commit that introduced the bad change, push to main, and the GitOps operator (ArgoCD/Flux) automatically reconciles to the previous good state. For Argo Rollouts: automated rollback via AnalysisTemplate (metrics-driven). For Helm: <code>helm rollback release-name revision</code>. Key principle: never manually fix the cluster -- always go through Git so the audit trail remains intact and drift detection stays clean.</p>
+        <div class="qa">
+            <div class="q">Q4: How do you handle rollbacks in a GitOps workflow?</div>
+            <div class="a"><p>In GitOps, rollback = git revert. Revert the commit that introduced the bad change, push to main, and the GitOps operator (ArgoCD/Flux) automatically reconciles to the previous good state. For Argo Rollouts: automated rollback via AnalysisTemplate (metrics-driven). For Helm: <code>helm rollback release-name revision</code>. Key principle: never manually fix the cluster -- always go through Git so the audit trail remains intact and drift detection stays clean.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q5: How do you manage secrets in a CI/CD pipeline?</h4>
-            <p><strong>Answer:</strong> Never store secrets in Git or pipeline YAML. Use: (1) External Secrets Operator to sync from AWS Secrets Manager/Vault into K8s Secrets, (2) Sealed Secrets for encrypted secrets in Git (only the controller can decrypt), (3) SOPS with age/KMS for encrypted values files, (4) GitHub Actions secrets/OIDC for CI runtime secrets. Pipeline credentials should use short-lived tokens (OIDC federation) rather than static credentials.</p>
+        <div class="qa">
+            <div class="q">Q5: How do you manage secrets in a CI/CD pipeline?</div>
+            <div class="a"><p>Never store secrets in Git or pipeline YAML. Use: (1) External Secrets Operator to sync from AWS Secrets Manager/Vault into K8s Secrets, (2) Sealed Secrets for encrypted secrets in Git (only the controller can decrypt), (3) SOPS with age/KMS for encrypted values files, (4) GitHub Actions secrets/OIDC for CI runtime secrets. Pipeline credentials should use short-lived tokens (OIDC federation) rather than static credentials. See <a href="secrets-management.html">Secrets Management</a>.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q6: How do you implement progressive delivery?</h4>
-            <p><strong>Answer:</strong> Progressive delivery extends CI/CD by gradually rolling out changes and validating with real traffic. Implementation: (1) Argo Rollouts with canary strategy - send 5% -> 20% -> 50% -> 100% traffic to new version, (2) At each step, run automated analysis (success rate, latency, error rate via Prometheus), (3) Auto-rollback if metrics degrade, (4) Combine with feature flags for additional control. This reduces blast radius: a bad deploy only affects 5% of users initially.</p>
+        <div class="qa">
+            <div class="q">Q6: How do you implement progressive delivery?</div>
+            <div class="a"><p>Progressive delivery extends CI/CD by gradually rolling out changes and validating with real traffic. Implementation: (1) Argo Rollouts (or Flagger) with canary strategy - send 5% -&gt; 20% -&gt; 50% -&gt; 100% traffic to new version, (2) At each step, run automated analysis (success rate, latency, error rate via Prometheus), (3) Auto-rollback if metrics degrade, (4) Combine with feature flags for additional control. This reduces blast radius: a bad deploy only affects 5% of users initially. See <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a>.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q7: How would you set up CI/CD for a monorepo?</h4>
-            <p><strong>Answer:</strong> Use path-based triggers: only build/test services whose files changed. GitHub Actions: <code>paths: ['services/api/**']</code>. Implement shared workflow templates (reusable workflows). Dependency graph: if shared-lib changes, rebuild all dependent services. Challenges: build time (use caching aggressively), test isolation (each service has its own tests), and versioning (independent semver per service or repo-wide tags).</p>
+        <div class="qa">
+            <div class="q">Q7: How would you set up CI/CD for a monorepo?</div>
+            <div class="a"><p>Use path-based triggers: only build/test services whose files changed. GitHub Actions: <code>paths: ['services/api/**']</code>. Implement shared workflow templates (reusable workflows). Dependency graph: if shared-lib changes, rebuild all dependent services. Challenges: build time (use caching aggressively), test isolation (each service has its own tests), and versioning (independent semver per service or repo-wide tags).</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q8: What happens when your CI/CD pipeline becomes the bottleneck?</h4>
-            <p><strong>Answer:</strong> Identify where time is spent: (1) Build speed - use multi-stage Docker builds, layer caching, BuildKit. (2) Test speed - parallelize tests, use test splitting, skip unchanged service tests. (3) Queue time - add more runners, use self-hosted runners with auto-scaling. (4) Deploy speed - use parallel deployments for independent services. (5) Approval bottlenecks - auto-approve for staging, require approval only for production. Metrics to track: lead time, deployment frequency, mean time to recovery.</p>
+        <div class="qa">
+            <div class="q">Q8: What happens when your CI/CD pipeline becomes the bottleneck?</div>
+            <div class="a"><p>Identify where time is spent: (1) Build speed - use multi-stage Docker builds, layer caching, BuildKit. (2) Test speed - parallelize tests, use test splitting, skip unchanged service tests. (3) Queue time - add more runners, use self-hosted runners with auto-scaling. (4) Deploy speed - use parallel deployments for independent services. (5) Approval bottlenecks - auto-approve for staging, require approval only for production. Metrics to track: DORA's five metrics (as of December 2026): change lead time, deployment frequency and failed deployment recovery time (throughput), plus change fail rate and deployment rework rate (instability).</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 8. Scenarios -->
         <!-- ============================================ -->
-        <h2>8. Scenarios</h2>
+        <h2 id="scenarios">8. Scenarios</h2>
 
         <div class="card card-warning">
-            <h4>Scenario 1: Pipeline Failing on Security Scan</h4>
+            <h3 id="scenario-1-pipeline-failing-on-security-scan" class="heading-sm">Scenario 1: Pipeline Failing on Security Scan</h3>
             <p><strong>Situation:</strong> A developer's PR is blocked because Trivy found a CRITICAL vulnerability in a base image dependency.</p>
             <p><strong>Investigation:</strong></p>
             <ol>
@@ -965,7 +1151,7 @@ spec:
         </div>
 
         <div class="card card-warning">
-            <h4>Scenario 2: Rollback a Bad Canary Deployment</h4>
+            <h3 id="scenario-2-rollback-a-bad-canary-deployment" class="heading-sm">Scenario 2: Rollback a Bad Canary Deployment</h3>
             <p><strong>Situation:</strong> Canary deployment at 20% traffic. Error rate spiked from 0.1% to 5% for canary pods. AnalysisTemplate marked it as Failed.</p>
             <p><strong>What happens:</strong></p>
             <ol>
@@ -979,7 +1165,7 @@ spec:
         </div>
 
         <div class="card card-warning">
-            <h4>Scenario 3: ArgoCD Detects Drift</h4>
+            <h3 id="scenario-3-argocd-detects-drift" class="heading-sm">Scenario 3: ArgoCD Detects Drift</h3>
             <p><strong>Situation:</strong> ArgoCD shows application as "OutOfSync". Someone ran <code>kubectl scale deployment my-app --replicas=1</code> directly.</p>
             <p><strong>Resolution:</strong></p>
             <ol>

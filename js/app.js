@@ -1,16 +1,41 @@
 // ============================================================
-// THEME (runs immediately to prevent flash)
+// DevOps Handbook site script
+//
+// Every page loads this file in <head>. It sets the theme at once, then on DOMContentLoaded it
+// injects the top navigation and footer, builds the breadcrumb and the "On this page" list,
+// wraps wide tables so they scroll, and runs the search box.
+//
+// SITE (below) is the single source of truth for the navigation, breadcrumbs, section
+// detection and the page-level search index. tools/check_site.py parses the JSON between the
+// SITE-MAP markers, so keep that part strict JSON: double quotes, no trailing commas, no
+// comments. Section-level search results come from js/search-index.js, which
+// tools/build_search_index.py generates from each page's h2/h3 headings.
 // ============================================================
-(function() {
-    const saved = localStorage.getItem('devops-handbook-theme');
-    if (saved) document.documentElement.setAttribute('data-theme', saved);
-})();
+
+// ------------------------------------------------------------
+// THEME (runs immediately to prevent a flash of the wrong theme)
+// The reader's choice wins; until they choose, follow the system light/dark setting.
+// ------------------------------------------------------------
+const THEME_KEY = 'devops-handbook-theme';
+
+function storedTheme() {
+    try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; }
+}
+
+function systemTheme() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
+function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'dark';
+}
+
+document.documentElement.setAttribute('data-theme', storedTheme() || systemTheme());
 
 function toggleTheme() {
-    const current = document.documentElement.getAttribute('data-theme') || 'dark';
-    const next = current === 'dark' ? 'light' : 'dark';
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('devops-handbook-theme', next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* storage blocked: choice lasts for this page */ }
     updateToggleButton(next);
 }
 
@@ -18,285 +43,515 @@ function updateToggleButton(theme) {
     const btn = document.querySelector('.theme-toggle');
     if (!btn) return;
     btn.innerHTML = theme === 'light'
-        ? '<span class="icon">&#9790;</span> Dark'
-        : '<span class="icon">&#9788;</span> Light';
+        ? '<span class="icon" aria-hidden="true">&#9790;</span> Dark'
+        : '<span class="icon" aria-hidden="true">&#9788;</span> Light';
+    btn.setAttribute('aria-label', theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
 }
 
-// ============================================================
-// PATH DETECTION
-// ============================================================
-function getDepth() {
-    const path = window.location.pathname;
-    if (path.includes('/companies/')) return 2;
-    if (path.includes('/containers/') || path.includes('/kubernetes-core/') ||
-        path.includes('/kubernetes-advanced/') || path.includes('/devops/') ||
-        path.includes('/infrastructure/') || path.includes('/application/') ||
-        path.includes('/interview/')) return 1;
-    return 0;
+if (window.matchMedia) {
+    const themeQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const followSystem = function () {
+        if (storedTheme()) return;
+        const theme = systemTheme();
+        document.documentElement.setAttribute('data-theme', theme);
+        updateToggleButton(theme);
+    };
+    if (themeQuery.addEventListener) themeQuery.addEventListener('change', followSystem);
+    else if (themeQuery.addListener) themeQuery.addListener(followSystem);
 }
 
-function prefix() {
-    const d = getDepth();
-    if (d === 2) return '../../';
-    if (d === 1) return '../';
-    return '';
+// ------------------------------------------------------------
+// SITE ROOT
+// Derived from this script's own URL, so links work at any page depth and wherever the site is
+// served from (GitHub Pages, a local checkout opened with file://, or another host path).
+// ------------------------------------------------------------
+const SCRIPT_URL = (document.currentScript && document.currentScript.src) || (function () {
+    const s = document.querySelector('script[src*="js/app.js"]');
+    return s ? s.src : '';
+})();
+const ROOT = SCRIPT_URL.replace(/js\/app\.js(?:[?#].*)?$/, '');
+
+function siteUrl(path) {
+    return ROOT + path;
 }
 
-function getActiveCategory() {
-    const path = window.location.pathname;
-    if (path.includes('/containers/')) return 'Containers';
-    if (path.includes('/kubernetes-core/')) return 'Kubernetes Core';
-    if (path.includes('/kubernetes-advanced/')) return 'K8s Advanced';
-    if (path.includes('/devops/')) return 'DevOps';
-    if (path.includes('/infrastructure/')) return 'Infrastructure';
-    if (path.includes('/application/')) return 'Application';
-    if (path.includes('/interview/')) return 'Interview';
-    return '';
+// Path of the current page relative to the site root, e.g. "devops/git.html"; null when the
+// page is outside the site (for example the 404 page served for an unknown URL).
+function currentPath() {
+    const here = window.location.href.split('#')[0].split('?')[0];
+    if (!ROOT || here.indexOf(ROOT) !== 0) return null;
+    let rel = here.slice(ROOT.length);
+    try { rel = decodeURIComponent(rel); } catch (e) { /* keep the raw path */ }
+    if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+    return rel;
 }
 
-// ============================================================
-// NAVIGATION TEMPLATE
-// ============================================================
-function buildNav() {
-    const p = prefix();
-    const active = getActiveCategory();
-    const act = (name) => active === name ? ' class="active"' : '';
+// ------------------------------------------------------------
+// SITE MAP
+// label: nav and breadcrumb text. title: search result text (defaults to label).
+// nav: false keeps a page out of the top menu. parent: an extra breadcrumb level.
+// ------------------------------------------------------------
+const SITE = /* SITE-MAP:BEGIN */{
+    "sections": [
+        {"dir": "containers", "label": "Containers", "pages": [
+            {"path": "containers/docker.html", "label": "Docker, Compose & Images", "title": "Docker", "keywords": "docker dockerfile compose images containers volumes networking build buildx buildkit multi-stage registry push pull run exec"}
+        ]},
+        {"dir": "kubernetes-core", "label": "Kubernetes Core", "pages": [
+            {"path": "kubernetes-core/architecture.html", "label": "Architecture", "keywords": "architecture control plane worker node api server etcd scheduler controller manager kubelet kube-proxy containerd"},
+            {"path": "kubernetes-core/workloads.html", "label": "Workloads", "keywords": "pods deployments statefulsets daemonsets jobs cronjobs replicasets rolling update rollback lifecycle sidecar"},
+            {"path": "kubernetes-core/networking.html", "label": "Networking", "keywords": "services clusterip nodeport loadbalancer ingress gateway api network policies dns coredns cni endpointslice kube-proxy"},
+            {"path": "kubernetes-core/storage.html", "label": "Storage", "keywords": "volumes pv pvc persistentvolume persistentvolumeclaim storageclass configmap secret csi dynamic provisioning snapshot"},
+            {"path": "kubernetes-core/scaling.html", "label": "Scaling & Scheduling", "keywords": "hpa vpa horizontal pod autoscaler vertical cluster autoscaler keda affinity taints tolerations resources limits requests"},
+            {"path": "kubernetes-core/security.html", "label": "Security", "keywords": "rbac role clusterrole rolebinding service account pod security admission standards securitycontext capabilities validatingadmissionpolicy"},
+            {"path": "kubernetes-core/observability.html", "label": "Observability", "keywords": "liveness readiness startup probes health checks logging monitoring prometheus alerting metrics"}
+        ]},
+        {"dir": "kubernetes-advanced", "label": "K8s Advanced", "pages": [
+            {"path": "kubernetes-advanced/advanced-topics.html", "label": "Strategies, Helm & Operators", "title": "Advanced Topics", "keywords": "deployment strategies blue green canary helm operators crd custom resource definitions init containers sidecar pdb finalizers gateway api"},
+            {"path": "kubernetes-advanced/progressive-delivery.html", "label": "Progressive Delivery", "keywords": "progressive delivery canary blue green argo rollouts flagger analysis feature flags openfeature traffic splitting"},
+            {"path": "kubernetes-advanced/service-mesh.html", "label": "Service Mesh (Istio)", "title": "Service Mesh", "keywords": "istio linkerd envoy sidecar ambient mtls virtualservice destinationrule traffic splitting circuit breaker"},
+            {"path": "kubernetes-advanced/argocd-gitops.html", "label": "ArgoCD & GitOps", "keywords": "argocd gitops flux sync app of apps applicationset sync waves hooks drift detection reconciliation"},
+            {"path": "kubernetes-advanced/multi-tier-deployment.html", "label": "Multi-Tier Deployment", "keywords": "multi-tier 3-tier frontend backend database networkpolicy kustomize scaling deployment patterns"},
+            {"path": "kubernetes-advanced/cluster-lifecycle.html", "label": "Cluster Upgrades & Lifecycle", "keywords": "upgrade version skew kubeadm drain poddisruptionbudget pdb etcd backup restore deprecated removed apis eks lifecycle"},
+            {"path": "kubernetes-advanced/karpenter.html", "label": "Karpenter & EKS Auto Mode", "keywords": "karpenter nodepool ec2nodeclass nodeclaim consolidation spot interruption eks auto mode node autoscaling"},
+            {"path": "kubernetes-advanced/troubleshooting.html", "label": "Troubleshooting", "keywords": "debug crashloopbackoff imagepullbackoff pending oomkilled notready kubectl describe logs exec events"},
+            {"path": "kubernetes-advanced/yaml-reference.html", "label": "YAML Reference", "keywords": "yaml templates apiversion kind metadata spec deployment service ingress configmap secret pvc hpa role"}
+        ]},
+        {"dir": "devops", "label": "DevOps", "pages": [
+            {"path": "devops/git.html", "label": "Git", "keywords": "git branch merge rebase conflict cherry-pick stash gitflow trunk-based hooks gitignore reflog bisect"},
+            {"path": "devops/cicd.html", "label": "CI/CD & Pipelines", "keywords": "cicd pipeline github actions argocd helm deploy artifact registry continuous integration delivery"},
+            {"path": "devops/jenkins.html", "label": "Jenkins", "keywords": "jenkins jenkinsfile declarative pipeline shared library groovy agents kubernetes plugin jcasc configuration as code"},
+            {"path": "devops/supply-chain-security.html", "label": "Supply-Chain Security", "keywords": "supply chain slsa sbom cosign sigstore provenance attestation signing kyverno trivy syft grype pinning"},
+            {"path": "devops/secrets-management.html", "label": "Secrets Management", "keywords": "secrets vault openbao external secrets operator eso sops sealed secrets csi rotation kms secrets manager"},
+            {"path": "devops/sre.html", "label": "SRE Principles", "keywords": "sre sli slo sla error budget toil incident management postmortem chaos engineering dora metrics reliability"},
+            {"path": "devops/load-testing.html", "label": "Load Testing & Capacity", "title": "Load Testing & Capacity Planning", "keywords": "load testing performance k6 locust gatling stress soak spike capacity planning throughput latency percentiles"},
+            {"path": "devops/observability.html", "label": "Observability", "keywords": "observability metrics logs traces alerting use method red method golden signals three pillars"},
+            {"path": "devops/terraform.html", "label": "Terraform", "keywords": "terraform opentofu state modules hcl plan apply providers resources data sources count for_each lifecycle import moved test"},
+            {"path": "devops/ansible.html", "label": "Ansible", "keywords": "ansible playbook role inventory module template vault idempotent agentless ssh handler jinja2 variable precedence"},
+            {"path": "devops/platform-engineering.html", "label": "Platform Engineering", "keywords": "platform engineering internal developer platform idp backstage golden path paved road crossplane self-service portal"}
+        ]},
+        {"dir": "infrastructure", "label": "Infrastructure", "pages": [
+            {"path": "infrastructure/linux-networking.html", "label": "Linux & Networking", "keywords": "linux processes namespaces cgroups tcp udp dns http load balancer circuit breaker vpc security groups"},
+            {"path": "infrastructure/linux-performance.html", "label": "Linux Performance & eBPF", "keywords": "linux performance use method ebpf bpftrace bcc perf flame graph cpu memory disk io psi cgroup systemd journald"},
+            {"path": "infrastructure/aws-cloud.html", "label": "AWS Cloud", "keywords": "aws eks ec2 s3 iam vpc rds lambda route53 cloudwatch alb nlb ebs efs fargate pod identity imdsv2"},
+            {"path": "infrastructure/aws-organizations.html", "label": "AWS Organizations & Guardrails", "keywords": "aws organizations scp rcp service control policy resource control policy control tower identity center guardrails landing zone data perimeter"},
+            {"path": "infrastructure/tls-certificates.html", "label": "TLS & Certificates", "keywords": "tls ssl https certificates cert-manager lets encrypt mtls openssl handshake public private key ca"},
+            {"path": "infrastructure/databases.html", "label": "Databases", "keywords": "database sql nosql postgresql mysql mongodb redis valkey dynamodb replication sharding backup migration vacuum pgbouncer cap theorem"},
+            {"path": "infrastructure/message-queues.html", "label": "Message Queues", "keywords": "kafka rabbitmq sqs sns message queue pub sub event driven saga cqrs event sourcing consumer producer"},
+            {"path": "infrastructure/cost-finops.html", "label": "Cost & FinOps", "keywords": "cost optimization finops spot instances reserved savings plans kubecost opencost rightsizing tagging budget"},
+            {"path": "infrastructure/disaster-recovery.html", "label": "Disaster Recovery", "keywords": "disaster recovery rpo rto backup restore velero multi region active passive failover runbook chaos"}
+        ]},
+        {"dir": "application", "label": "Application", "pages": [
+            {"path": "application/microservices.html", "label": "Microservices", "keywords": "microservices monolith saga cqrs api gateway service discovery circuit breaker event driven decomposition ddd bounded context"},
+            {"path": "application/api-rest.html", "label": "API & REST", "keywords": "api rest http methods status codes oauth jwt grpc graphql openapi swagger rate limiting cors authentication"},
+            {"path": "application/scripting.html", "label": "Bash & Python", "keywords": "bash script python automation cron grep sed awk jq boto3 shell devops one-liner"},
+            {"path": "application/prometheus-grafana.html", "label": "Prometheus & Grafana", "keywords": "prometheus grafana promql metrics counter gauge histogram alertmanager servicemonitor recording rules dashboards thanos"},
+            {"path": "application/logging-stacks.html", "label": "Logging Stacks", "keywords": "logging elk elasticsearch logstash kibana fluentd fluent bit loki alloy promtail logql structured logging correlation"},
+            {"path": "application/opentelemetry.html", "label": "OpenTelemetry & Alloy", "title": "OpenTelemetry & Grafana Alloy", "keywords": "opentelemetry otel otlp collector tracing spans instrumentation sampling alloy tempo jaeger exemplars"}
+        ]},
+        {"dir": "interview", "label": "Interview", "pages": [
+            {"path": "interview/interview-prep.html", "label": "Interview Prep", "keywords": "interview system design scenarios behavioral star format gotcha questions aws cloud preparation mock"},
+            {"path": "interview/companies/index.html", "label": "Company Interviews", "keywords": "company interview guides databricks kong okta salesforce"},
+            {"path": "interview/companies/databricks.html", "label": "Databricks", "title": "Databricks \u2014 Senior TSE (Platform)", "nav": false, "parent": "interview/companies/index.html", "keywords": "databricks tse technical solutions engineer platform support spark delta lake unity catalog lakehouse photon serverless privatelink cluster launch failure oom skew aqe dbr lakeflow asset bundles rca incident"},
+            {"path": "interview/companies/kong.html", "label": "Kong", "title": "Kong Inc \u2014 Senior TSE", "nav": false, "parent": "interview/companies/index.html", "keywords": "kong api gateway konnect kong mesh ai gateway hybrid mode lua plugins troubleshooting tse support engineer rate limiting"},
+            {"path": "interview/companies/okta.html", "label": "Okta", "title": "Okta \u2014 Senior Developer Support Engineer", "nav": false, "parent": "interview/companies/index.html", "keywords": "okta auth0 cic developer support engineer oauth2 oidc saml ws-fed ldap jwt pkce invalid_grant cors sso actions javascript debugging"},
+            {"path": "interview/companies/okta-troubleshooting.html", "label": "Okta Troubleshooting", "title": "Okta \u2014 Troubleshooting Scenario Bank", "nav": false, "parent": "interview/companies/index.html", "keywords": "okta troubleshooting scenarios system log saml oidc scim mfa sign-on policy ad ldap agent threatinsight hooks sessions error codes"},
+            {"path": "interview/companies/salesforce.html", "label": "Salesforce", "title": "Salesforce \u2014 Senior DevOps Engineer", "nav": false, "parent": "interview/companies/index.html", "keywords": "salesforce devops sre hyperforce kubernetes istio terraform spinnaker sfdx sf cli metadata copado gearset sandbox scratch org apex package.xml destructivechanges devops center"}
+        ]}
+    ]
+}/* SITE-MAP:END */;
+
+const PAGES = [];
+SITE.sections.forEach(function (section) {
+    section.pages.forEach(function (page) {
+        PAGES.push(Object.assign({ section: section }, page));
+    });
+});
+
+function findPage(path) {
+    return PAGES.find(function (p) { return p.path === path; }) || null;
+}
+
+function findSection(path) {
+    if (!path) return null;
+    const dir = path.split('/')[0];
+    return SITE.sections.find(function (s) { return s.dir === dir; }) || null;
+}
+
+function isSectionIndex(path) {
+    const section = findSection(path);
+    return !!section && path === section.dir + '/index.html';
+}
+
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
+// ------------------------------------------------------------
+// NAVIGATION AND FOOTER
+// ------------------------------------------------------------
+function buildNav(path) {
+    const activeSection = findSection(path);
+    const items = SITE.sections.map(function (section) {
+        const indexPath = section.dir + '/index.html';
+        const sectionAttrs = (activeSection === section ? ' class="active"' : '') +
+            (path === indexPath ? ' aria-current="page"' : '');
+        const links = section.pages.filter(function (p) { return p.nav !== false; }).map(function (p) {
+            const current = p.path === path ? ' aria-current="page"' : '';
+            return `
+                    <a href="${siteUrl(p.path)}"${current}>${escapeHtml(p.label)}</a>`;
+        }).join('');
+        return `
+            <div class="nav-item">
+                <a href="${siteUrl(indexPath)}"${sectionAttrs}>${escapeHtml(section.label)}</a>
+                <div class="nav-dropdown">${links}
+                </div>
+            </div>`;
+    }).join('');
 
     return `
-    <nav class="topnav">
-        <a href="${p}index.html" class="brand">DevOps Handbook</a>
-
-        <div class="nav-item">
-            <a href="${p}containers/index.html"${act('Containers')}>Containers</a>
-            <div class="nav-dropdown">
-                <a href="${p}containers/docker.html">Docker, Compose & Images</a>
-            </div>
+    <nav class="topnav" aria-label="Main">
+        <a href="${siteUrl('index.html')}" class="brand">DevOps Handbook</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-menu">
+            <span aria-hidden="true">&#9776;</span> Menu
+        </button>
+        <div class="nav-menu" id="nav-menu">${items}
         </div>
-
-        <div class="nav-item">
-            <a href="${p}kubernetes-core/index.html"${act('Kubernetes Core')}>Kubernetes Core</a>
-            <div class="nav-dropdown">
-                <a href="${p}kubernetes-core/architecture.html">Architecture</a>
-                <a href="${p}kubernetes-core/workloads.html">Workloads</a>
-                <a href="${p}kubernetes-core/networking.html">Networking</a>
-                <a href="${p}kubernetes-core/storage.html">Storage</a>
-                <a href="${p}kubernetes-core/scaling.html">Scaling & Scheduling</a>
-                <a href="${p}kubernetes-core/security.html">Security</a>
-                <a href="${p}kubernetes-core/observability.html">Observability</a>
-            </div>
-        </div>
-
-        <div class="nav-item">
-            <a href="${p}kubernetes-advanced/index.html"${act('K8s Advanced')}>K8s Advanced</a>
-            <div class="nav-dropdown">
-                <a href="${p}kubernetes-advanced/advanced-topics.html">Strategies, Helm & Operators</a>
-                <a href="${p}kubernetes-advanced/service-mesh.html">Service Mesh (Istio)</a>
-                <a href="${p}kubernetes-advanced/argocd-gitops.html">ArgoCD & GitOps</a>
-                <a href="${p}kubernetes-advanced/multi-tier-deployment.html">Multi-Tier Deployment</a>
-                <a href="${p}kubernetes-advanced/troubleshooting.html">Troubleshooting</a>
-                <a href="${p}kubernetes-advanced/yaml-reference.html">YAML Reference</a>
-            </div>
-        </div>
-
-        <div class="nav-item">
-            <a href="${p}devops/index.html"${act('DevOps')}>DevOps</a>
-            <div class="nav-dropdown">
-                <a href="${p}devops/git.html">Git</a>
-                <a href="${p}devops/cicd.html">CI/CD & Pipelines</a>
-                <a href="${p}devops/sre.html">SRE Principles</a>
-                <a href="${p}devops/observability.html">Observability</a>
-                <a href="${p}devops/terraform.html">Terraform</a>
-                <a href="${p}devops/ansible.html">Ansible</a>
-            </div>
-        </div>
-
-        <div class="nav-item">
-            <a href="${p}infrastructure/index.html"${act('Infrastructure')}>Infrastructure</a>
-            <div class="nav-dropdown">
-                <a href="${p}infrastructure/linux-networking.html">Linux & Networking</a>
-                <a href="${p}infrastructure/aws-cloud.html">AWS Cloud</a>
-                <a href="${p}infrastructure/tls-certificates.html">TLS & Certificates</a>
-                <a href="${p}infrastructure/databases.html">Databases</a>
-                <a href="${p}infrastructure/message-queues.html">Message Queues</a>
-                <a href="${p}infrastructure/cost-finops.html">Cost & FinOps</a>
-                <a href="${p}infrastructure/disaster-recovery.html">Disaster Recovery</a>
-            </div>
-        </div>
-
-        <div class="nav-item">
-            <a href="${p}application/index.html"${act('Application')}>Application</a>
-            <div class="nav-dropdown">
-                <a href="${p}application/microservices.html">Microservices</a>
-                <a href="${p}application/api-rest.html">API & REST</a>
-                <a href="${p}application/scripting.html">Bash & Python</a>
-                <a href="${p}application/prometheus-grafana.html">Prometheus & Grafana</a>
-                <a href="${p}application/logging-stacks.html">Logging Stacks</a>
-            </div>
-        </div>
-
-        <div class="nav-item">
-            <a href="${p}interview/index.html"${act('Interview')}>Interview</a>
-            <div class="nav-dropdown">
-                <a href="${p}interview/interview-prep.html">Interview Prep</a>
-                <a href="${p}interview/companies/index.html">Company Interviews</a>
-            </div>
-        </div>
-
         <div class="topnav-controls">
             <div class="search-wrapper">
-                <span class="search-icon">&#128269;</span>
-                <input type="text" class="search-input" placeholder="Search... ( / )">
-                <div class="search-results"></div>
+                <span class="search-icon" aria-hidden="true">&#128269;</span>
+                <input type="text" class="search-input" placeholder="Search... ( / )"
+                       aria-label="Search the handbook" autocomplete="off" spellcheck="false"
+                       aria-controls="search-results" aria-expanded="false">
+                <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
             </div>
-            <button class="theme-toggle" onclick="toggleTheme()">
-                <span class="icon">&#9788;</span> Light
-            </button>
+            <button class="theme-toggle" type="button"></button>
         </div>
     </nav>`;
 }
 
-// ============================================================
-// FOOTER TEMPLATE
-// ============================================================
 function buildFooter() {
     return `
     <footer>
-        DevOps Handbook | Built for study & interview preparation | 2026
+        DevOps Handbook | Built for study &amp; interview preparation | 2026
     </footer>`;
 }
 
-// ============================================================
-// SEARCH INDEX
-// ============================================================
-const searchIndex = [
-    { title: "Docker", category: "Containers", keywords: "docker dockerfile compose images containers volumes networking build multi-stage registry push pull run exec", path: "containers/docker.html" },
-    { title: "Architecture", category: "Kubernetes Core", keywords: "architecture control plane worker node api server etcd scheduler controller manager kubelet kube-proxy containerd", path: "kubernetes-core/architecture.html" },
-    { title: "Workloads", category: "Kubernetes Core", keywords: "pods deployments statefulsets daemonsets jobs cronjobs replicasets rolling update rollback lifecycle", path: "kubernetes-core/workloads.html" },
-    { title: "Networking", category: "Kubernetes Core", keywords: "services clusterip nodeport loadbalancer ingress network policies dns coredns cni endpoints", path: "kubernetes-core/networking.html" },
-    { title: "Storage", category: "Kubernetes Core", keywords: "volumes pv pvc persistentvolume persistentvolumeclaim storageclass configmap secret csi dynamic provisioning", path: "kubernetes-core/storage.html" },
-    { title: "Scaling & Scheduling", category: "Kubernetes Core", keywords: "hpa vpa horizontal pod autoscaler vertical cluster autoscaler affinity taints tolerations resources limits requests", path: "kubernetes-core/scaling.html" },
-    { title: "Security", category: "Kubernetes Core", keywords: "rbac role clusterrole rolebinding service account pod security standards securitycontext capabilities", path: "kubernetes-core/security.html" },
-    { title: "Observability", category: "Kubernetes Core", keywords: "liveness readiness startup probes health checks logging monitoring prometheus alerting metrics", path: "kubernetes-core/observability.html" },
-    { title: "Advanced Topics", category: "K8s Advanced", keywords: "deployment strategies blue green canary helm operators crd custom resource definitions init containers sidecar pdb finalizers gateway api", path: "kubernetes-advanced/advanced-topics.html" },
-    { title: "Service Mesh", category: "K8s Advanced", keywords: "istio linkerd envoy sidecar mtls virtualservice destinationrule traffic splitting circuit breaker", path: "kubernetes-advanced/service-mesh.html" },
-    { title: "ArgoCD & GitOps", category: "K8s Advanced", keywords: "argocd gitops flux sync app of apps applicationset sync waves hooks drift detection reconciliation", path: "kubernetes-advanced/argocd-gitops.html" },
-    { title: "Multi-Tier Deployment", category: "K8s Advanced", keywords: "multi-tier 3-tier frontend backend database networkpolicy kustomize scaling deployment patterns", path: "kubernetes-advanced/multi-tier-deployment.html" },
-    { title: "Troubleshooting", category: "K8s Advanced", keywords: "debug crashloopbackoff imagepullbackoff pending oomkilled notready kubectl describe logs exec events", path: "kubernetes-advanced/troubleshooting.html" },
-    { title: "YAML Reference", category: "K8s Advanced", keywords: "yaml templates apiversion kind metadata spec deployment service ingress configmap secret pvc hpa role", path: "kubernetes-advanced/yaml-reference.html" },
-    { title: "Git", category: "DevOps", keywords: "git branch merge rebase conflict cherry-pick stash gitflow trunk-based hooks .gitignore reflog bisect", path: "devops/git.html" },
-    { title: "CI/CD & Pipelines", category: "DevOps", keywords: "cicd pipeline github actions jenkins argocd helm deploy artifact registry continuous integration delivery", path: "devops/cicd.html" },
-    { title: "SRE Principles", category: "DevOps", keywords: "sre sli slo sla error budget toil incident management postmortem chaos engineering dora metrics reliability", path: "devops/sre.html" },
-    { title: "Observability", category: "DevOps", keywords: "observability metrics logs traces alerting use method red method golden signals three pillars", path: "devops/observability.html" },
-    { title: "Terraform", category: "DevOps", keywords: "terraform state modules hcl plan apply providers resources data sources count for_each lifecycle workspaces drift", path: "devops/terraform.html" },
-    { title: "Ansible", category: "DevOps", keywords: "ansible playbook role inventory module template vault idempotent agentless ssh handler jinja2", path: "devops/ansible.html" },
-    { title: "Linux & Networking", category: "Infrastructure", keywords: "linux processes namespaces cgroups tcp udp dns http load balancer circuit breaker vpc security groups", path: "infrastructure/linux-networking.html" },
-    { title: "AWS Cloud", category: "Infrastructure", keywords: "aws eks ec2 s3 iam vpc rds lambda route53 cloudwatch alb nlb ebs efs fargate cost", path: "infrastructure/aws-cloud.html" },
-    { title: "TLS & Certificates", category: "Infrastructure", keywords: "tls ssl https certificates cert-manager lets encrypt mtls openssl handshake public private key ca", path: "infrastructure/tls-certificates.html" },
-    { title: "Databases", category: "Infrastructure", keywords: "database sql nosql postgresql mysql mongodb redis dynamodb replication sharding backup migration caching cap theorem", path: "infrastructure/databases.html" },
-    { title: "Message Queues", category: "Infrastructure", keywords: "kafka rabbitmq sqs sns message queue pub sub event driven saga cqrs event sourcing consumer producer", path: "infrastructure/message-queues.html" },
-    { title: "Cost & FinOps", category: "Infrastructure", keywords: "cost optimization finops spot instances reserved savings plans kubecost rightsizing tagging budget", path: "infrastructure/cost-finops.html" },
-    { title: "Disaster Recovery", category: "Infrastructure", keywords: "disaster recovery rpo rto backup restore velero multi region active passive failover runbook chaos", path: "infrastructure/disaster-recovery.html" },
-    { title: "Microservices", category: "Application", keywords: "microservices monolith saga cqrs api gateway service discovery circuit breaker event driven decomposition ddd bounded context", path: "application/microservices.html" },
-    { title: "API & REST", category: "Application", keywords: "api rest http methods status codes oauth jwt grpc graphql openapi swagger rate limiting cors authentication", path: "application/api-rest.html" },
-    { title: "Bash & Python", category: "Application", keywords: "bash script python automation cron grep sed awk jq boto3 shell devops one-liner", path: "application/scripting.html" },
-    { title: "Prometheus & Grafana", category: "Application", keywords: "prometheus grafana promql metrics counter gauge histogram alertmanager servicemonitor recording rules dashboards thanos", path: "application/prometheus-grafana.html" },
-    { title: "Logging Stacks", category: "Application", keywords: "logging elk elasticsearch logstash kibana fluentd loki promtail logql structured logging correlation", path: "application/logging-stacks.html" },
-    { title: "Interview Prep", category: "Interview", keywords: "interview system design scenarios behavioral star format gotcha questions aws cloud preparation mock", path: "interview/interview-prep.html" },
-    { title: "Kong Inc — Senior TSE", category: "Interview", keywords: "kong api gateway hybrid mode lua plugins troubleshooting tse support engineer rate limiting", path: "interview/companies/kong.html" },
-    { title: "Okta — Senior Developer Support Engineer", category: "Interview", keywords: "okta auth0 cic developer support engineer oauth2 oidc saml ws-fed ldap jwt pkce invalid_grant cors sso javascript debugging", path: "interview/companies/okta.html" },
-    { title: "Okta — Troubleshooting Scenario Bank", category: "Interview", keywords: "okta troubleshooting scenarios system log saml oidc scim mfa sign-on policy ad ldap agent threatinsight hooks sessions error codes", path: "interview/companies/okta-troubleshooting.html" },
-    { title: "Salesforce — Senior DevOps Engineer", category: "Interview", keywords: "salesforce devops sre hyperforce kubernetes istio terraform spinnaker sfdx metadata copado gearset flosum autorabit sandbox scratch org apex coverage package.xml destructivechanges change sets devops center trailhead v2mom ohana trust values star jwt", path: "interview/companies/salesforce.html" },
-    { title: "Databricks — Senior TSE (Platform)", category: "Interview", keywords: "databricks tse technical solutions engineer platform support spark delta lake unity catalog lakehouse photon serverless privatelink vnet injection cluster launch failure oom skew aqe dbr lakeflow asset bundles rca incident", path: "interview/companies/databricks.html" },
-];
-
-// ============================================================
-// SEARCH FUNCTIONALITY
-// ============================================================
-function performSearch(query) {
-    const resultsContainer = document.querySelector('.search-results');
-    if (!resultsContainer) return;
-
-    if (!query || query.length < 2) {
-        resultsContainer.classList.remove('active');
-        return;
-    }
-
-    const terms = query.toLowerCase().split(/\s+/);
-    const p = prefix();
-
-    const results = searchIndex
-        .map(item => {
-            const searchText = (item.title + ' ' + item.category + ' ' + item.keywords).toLowerCase();
-            let score = 0;
-            for (const term of terms) {
-                if (item.title.toLowerCase().includes(term)) score += 10;
-                else if (item.category.toLowerCase().includes(term)) score += 5;
-                else if (item.keywords.includes(term)) score += 3;
-                else score -= 2;
-            }
-            return { ...item, score };
-        })
-        .filter(item => item.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 8);
-
-    if (results.length === 0) {
-        resultsContainer.innerHTML = '<div class="no-results">No results found</div>';
-    } else {
-        resultsContainer.innerHTML = results.map(item =>
-            `<a href="${p}${item.path}">
-                <span class="result-title">${item.title}</span>
-                <span class="result-category">${item.category}</span>
-            </a>`
-        ).join('');
-    }
-    resultsContainer.classList.add('active');
+function initMenu() {
+    const nav = document.querySelector('.topnav');
+    const toggle = document.querySelector('.nav-toggle');
+    if (!nav || !toggle) return;
+    const setOpen = function (open) {
+        nav.classList.toggle('nav-open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    toggle.addEventListener('click', function () {
+        setOpen(!nav.classList.contains('nav-open'));
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && nav.classList.contains('nav-open')) {
+            setOpen(false);
+            toggle.focus();
+        }
+    });
 }
 
-// ============================================================
-// INIT — Inject nav, footer, bind events
-// ============================================================
-document.addEventListener('DOMContentLoaded', function() {
-    // Inject nav
-    const navEl = document.getElementById('topnav');
-    if (navEl) navEl.innerHTML = buildNav();
+// ------------------------------------------------------------
+// BREADCRUMBS: always Home > Section > [Parent >] Page, from the site map
+// ------------------------------------------------------------
+function buildBreadcrumb(path) {
+    const section = findSection(path);
+    const page = findPage(path);
+    if (!section) return null;
+    const crumbs = [{ href: siteUrl('index.html'), text: 'Home' },
+                    { href: siteUrl(section.dir + '/index.html'), text: section.label }];
+    if (page && page.parent) {
+        const parent = findPage(page.parent);
+        if (parent) crumbs.push({ href: siteUrl(parent.path), text: parent.label });
+    }
+    if (page) {
+        crumbs.push({ href: null, text: page.label });
+    } else if (isSectionIndex(path)) {
+        crumbs[crumbs.length - 1].href = null;
+    } else {
+        const h1 = document.querySelector('h1');
+        crumbs.push({ href: null, text: h1 ? h1.textContent.trim() : document.title });
+    }
+    return crumbs.map(function (c, i) {
+        return i === crumbs.length - 1
+            ? `<span aria-current="page">${escapeHtml(c.text)}</span>`
+            : `<a href="${c.href}">${escapeHtml(c.text)}</a>`;
+    }).join('<span class="crumb-sep" aria-hidden="true">&rsaquo;</span>');
+}
 
-    // Inject footer
+function renderBreadcrumbs(path) {
+    const html = buildBreadcrumb(path);
+    if (!html) return;
+    document.querySelectorAll('.breadcrumb').forEach(function (el) {
+        el.innerHTML = html;
+        if (el.tagName !== 'NAV') el.setAttribute('role', 'navigation');
+        el.setAttribute('aria-label', 'Breadcrumb');
+    });
+}
+
+// ------------------------------------------------------------
+// HEADINGS: ids, "On this page" list, link anchors
+// tools/build_search_index.py and the static ids in the pages use the same slug rule.
+// ------------------------------------------------------------
+function stripSectionNumber(text) {
+    return text.replace(/^\s*\d+(?:\.\d+)*[.)]?\s+/, '');
+}
+
+function slugify(text) {
+    const slug = stripSectionNumber(text).toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60)
+        .replace(/-+$/, '');
+    return slug || 'section';
+}
+
+function ensureHeadingIds(container) {
+    const used = new Set(Array.from(document.querySelectorAll('[id]')).map(function (el) { return el.id; }));
+    container.querySelectorAll('h2, h3').forEach(function (h) {
+        if (h.id) return;
+        const base = slugify(h.textContent);
+        let id = base;
+        let n = 2;
+        while (used.has(id)) id = base + '-' + (n++);
+        h.id = id;
+        used.add(id);
+    });
+}
+
+function buildPageToc(container, path) {
+    if (document.querySelector('.page-toc') || path === 'index.html' || isSectionIndex(path)) return;
+    const headings = Array.from(container.querySelectorAll('h2[id]'))
+        .filter(function (h) { return !h.closest('.qa, .card, .scenario, .toc-card'); });
+    if (headings.length < 4) return;
+    const toc = document.createElement('details');
+    toc.className = 'page-toc';
+    toc.open = !window.matchMedia || window.matchMedia('(min-width: 901px)').matches;
+    toc.innerHTML = '<summary>On this page</summary><ol>' + headings.map(function (h) {
+        return `<li><a href="#${encodeURIComponent(h.id)}">${escapeHtml(h.textContent.trim())}</a></li>`;
+    }).join('') + '</ol>';
+    const anchor = container.querySelector('.page-meta') || container.querySelector('.subtitle') ||
+        container.querySelector('h1');
+    if (anchor) anchor.insertAdjacentElement('afterend', toc);
+    else container.insertBefore(toc, container.firstChild);
+}
+
+function addHeadingAnchors(container) {
+    container.querySelectorAll('h2[id], h3[id]').forEach(function (h) {
+        if (h.querySelector('.heading-anchor') || h.closest('.toc-card, .qa, .jd-content')) return;
+        const a = document.createElement('a');
+        a.className = 'heading-anchor';
+        a.href = '#' + encodeURIComponent(h.id);
+        a.setAttribute('aria-label', 'Link to this section');
+        a.textContent = '#';
+        h.appendChild(a);
+    });
+}
+
+// Wide tables scroll inside their own box instead of widening the whole page on phones.
+function wrapTables(container) {
+    container.querySelectorAll('table').forEach(function (table) {
+        if (table.parentElement && table.parentElement.classList.contains('table-wrap')) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'table-wrap';
+        table.parentNode.insertBefore(wrap, table);
+        wrap.appendChild(table);
+    });
+}
+
+function addSkipLink(container) {
+    if (!container.id) container.id = 'main-content';
+    container.setAttribute('tabindex', '-1');
+    const skip = document.createElement('a');
+    skip.className = 'skip-link';
+    skip.href = '#' + container.id;
+    skip.textContent = 'Skip to content';
+    document.body.insertBefore(skip, document.body.firstChild);
+}
+
+// ------------------------------------------------------------
+// SEARCH: pages (from the site map) and their sections (from js/search-index.js)
+// ------------------------------------------------------------
+let sectionIndexState = 'idle';   // idle | loading | ready | failed
+let entriesCache = null;
+
+function loadSectionIndex(onReady) {
+    if (window.HANDBOOK_SECTIONS) {
+        if (sectionIndexState !== 'ready') { sectionIndexState = 'ready'; entriesCache = null; }
+        if (onReady) onReady();
+        return;
+    }
+    if (sectionIndexState !== 'idle') return;
+    sectionIndexState = 'loading';
+    const s = document.createElement('script');
+    s.src = siteUrl('js/search-index.js');
+    s.onload = function () {
+        sectionIndexState = window.HANDBOOK_SECTIONS ? 'ready' : 'failed';
+        entriesCache = null;
+        if (onReady) onReady();
+    };
+    s.onerror = function () { sectionIndexState = 'failed'; };
+    document.head.appendChild(s);
+}
+
+function searchEntries() {
+    if (entriesCache) return entriesCache;
+    const entries = PAGES.map(function (p) {
+        const title = p.title || p.label;
+        return { kind: 'page', title: title, meta: p.section.label, path: p.path,
+                 name: (title + ' ' + p.label).toLowerCase(),
+                 category: p.section.label.toLowerCase(),
+                 keywords: (p.keywords || '').toLowerCase() };
+    });
+    (window.HANDBOOK_SECTIONS || []).forEach(function (row) {
+        const page = findPage(row[0]);
+        if (!page) return;
+        const heading = stripSectionNumber(row[2]);
+        entries.push({ kind: 'section', title: heading, meta: page.label + ' \u00b7 ' + page.section.label,
+                       path: row[0] + '#' + row[1], name: heading.toLowerCase(),
+                       pageName: ((page.title || '') + ' ' + page.label).toLowerCase() });
+    });
+    entriesCache = entries;
+    return entries;
+}
+
+function scoreEntry(entry, terms) {
+    let score = 0;
+    terms.forEach(function (term) {
+        if (entry.name.includes(term)) score += entry.kind === 'page' ? 10 : 6;
+        else if (entry.kind === 'page' && entry.category.includes(term)) score += 5;
+        else if (entry.kind === 'page' && entry.keywords.includes(term)) score += 3;
+        else if (entry.kind === 'section' && entry.pageName.includes(term)) score += 2;
+        else score -= 2;
+    });
+    return score;
+}
+
+function initSearch() {
+    const input = document.querySelector('.search-input');
+    const results = document.querySelector('.search-results');
+    if (!input || !results) return;
+    let activeIndex = -1;
+
+    const hide = function () {
+        results.classList.remove('active');
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+        activeIndex = -1;
+    };
+
+    const run = function () {
+        const terms = input.value.trim().toLowerCase().split(/\s+/)
+            .filter(function (t) { return t.length >= 2; });
+        activeIndex = -1;
+        input.removeAttribute('aria-activedescendant');
+        if (!terms.length) { hide(); return; }
+        const found = searchEntries()
+            .map(function (e, i) { return { e: e, s: scoreEntry(e, terms), i: i }; })
+            .filter(function (x) { return x.s > 0; })
+            .sort(function (a, b) {
+                if (b.s !== a.s) return b.s - a.s;
+                if (a.e.kind !== b.e.kind) return a.e.kind === 'page' ? -1 : 1;
+                return a.i - b.i;
+            })
+            .slice(0, 10)
+            .map(function (x) { return x.e; });
+        results.innerHTML = found.length ? found.map(function (r, i) {
+            return `<a href="${siteUrl(r.path)}" role="option" id="search-option-${i}" aria-selected="false">` +
+                `<span class="result-title">${escapeHtml(r.title)}</span>` +
+                `<span class="result-category">${escapeHtml(r.meta)}</span></a>`;
+        }).join('') : '<div class="no-results">No results found</div>';
+        results.classList.add('active');
+        input.setAttribute('aria-expanded', 'true');
+    };
+
+    input.addEventListener('focus', function () {
+        loadSectionIndex(function () { if (input.value.trim()) run(); });
+    });
+    input.addEventListener('input', run);
+    input.addEventListener('keydown', function (e) {
+        const options = Array.from(results.querySelectorAll('a'));
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (!options.length) return;
+            e.preventDefault();
+            activeIndex = e.key === 'ArrowDown'
+                ? (activeIndex + 1) % options.length
+                : (activeIndex - 1 + options.length) % options.length;
+            options.forEach(function (o, i) {
+                o.classList.toggle('selected', i === activeIndex);
+                o.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
+            });
+            options[activeIndex].scrollIntoView({ block: 'nearest' });
+            input.setAttribute('aria-activedescendant', options[activeIndex].id);
+        } else if (e.key === 'Enter') {
+            const target = options[activeIndex >= 0 ? activeIndex : 0];
+            if (target) {
+                e.preventDefault();
+                hide();
+                window.location.href = target.href;
+            }
+        } else if (e.key === 'Escape') {
+            input.value = '';
+            hide();
+            input.blur();
+        }
+    });
+    results.addEventListener('click', hide);
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.search-wrapper')) hide();
+    });
+
+    // Keyboard shortcut: / focuses search (not while typing in a field)
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+        const el = document.activeElement;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
+                   el.isContentEditable)) return;
+        e.preventDefault();
+        input.focus();
+    });
+}
+
+// ------------------------------------------------------------
+// INIT
+// ------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', function () {
+    const path = currentPath();
+
+    const navEl = document.getElementById('topnav');
+    if (navEl) navEl.innerHTML = buildNav(path);
     const footerEl = document.getElementById('footer');
     if (footerEl) footerEl.innerHTML = buildFooter();
 
-    // Theme button
-    const theme = document.documentElement.getAttribute('data-theme') || 'dark';
-    updateToggleButton(theme);
+    updateToggleButton(currentTheme());
+    const themeButton = document.querySelector('.theme-toggle');
+    if (themeButton) themeButton.addEventListener('click', toggleTheme);
 
-    // Search
-    const input = document.querySelector('.search-input');
-    const results = document.querySelector('.search-results');
+    renderBreadcrumbs(path);
 
-    if (input) {
-        input.addEventListener('input', function() {
-            performSearch(this.value.trim());
-        });
-        input.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                this.value = '';
-                if (results) results.classList.remove('active');
-                this.blur();
-            }
-        });
+    const container = document.querySelector('.container');
+    if (container) {
+        addSkipLink(container);
+        wrapTables(container);
+        ensureHeadingIds(container);
+        buildPageToc(container, path);
+        addHeadingAnchors(container);
     }
 
-    document.addEventListener('click', function(e) {
-        if (results && !e.target.closest('.search-wrapper')) {
-            results.classList.remove('active');
-        }
-    });
+    initMenu();
+    initSearch();
 
-    // Keyboard shortcut: / to focus search
-    document.addEventListener('keydown', function(e) {
-        if (e.key === '/' && document.activeElement.tagName !== 'INPUT') {
-            e.preventDefault();
-            if (input) input.focus();
-        }
-    });
+    // A #fragment for a heading: scroll again now that the nav and contents list are in place.
+    if (window.location.hash.length > 1) {
+        let id = window.location.hash.slice(1);
+        try { id = decodeURIComponent(id); } catch (e) { /* use as is */ }
+        const target = document.getElementById(id);
+        if (target) target.scrollIntoView();
+    }
 });

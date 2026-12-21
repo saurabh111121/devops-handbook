@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Security | K8s/DevOps/SRE</title>
+    <title>Kubernetes Security - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, Secrets encryption, with interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/security.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Security">
+    <meta property="og:description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, Secrets encryption, with interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/security.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,22 +21,21 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Security
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Security</span></nav>
 
     <h1>Kubernetes Security</h1>
     <p class="subtitle">RBAC, Service Accounts, Pod Security Standards, SecurityContext, and advanced policy engines -- everything you need to secure a Kubernetes cluster from namespace to node level.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Kyverno 1.20 · Falco 0.45</p>
 
     <!-- ============================================================ -->
     <!-- RBAC -->
     <!-- ============================================================ -->
 
-    <h2>1. RBAC (Role-Based Access Control)</h2>
+    <h2 id="rbac-role-based-access-control">1. RBAC (Role-Based Access Control)</h2>
 
     <p>RBAC controls who can do what in a Kubernetes cluster. It uses four objects that work together to grant permissions:</p>
 
-    <h3>The Four RBAC Objects</h3>
+    <h3 id="the-four-rbac-objects">The Four RBAC Objects</h3>
 
     <table>
         <thead>
@@ -61,7 +69,7 @@
         </tbody>
     </table>
 
-    <h3>RBAC Relationship Diagram</h3>
+    <h3 id="rbac-relationship-diagram">RBAC Relationship Diagram</h3>
 
     <div class="diagram">
         <div class="diagram-label">How RBAC Objects Relate</div>
@@ -97,7 +105,7 @@
         </pre>
     </div>
 
-    <h3>Role YAML -- Read Pods in a Namespace</h3>
+    <h3 id="role-yaml-read-pods-in-a-namespace">Role YAML -- Read Pods in a Namespace</h3>
 
     <div class="card card-info">
         <p>A <strong>Role</strong> grants permissions within a specific namespace only.</p>
@@ -116,7 +124,7 @@ rules:
   resources: ["pods/log"]
   verbs: ["get"]</code></pre>
 
-    <h3>ClusterRole YAML -- Read Nodes Cluster-Wide</h3>
+    <h3 id="clusterrole-yaml-read-nodes-cluster-wide">ClusterRole YAML -- Read Nodes Cluster-Wide</h3>
 
     <div class="card card-info">
         <p>A <strong>ClusterRole</strong> can grant access to cluster-scoped resources (nodes, PVs, namespaces) or be reused across namespaces via RoleBindings.</p>
@@ -134,7 +142,7 @@ rules:
   resources: ["nodes/status"]
   verbs: ["get"]</code></pre>
 
-    <h3>RoleBinding YAML</h3>
+    <h3 id="rolebinding-yaml">RoleBinding YAML</h3>
 
     <pre><code>apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -153,7 +161,7 @@ roleRef:
   name: pod-reader
   apiGroup: rbac.authorization.k8s.io</code></pre>
 
-    <h3>ClusterRoleBinding YAML</h3>
+    <h3 id="clusterrolebinding-yaml">ClusterRoleBinding YAML</h3>
 
     <pre><code>apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -168,7 +176,7 @@ roleRef:
   name: node-reader
   apiGroup: rbac.authorization.k8s.io</code></pre>
 
-    <h3>RBAC Verbs Reference</h3>
+    <h3 id="rbac-verbs-reference">RBAC Verbs Reference</h3>
 
     <table>
         <thead>
@@ -191,7 +199,7 @@ roleRef:
         </tbody>
     </table>
 
-    <h3>kubectl auth can-i Commands</h3>
+    <h3 id="kubectl-auth-can-i-commands">kubectl auth can-i Commands</h3>
 
     <pre><code># Check if YOU can do something
 kubectl auth can-i create deployments --namespace production
@@ -219,22 +227,22 @@ kubectl auth can-i get pods --subresource=log</code></pre>
     <!-- SERVICE ACCOUNTS -->
     <!-- ============================================================ -->
 
-    <h2>2. Service Accounts</h2>
+    <h2 id="service-accounts">2. Service Accounts</h2>
 
     <p>Service Accounts provide identities for processes running in pods. Every namespace has a <code>default</code> Service Account that is automatically mounted into pods unless configured otherwise.</p>
 
-    <h3>Key Principles</h3>
+    <h3 id="key-principles">Key Principles</h3>
 
     <div class="card card-warning">
         <ul>
             <li><strong>Never use the default SA for applications</strong> -- it may accumulate permissions over time</li>
             <li><strong>Create a dedicated SA per application</strong> -- principle of least privilege</li>
             <li><strong>Set <code>automountServiceAccountToken: false</code></strong> when the pod does not need API access</li>
-            <li><strong>Use short-lived tokens</strong> (projected volumes) instead of long-lived Secret-based tokens</li>
+            <li><strong>Do not create long-lived token Secrets</strong> -- since 1.22 the auto-mounted token is already a projected, bound token that expires (about 1 hour) and is rotated by the kubelet; since 1.24 no <code>kubernetes.io/service-account-token</code> Secrets are created automatically, and unused legacy ones are cleaned up (GA in 1.30). For a short-lived manual token use <code>kubectl create token &lt;sa&gt;</code></li>
         </ul>
     </div>
 
-    <h3>Complete Example: Create SA, Bind Role, Use in Pod</h3>
+    <h3 id="complete-example-create-sa-bind-role-use-in-pod">Complete Example: Create SA, Bind Role, Use in Pod</h3>
 
     <pre><code># 1. Create a dedicated Service Account
 apiVersion: v1
@@ -285,32 +293,25 @@ metadata:
   namespace: production
 spec:
   serviceAccountName: app-service-account
-  automountServiceAccountToken: true    # Explicitly mount for this pod
+  automountServiceAccountToken: true    # Opt in for this pod only (pod setting wins over the SA)
+  # The kubelet mounts a bound, auto-rotated token (audience = the API server)
+  # plus ca.crt and namespace at /var/run/secrets/kubernetes.io/serviceaccount
   containers:
   - name: app
     image: my-app:1.0
-    volumeMounts:
-    - name: token
-      mountPath: /var/run/secrets/tokens
-      readOnly: true
-  volumes:
-  - name: token
-    projected:
-      sources:
-      - serviceAccountToken:
-          path: api-token
-          expirationSeconds: 3600       # Short-lived (1 hour)
-          audience: api</code></pre>
+# For an EXTERNAL system (e.g. Vault), add a projected serviceAccountToken volume
+# with that system's audience. A token with a custom audience is rejected by the
+# Kubernetes API server, so it cannot use the Role above.</code></pre>
 
     <!-- ============================================================ -->
     <!-- POD SECURITY STANDARDS -->
     <!-- ============================================================ -->
 
-    <h2>3. Pod Security Standards (PSS)</h2>
+    <h2 id="pod-security-standards-pss">3. Pod Security Standards (PSS)</h2>
 
     <p>Pod Security Standards define three progressive levels of security restriction. They replace PodSecurityPolicy (PSP), which was removed in Kubernetes v1.25, and are enforced via the built-in Pod Security Admission controller.</p>
 
-    <h3>Security Levels</h3>
+    <h3 id="security-levels">Security Levels</h3>
 
     <table>
         <thead>
@@ -332,18 +333,22 @@ spec:
                 <td><strong>Baseline</strong></td>
                 <td>Minimally restrictive -- prevents known privilege escalations</td>
                 <td>General application workloads</td>
-                <td>No hostNetwork, hostPID, hostIPC; no privileged containers; limited volume types; no adding capabilities beyond defaults</td>
+                <td>No hostNetwork, hostPID, hostIPC; no privileged containers; no hostPath volumes; no adding capabilities beyond defaults</td>
             </tr>
             <tr>
                 <td><strong>Restricted</strong></td>
                 <td>Heavily restricted -- follows hardening best practices</td>
                 <td>Security-sensitive workloads, multi-tenant clusters</td>
-                <td>Must run as non-root; must drop ALL capabilities; read-only root FS recommended; seccomp profile required; no privilege escalation</td>
+                <td>Everything in Baseline, plus: must run as non-root; must drop ALL capabilities (may add back only NET_BIND_SERVICE); seccomp profile required (RuntimeDefault or Localhost); no privilege escalation; only allowed volume types (configMap, csi, downwardAPI, emptyDir, ephemeral, persistentVolumeClaim, projected, secret)</td>
             </tr>
         </tbody>
     </table>
 
-    <h3>Enforcement Modes</h3>
+    <div class="card card-info">
+        <p><strong>Hardening tip, not a PSS control:</strong> <code>readOnlyRootFilesystem: true</code> is good practice, but no Pod Security Standard level requires it, so Pod Security Admission never enforces it. Enforce it with a policy engine if you need it.</p>
+    </div>
+
+    <h3 id="enforcement-modes">Enforcement Modes</h3>
 
     <table>
         <thead>
@@ -356,23 +361,23 @@ spec:
         <tbody>
             <tr>
                 <td><code>enforce</code></td>
-                <td>Rejects pods that violate the policy</td>
-                <td>Use for production namespaces</td>
+                <td>Rejects <strong>Pods</strong> that violate the policy. Checks Pods only: a violating Deployment is accepted, and its ReplicaSet then fails to create pods (see <code>kubectl describe rs</code>)</td>
+                <td>Use for production namespaces; also set <code>warn</code> to the same level so violations show at <code>kubectl apply</code> time</td>
             </tr>
             <tr>
                 <td><code>warn</code></td>
-                <td>Allows pod but shows warning to user</td>
+                <td>Allows the request but shows a warning to the user. Also checks workload templates (Deployment, Job, CronJob, ...)</td>
                 <td>Use during migration to stricter policies</td>
             </tr>
             <tr>
                 <td><code>audit</code></td>
-                <td>Allows pod but logs violation in audit log</td>
+                <td>Allows the request but records the violation in the audit log. Also checks workload templates</td>
                 <td>Use for monitoring compliance</td>
             </tr>
         </tbody>
     </table>
 
-    <h3>Namespace Labels YAML</h3>
+    <h3 id="namespace-labels-yaml">Namespace Labels YAML</h3>
 
     <pre><code># Apply Pod Security Standards via namespace labels
 apiVersion: v1
@@ -407,7 +412,7 @@ metadata:
     <!-- SECURITY CONTEXT -->
     <!-- ============================================================ -->
 
-    <h2>4. SecurityContext</h2>
+    <h2 id="securitycontext">4. SecurityContext</h2>
 
     <p>SecurityContext defines privilege and access control settings for a pod or container. Settings can be applied at two levels:</p>
 
@@ -428,12 +433,12 @@ metadata:
             <tr>
                 <td>Container-level</td>
                 <td><code>spec.containers[].securityContext</code></td>
-                <td>Applies to a specific container; overrides pod-level where overlapping (capabilities, readOnlyRootFilesystem, allowPrivilegeEscalation)</td>
+                <td>Applies to a specific container. Overrides pod-level for the fields both levels have (runAsUser, runAsGroup, runAsNonRoot, seccompProfile, seLinuxOptions, appArmorProfile). capabilities, readOnlyRootFilesystem, allowPrivilegeEscalation and privileged exist only at container level</td>
             </tr>
         </tbody>
     </table>
 
-    <h3>Complete Hardened Pod YAML</h3>
+    <h3 id="complete-hardened-pod-yaml">Complete Hardened Pod YAML</h3>
 
     <div class="card card-success">
         <p>This pod meets the <strong>Restricted</strong> Pod Security Standard and follows all hardening best practices.</p>
@@ -503,9 +508,9 @@ spec:
     <!-- ADVANCED SECURITY -->
     <!-- ============================================================ -->
 
-    <h2>5. Advanced Security</h2>
+    <h2 id="advanced-security">5. Advanced Security</h2>
 
-    <h3>OPA/Gatekeeper Overview</h3>
+    <h3 id="opa-gatekeeper-overview">OPA/Gatekeeper Overview</h3>
 
     <div class="card card-info">
         <p><strong>Open Policy Agent (OPA) Gatekeeper</strong> is a policy engine for Kubernetes that enforces custom policies via Admission Webhooks. Policies are written in Rego (a declarative language) and evaluated before resources are persisted.</p>
@@ -538,13 +543,48 @@ spec:
         </tbody>
     </table>
 
-    <h3>Kyverno Policy YAML -- Require Labels</h3>
+    <h3 id="kyverno-policy-yaml-require-labels">Kyverno Policy YAML -- Require Labels</h3>
 
     <div class="card card-info">
         <p><strong>Kyverno</strong> is a Kubernetes-native policy engine. Policies are written as Kubernetes resources (YAML) -- no new language to learn. It can validate, mutate, and generate resources.</p>
     </div>
 
-    <pre><code>apiVersion: kyverno.io/v1
+    <div class="card card-warning">
+        <p><strong>Kyverno 1.20 removed the legacy policy engine.</strong> The <code>kyverno.io/v1</code> <code>ClusterPolicy</code> and <code>Policy</code> kinds were deprecated in 1.19. From 1.20 they no longer execute, and creating or changing one is rejected, so a cluster upgraded without migrating silently loses those rules. Write policies with the CEL-based types in <code>policies.kyverno.io/v1</code>: <code>ValidatingPolicy</code>, <code>MutatingPolicy</code>, <code>GeneratingPolicy</code>, <code>DeletingPolicy</code> and <code>ImageValidatingPolicy</code>, and migrate existing policies before you upgrade (Kyverno's "Migrating to CEL Policies" guide). The current form comes first below; the legacy form follows because you will still meet it in older clusters and repositories.</p>
+    </div>
+
+    <p>Current API (Kyverno 1.20): require <code>app</code> and <code>team</code> labels on every pod. The <code>autogen</code> block applies the same rule to the pod templates of the listed controllers, so a bad Deployment is rejected when you apply it, not later when its ReplicaSet fails to create pods.</p>
+
+    <pre><code>apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-labels
+spec:
+  autogen:
+    podControllers:
+      controllers:                    # also check these controllers' pod templates
+      - deployments
+      - statefulsets
+      - jobs
+      - cronjobs
+  validationActions:
+  - Deny                              # or Audit
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  validations:
+  - expression: >-
+      ['app', 'team'].all(label,
+        object.metadata.?labels[label].orValue('') != '')
+    message: "Labels 'app' and 'team' are required on all pods."</code></pre>
+
+    <p>Legacy API, for reading older policies only (runs on Kyverno 1.19 and earlier; 1.20 rejects it):</p>
+
+    <pre><code># Legacy kyverno.io/v1 API: no longer executed from Kyverno 1.20
+apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: require-labels
@@ -588,7 +628,45 @@ spec:
             team: "?*"
             env: "?*"</code></pre>
 
-    <h3>Admission Controllers Diagram</h3>
+    <p>See also: <a href="../devops/supply-chain-security.html">Supply-Chain Security</a> for verifying image signatures and provenance at admission time (Kyverno <code>ImageValidatingPolicy</code>, Sigstore policy-controller).</p>
+
+    <h3 id="validatingadmissionpolicy-built-in-cel-policies-ga-1-30">ValidatingAdmissionPolicy -- Built-in CEL Policies (GA 1.30)</h3>
+
+    <div class="card card-info">
+        <p><strong>ValidatingAdmissionPolicy</strong> runs CEL expressions inside the API server itself: no webhook, no extra deployment, no network hop, and no outage risk from a policy pod being down. A policy holds the rules; a <strong>binding</strong> says where they apply and what happens on failure (<code>validationActions</code>: <code>Deny</code>, <code>Warn</code>, <code>Audit</code>; <code>Deny</code> and <code>Warn</code> cannot be combined). Its sibling <strong>MutatingAdmissionPolicy</strong> (GA 1.36) does mutations the same way. Use a webhook engine (Kyverno, Gatekeeper) when you need things CEL cannot do in-process: generating resources, image signature checks, external data, or policy reports.</p>
+    </div>
+
+    <pre><code>apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: require-team-label
+spec:
+  failurePolicy: Fail                  # a CEL error rejects the request
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["apps"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["deployments"]
+  validations:
+  - expression: "has(object.metadata.labels) &amp;&amp; 'team' in object.metadata.labels"
+    message: "Deployments must have a 'team' label."
+  - expression: "object.spec.replicas &lt;= 50"
+    message: "At most 50 replicas."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: require-team-label-prod
+spec:
+  policyName: require-team-label
+  validationActions: [Deny]            # start with [Warn, Audit] to roll out safely
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        env: production</code></pre>
+
+    <h3 id="admission-controllers-diagram">Admission Controllers Diagram</h3>
 
     <div class="diagram">
         <div class="diagram-label">Kubernetes Admission Controller Flow</div>
@@ -627,10 +705,14 @@ spec:
         </pre>
     </div>
 
-    <h3>Secrets Encryption at Rest</h3>
+    <h3 id="secrets-encryption-at-rest">Secrets Encryption at Rest</h3>
 
     <div class="card card-warning">
-        <p>By default, Kubernetes Secrets are stored <strong>unencrypted</strong> in etcd. Anyone with etcd access can read all secrets. You MUST configure encryption at rest for production clusters.</p>
+        <p>On a self-managed cluster (kubeadm and similar), Kubernetes Secrets are stored <strong>unencrypted</strong> in etcd by default (base64 is encoding, not encryption). Anyone with etcd access, or a copy of an etcd backup, can read all secrets. You MUST configure encryption at rest for production clusters.</p>
+    </div>
+
+    <div class="card card-info">
+        <p><strong>Managed clusters:</strong> EKS encrypts all Kubernetes API data (Secrets, ConfigMaps and the rest) with KMS v2 envelope encryption by default on Kubernetes 1.28 and later, using an AWS owned key; you can bring your own customer managed KMS key. GKE encrypts etcd at the storage layer by default and offers application-layer Secrets encryption with Cloud KMS. On these platforms you do not write an EncryptionConfiguration file. See also: <a href="../devops/secrets-management.html">Secrets Management</a> for Vault, External Secrets Operator, SOPS and rotation.</p>
     </div>
 
     <pre><code># /etc/kubernetes/enc/encryption-config.yaml
@@ -656,64 +738,151 @@ resources:
 # To enable, add to kube-apiserver manifest:
 # --encryption-provider-config=/etc/kubernetes/enc/encryption-config.yaml
 
-# Verify encryption is working:
+# Existing Secrets stay unencrypted until they are written again. Rewrite them all:
+# kubectl get secrets -A -o json | kubectl replace -f -
+
+# Verify encryption is working (kubeadm paths; etcd needs TLS client certs):
 # kubectl create secret generic test-secret --from-literal=key=value
-# ETCDCTL_API=3 etcdctl get /registry/secrets/default/test-secret | hexdump -C
-# (Should show encrypted data, not plaintext)</code></pre>
+# etcdctl --endpoints=https://127.0.0.1:2379 \
+#   --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+#   --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \
+#   --key=/etc/kubernetes/pki/apiserver-etcd-client.key \
+#   get /registry/secrets/default/test-secret | hexdump -C
+# (Should start with k8s:enc:secretbox:v1:key1, not show the plaintext value)</code></pre>
+
+    <h3 id="workload-identity-cloud-access-without-static-keys">Workload Identity -- Cloud Access Without Static Keys</h3>
+
+    <div class="card card-info">
+        <p>Pods that call cloud APIs should never carry long-lived access keys in a Secret. Each major cloud maps a Kubernetes ServiceAccount to a cloud identity and hands the pod short-lived credentials that rotate automatically:</p>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Platform</th>
+                <th>Mechanism</th>
+                <th>How you wire it</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>EKS</td>
+                <td><strong>EKS Pod Identity</strong> (recommended on EC2 Linux nodes)</td>
+                <td>Install the Pod Identity Agent add-on (built into EKS Auto Mode), give the IAM role a trust policy for <code>pods.eks.amazonaws.com</code>, then create an association. No OIDC provider and no annotation. Not available on Fargate or Windows nodes.</td>
+            </tr>
+            <tr>
+                <td>EKS</td>
+                <td><strong>IRSA</strong> (IAM Roles for Service Accounts)</td>
+                <td>Register the cluster's OIDC issuer as an IAM identity provider, trust it in the role, annotate the SA with <code>eks.amazonaws.com/role-arn</code>. Still the option on Fargate.</td>
+            </tr>
+            <tr>
+                <td>GKE</td>
+                <td><strong>Workload Identity Federation for GKE</strong></td>
+                <td>Enable it on the cluster and node pool, then grant IAM roles to the principal for <code>ns/&lt;namespace&gt;/sa/&lt;ksa&gt;</code> (or impersonate a Google service account via the <code>iam.gke.io/gcp-service-account</code> annotation).</td>
+            </tr>
+            <tr>
+                <td>AKS</td>
+                <td><strong>Microsoft Entra Workload ID</strong></td>
+                <td>Federate a managed identity with the cluster's OIDC issuer, annotate the SA with <code>azure.workload.identity/client-id</code>, label the pod <code>azure.workload.identity/use: "true"</code>.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="cmd">aws eks create-pod-identity-association --cluster-name prod --namespace production --service-account app-service-account --role-arn arn:aws:iam::111122223333:role/app-s3-reader</div>
+
+    <p>Above workload identity, the AWS account sets the outer limits: service control policies and resource control policies cap what roles in member accounts can do, whatever their own IAM policies allow. See <a href="../infrastructure/aws-organizations.html#policy-types">AWS Organizations &amp; Guardrails</a>.</p>
+
+    <h3 id="audit-logging-and-runtime-detection">Audit Logging and Runtime Detection</h3>
+
+    <div class="card card-info">
+        <p>RBAC and admission decide what is allowed; you still need a record of what happened. <strong>API audit logs</strong> record every request to the API server (who, what, when, result). <strong>Runtime detection</strong> tools such as <strong>Falco</strong> or <strong>Tetragon</strong> watch system calls on each node through eBPF and alert on suspicious behaviour inside containers (a shell spawned in a container, writes under <code>/etc</code>, reading a service-account token, unexpected outbound connections). Managed clusters expose audit logs through the provider (EKS control-plane logging to CloudWatch, GKE Cloud Audit Logs); on kubeadm you write the policy yourself.</p>
+    </div>
+
+    <pre><code># /etc/kubernetes/audit-policy.yaml -- rules are matched in order, first match wins
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+- RequestReceived
+rules:
+# Never log Secret or ConfigMap bodies (they would leak into the log)
+- level: Metadata
+  resources:
+  - group: ""
+    resources: ["secrets", "configmaps"]
+  - group: "authentication.k8s.io"
+    resources: ["tokenreviews"]
+# Full detail for RBAC changes and exec/attach into pods
+- level: RequestResponse
+  resources:
+  - group: "rbac.authorization.k8s.io"
+  - group: ""
+    resources: ["pods/exec", "pods/attach", "pods/portforward"]
+# Drop noisy read-only traffic
+- level: None
+  verbs: ["get", "list", "watch"]
+# Everything else: who did what
+- level: Metadata
+
+# kube-apiserver flags:
+# --audit-policy-file=/etc/kubernetes/audit-policy.yaml
+# --audit-log-path=/var/log/kubernetes/audit.log
+# --audit-log-maxage=30 --audit-log-maxbackup=10 --audit-log-maxsize=100</code></pre>
+
+    <div class="cmd">helm install falco falco --repo https://falcosecurity.github.io/charts --version 9.2.2 --namespace falco --create-namespace</div>
 
     <!-- ============================================================ -->
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>6. Interview Q&A</h2>
+    <h2 id="interview-q-a">6. Interview Q&A</h2>
 
-    <div class="card">
-        <p><strong>Q1: Explain RBAC with a concrete example. How would you give a developer read-only access to pods in a specific namespace?</strong></p>
-        <p><strong>A:</strong> Create a Role with verbs [get, list, watch] on resources [pods, pods/log] in the target namespace. Then create a RoleBinding that binds this Role to the developer's User or Group. The developer can now view pods and their logs in that namespace only -- they cannot create, modify, or delete pods, and they have no access in other namespaces.</p>
+    <div class="qa">
+        <div class="q">Q1: Explain RBAC with a concrete example. How would you give a developer read-only access to pods in a specific namespace?</div>
+        <div class="a"><p>Create a Role with verbs [get, list, watch] on resources [pods, pods/log] in the target namespace. Then create a RoleBinding that binds this Role to the developer's User or Group. The developer can now view pods and their logs in that namespace only -- they cannot create, modify, or delete pods, and they have no access in other namespaces.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q2: What is the difference between a Role and a ClusterRole?</strong></p>
-        <p><strong>A:</strong> A <strong>Role</strong> is namespace-scoped -- it defines permissions within exactly one namespace. A <strong>ClusterRole</strong> is cluster-scoped -- it can (1) grant access to cluster-scoped resources like nodes and PVs, (2) grant access to non-resource endpoints like /healthz, or (3) be reused across multiple namespaces via individual RoleBindings. A common pattern is to define a ClusterRole once (e.g., "pod-reader") and bind it in multiple namespaces via RoleBindings.</p>
+    <div class="qa">
+        <div class="q">Q2: What is the difference between a Role and a ClusterRole?</div>
+        <div class="a"><p>A <strong>Role</strong> is namespace-scoped -- it defines permissions within exactly one namespace. A <strong>ClusterRole</strong> is cluster-scoped -- it can (1) grant access to cluster-scoped resources like nodes and PVs, (2) grant access to non-resource endpoints like /healthz, or (3) be reused across multiple namespaces via individual RoleBindings. A common pattern is to define a ClusterRole once (e.g., "pod-reader") and bind it in multiple namespaces via RoleBindings.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q3: How would you grant a developer read-only access to all namespaces?</strong></p>
-        <p><strong>A:</strong> Two options: (1) Create a ClusterRole with read verbs and bind it with a ClusterRoleBinding -- this gives access across ALL namespaces including future ones. (2) Create a ClusterRole with read verbs and create individual RoleBindings in specific namespaces -- this gives access only to selected namespaces. Option 2 is more restrictive and follows least privilege.</p>
+    <div class="qa">
+        <div class="q">Q3: How would you grant a developer read-only access to all namespaces?</div>
+        <div class="a"><p>Two options: (1) Create a ClusterRole with read verbs and bind it with a ClusterRoleBinding -- this gives access across ALL namespaces including future ones. (2) Create a ClusterRole with read verbs and create individual RoleBindings in specific namespaces -- this gives access only to selected namespaces. Option 2 is more restrictive and follows least privilege. The built-in <code>view</code> ClusterRole is a good starting point; it deliberately excludes Secrets.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q4: What are Service Account best practices?</strong></p>
-        <p><strong>A:</strong> (1) Create a dedicated SA per application -- never use the default SA. (2) Set <code>automountServiceAccountToken: false</code> on both the SA and pod unless the pod actually needs API access. (3) Use projected volume tokens with short expiration (1 hour) instead of long-lived Secret-based tokens. (4) Restrict SA permissions with RBAC to the minimum needed. (5) Use <code>resourceNames</code> in Rules to restrict access to specific ConfigMaps/Secrets when possible.</p>
+    <div class="qa">
+        <div class="q">Q4: What are Service Account best practices?</div>
+        <div class="a"><p>(1) Create a dedicated SA per application -- never use the default SA. (2) Set <code>automountServiceAccountToken: false</code> on the SA and opt in per pod only where the pod needs API access. (3) Do not create long-lived <code>kubernetes.io/service-account-token</code> Secrets: the default mount is already a bound, expiring, auto-rotated projected token (since 1.22), and <code>kubectl create token</code> gives short-lived manual tokens. (4) Restrict SA permissions with RBAC to the minimum needed. (5) Use <code>resourceNames</code> in Rules to restrict access to specific ConfigMaps/Secrets when possible. (6) For cloud APIs use workload identity (EKS Pod Identity, IRSA, GKE Workload Identity) instead of static keys.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q5: Explain the three Pod Security Standard levels.</strong></p>
-        <p><strong>A:</strong> <strong>Privileged</strong> = unrestricted, for system workloads like CNI plugins. <strong>Baseline</strong> = prevents known privilege escalations (no hostNetwork, no privileged containers) while remaining compatible with most applications. <strong>Restricted</strong> = maximum hardening (must run as non-root, drop ALL capabilities, no privilege escalation, seccomp required). Start with Baseline for development, enforce Restricted for production.</p>
+    <div class="qa">
+        <div class="q">Q5: Explain the three Pod Security Standard levels.</div>
+        <div class="a"><p><strong>Privileged</strong> = unrestricted, for system workloads like CNI plugins. <strong>Baseline</strong> = prevents known privilege escalations (no hostNetwork, no privileged containers, no hostPath) while remaining compatible with most applications. <strong>Restricted</strong> = maximum hardening (must run as non-root, drop ALL capabilities, no privilege escalation, seccomp required, limited volume types). Start with Baseline for development, enforce Restricted for production. Note that <code>enforce</code> checks Pods only (a violating Deployment is accepted and its ReplicaSet fails to create pods), while <code>warn</code> and <code>audit</code> also check workload templates, so set <code>warn</code> to the same level.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q6: How do you prevent privilege escalation in pods?</strong></p>
-        <p><strong>A:</strong> Multiple layers: (1) <code>allowPrivilegeEscalation: false</code> in securityContext blocks setuid binaries. (2) <code>runAsNonRoot: true</code> refuses to start if the image uses UID 0. (3) <code>capabilities: drop: [ALL]</code> removes all Linux capabilities. (4) <code>readOnlyRootFilesystem: true</code> prevents writing malicious binaries. (5) Enforce the Restricted Pod Security Standard at the namespace level. (6) Use Seccomp profiles to restrict system calls.</p>
+    <div class="qa">
+        <div class="q">Q6: How do you prevent privilege escalation in pods?</div>
+        <div class="a"><p>Multiple layers: (1) <code>allowPrivilegeEscalation: false</code> in securityContext blocks setuid binaries. (2) <code>runAsNonRoot: true</code> refuses to start if the image uses UID 0. (3) <code>capabilities: drop: [ALL]</code> removes all Linux capabilities. (4) <code>readOnlyRootFilesystem: true</code> prevents writing malicious binaries. (5) Enforce the Restricted Pod Security Standard at the namespace level. (6) Use Seccomp profiles to restrict system calls.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q7: When would you use a Mutating vs Validating Admission Webhook?</strong></p>
-        <p><strong>A:</strong> <strong>Mutating</strong> webhooks modify the request before persistence -- use them to inject sidecar containers, set default resource limits, or add labels. <strong>Validating</strong> webhooks accept or reject requests without modification -- use them to enforce policies like "all pods must have resource limits" or "no containers can run as root". Mutating runs first so validators see the final mutated state.</p>
+    <div class="qa">
+        <div class="q">Q7: When would you use a Mutating vs Validating Admission Webhook?</div>
+        <div class="a"><p><strong>Mutating</strong> webhooks modify the request before persistence -- use them to inject sidecar containers, set default resource limits, or add labels. <strong>Validating</strong> webhooks accept or reject requests without modification -- use them to enforce policies like "all pods must have resource limits" or "no containers can run as root". Mutating runs first so validators see the final mutated state. For simple rules, prefer the built-in ValidatingAdmissionPolicy (GA 1.30) and MutatingAdmissionPolicy (GA 1.36): CEL runs inside the API server, so there is no webhook to keep available.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q8: How do you handle Secrets securely in Kubernetes?</strong></p>
-        <p><strong>A:</strong> (1) Enable encryption at rest in etcd (EncryptionConfiguration). (2) Use external secret stores (AWS Secrets Manager, HashiCorp Vault) with operators like External Secrets. (3) Restrict Secret access via RBAC -- most developers should not be able to read secrets directly. (4) Use <code>stringData</code> in manifests (auto-encodes to base64). (5) Never commit secrets to Git -- use sealed-secrets or external references. (6) Rotate secrets regularly and use short-lived credentials where possible.</p>
+    <div class="qa">
+        <div class="q">Q8: How do you handle Secrets securely in Kubernetes?</div>
+        <div class="a"><p>(1) Enable encryption at rest in etcd, preferably KMS v2 envelope encryption (default on EKS 1.28+), and rewrite existing Secrets after enabling it. (2) Use external secret stores (AWS Secrets Manager, HashiCorp Vault) with External Secrets Operator or the Secrets Store CSI driver. (3) Restrict Secret access via RBAC -- most developers should not be able to read secrets directly; remember that anyone who can create pods in a namespace can mount its Secrets. (4) Mount Secrets as files rather than env vars (env vars leak into crash dumps, child processes and logs), and mark static ones <code>immutable: true</code>. Base64 is encoding, not encryption. (5) Never commit secrets to Git -- use Sealed Secrets, SOPS or external references. (6) Rotate secrets regularly and use short-lived credentials where possible. See <a href="../devops/secrets-management.html">Secrets Management</a>.</p></div>
     </div>
 
     <!-- ============================================================ -->
     <!-- SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>7. Scenarios</h2>
+    <h2 id="scenarios">7. Scenarios</h2>
 
-    <h3>Scenario 1: User Getting "Forbidden" Errors</h3>
+    <h3 id="scenario-1-user-getting-forbidden-errors">Scenario 1: User Getting "Forbidden" Errors</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> A developer reports <code>Error from server (Forbidden): pods is forbidden: User "dev-jane" cannot list resource "pods" in API group "" in the namespace "production"</code></p>
@@ -741,7 +910,7 @@ kubectl create rolebinding dev-jane-pods \
 kubectl auth can-i list pods --as dev-jane --namespace production
 # Output: yes</code></pre>
 
-    <h3>Scenario 2: Pod Running as Root -- Risk Assessment</h3>
+    <h3 id="scenario-2-pod-running-as-root-risk-assessment">Scenario 2: Pod Running as Root -- Risk Assessment</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Security scan reveals pods running as root (UID 0) in a multi-tenant cluster.</p>
@@ -750,10 +919,12 @@ kubectl auth can-i list pods --as dev-jane --namespace production
     <pre><code># Step 1: Find all pods running as root
 kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}: UID={.spec.securityContext.runAsUser}, containers={range .spec.containers[*]}{.name}(UID={.securityContext.runAsUser}) {end}{"\n"}{end}'
 
-# Step 2: Check which pods have no securityContext at all (likely running as root)
+# Step 2: Pods where neither the pod nor every container sets runAsNonRoot: true
+# (they may run as root if the image's USER is root)
 kubectl get pods -A -o json | jq -r '
   .items[] |
-  select(.spec.securityContext.runAsNonRoot != true) |
+  select((.spec.securityContext.runAsNonRoot != true) and
+         ([.spec.containers[].securityContext.runAsNonRoot] | all | not)) |
   "\(.metadata.namespace)/\(.metadata.name)"'
 
 # Step 3: Enforce at namespace level
@@ -762,12 +933,12 @@ kubectl label namespace production \
   pod-security.kubernetes.io/warn=restricted
 
 # Step 4: Test with a dry-run
-kubectl run test --image=nginx --dry-run=server -n production
+kubectl run test --image=nginx:1.30-alpine --dry-run=server -n production
 # Rejected: the generated pod spec does not set the securityContext fields
 # 'restricted' requires (runAsNonRoot, allowPrivilegeEscalation=false,
 # capabilities.drop=[ALL], seccompProfile). PSA never inspects the image USER.</code></pre>
 
-    <h3>Scenario 3: Securing a Multi-Tenant Cluster</h3>
+    <h3 id="scenario-3-securing-a-multi-tenant-cluster">Scenario 3: Securing a Multi-Tenant Cluster</h3>
 
     <div class="card card-info">
         <p><strong>Problem:</strong> Multiple teams share one cluster. You need namespace-level isolation.</p>
@@ -811,12 +982,17 @@ spec:
   egress:
   - to:
     - podSelector: {}
-  - to:          # Allow DNS
+  - to:          # Allow DNS to CoreDNS only
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
     ports:
     - protocol: UDP
+      port: 53
+    - protocol: TCP    # DNS falls back to TCP for large or truncated replies
       port: 53
 ---
 # 3. ResourceQuota -- prevent resource hogging

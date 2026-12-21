@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ArgoCD &amp; GitOps - DevOps/SRE Reference</title>
+    <meta name="description" content="Argo CD GitOps guide: install, Application spec, sync waves and hooks, ApplicationSets, RBAC, 3.x defaults, scaling, and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/argocd-gitops.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="ArgoCD &amp; GitOps">
+    <meta property="og:description" content="Argo CD GitOps guide: install, Application spec, sync waves and hooks, ApplicationSets, RBAC, 3.x defaults, scaling, and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/argocd-gitops.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,20 +23,19 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Kubernetes Advanced</a> &gt; ArgoCD &amp; GitOps
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">ArgoCD &amp; GitOps</span></nav>
 
         <h1>ArgoCD &amp; GitOps</h1>
         <p class="subtitle">Declarative, Git-centric continuous delivery for Kubernetes with automated reconciliation</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Argo CD 3.6</p>
 
         <!-- ============================================ -->
         <!-- 1. GitOps Principles -->
         <!-- ============================================ -->
-        <h2>1. GitOps Principles</h2>
+        <h2 id="gitops-principles">1. GitOps Principles</h2>
 
         <div class="card card-info">
-            <h4>The Four GitOps Principles</h4>
+            <h3 id="the-four-gitops-principles" class="heading-sm">The Four GitOps Principles</h3>
             <ol>
                 <li><strong>Declarative:</strong> The entire system is described declaratively (YAML manifests, Helm charts, Kustomize).</li>
                 <li><strong>Versioned and Immutable:</strong> The desired state is stored in Git, providing a complete audit trail and single source of truth.</li>
@@ -36,7 +44,7 @@
             </ol>
         </div>
 
-        <h3>Push vs Pull Deployment</h3>
+        <h3 id="push-vs-pull-deployment">Push vs Pull Deployment</h3>
 
         <div class="diagram">
             <div class="diagram-label">Push-Based vs Pull-Based Deployment</div>
@@ -101,7 +109,7 @@ Advantages of Pull-Based:
         <!-- ============================================ -->
         <!-- 2. ArgoCD Architecture -->
         <!-- ============================================ -->
-        <h2>2. ArgoCD Architecture</h2>
+        <h2 id="argocd-architecture">2. ArgoCD Architecture</h2>
 
         <div class="diagram">
             <div class="diagram-label">ArgoCD Internal Architecture</div>
@@ -146,8 +154,9 @@ Advantages of Pull-Based:
 
 How It Works (5 Steps):
   1. Developer pushes manifest changes to Git
-  2. Repo Server detects changes (polls every 3min or webhook)
-  3. Repo Server generates final manifests (Helm/Kustomize/plain)
+  2. Application Controller refreshes the app: every ~2-3 min
+     (timeout.reconciliation 120s + up to 60s jitter) or at once on a Git webhook
+  3. Repo Server clones the repo and renders final manifests (Helm/Kustomize/plain)
   4. Application Controller compares desired state vs live cluster state
   5. If out-of-sync: auto-sync (if enabled) or manual sync via UI/CLI
 </pre>
@@ -155,7 +164,7 @@ How It Works (5 Steps):
 
         <div class="grid-2">
             <div class="card">
-                <h4>API Server</h4>
+                <h3 id="api-server" class="heading-sm">API Server</h3>
                 <ul>
                     <li>Exposes REST and gRPC API</li>
                     <li>Serves Web UI</li>
@@ -165,7 +174,7 @@ How It Works (5 Steps):
                 </ul>
             </div>
             <div class="card">
-                <h4>Application Controller</h4>
+                <h3 id="application-controller" class="heading-sm">Application Controller</h3>
                 <ul>
                     <li>Core reconciliation engine</li>
                     <li>Continuously monitors Application resources</li>
@@ -179,21 +188,23 @@ How It Works (5 Steps):
         <!-- ============================================ -->
         <!-- 3. Installation -->
         <!-- ============================================ -->
-        <h2>3. Installation</h2>
+        <h2 id="installation">3. Installation</h2>
 
         <div class="card">
-            <h4>Quick Install (Non-HA)</h4>
+            <h3 id="quick-install-non-ha" class="heading-sm">Quick Install (Non-HA)</h3>
             <div class="cmd">kubectl create namespace argocd</div>
-            <div class="cmd">kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml</div>
+            <div class="cmd">kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml</div>
+            <p><code>--server-side</code> is required: the ApplicationSet CRD is larger than the 262,144-byte <code>last-applied-configuration</code> annotation that client-side apply writes, so a plain <code>kubectl apply</code> fails. <code>--force-conflicts</code> lets later upgrades take ownership of fields. Pin a release tag (v3.6.7 as of December 2026) rather than <code>stable</code>, so a re-run installs the same version.</p>
         </div>
 
         <div class="card">
-            <h4>HA Install (Production)</h4>
+            <h3 id="ha-install-production" class="heading-sm">HA Install (Production)</h3>
             <div class="cmd">kubectl create namespace argocd</div>
-            <div class="cmd">kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/ha/install.yaml</div>
+            <div class="cmd">kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml</div>
+            <p>The HA manifests run several replicas of the API server and repo server plus Redis HA, spread with pod anti-affinity, so plan for at least 3 worker nodes. Helm alternative: chart <code>argo-cd</code> from <code>https://argoproj.github.io/argo-helm</code> (chart 10.20.12 ships Argo CD v3.6.6 as of December 2026).</p>
         </div>
 
-        <h3>CLI Setup</h3>
+        <h3 id="cli-setup">CLI Setup</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -206,32 +217,82 @@ brew install argocd
 
 # Linux
 curl -sSL -o argocd-linux-amd64 \
-  https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+  https://github.com/argoproj/argo-cd/releases/download/v3.6.7/argocd-linux-amd64
 sudo install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
 
 # Get initial admin password
 argocd admin initial-password -n argocd
 
-# Login
-argocd login localhost:8080 --username admin --password &lt;password&gt;
+# Login (through the port-forward below; --insecure because the
+# server's certificate is self-signed until you configure TLS)
+argocd login localhost:8080 --username admin --password &lt;password&gt; --insecure
 
 # Change default password immediately
 argocd account update-password
+
+# Then delete the bootstrap secret (it is not needed any more)
+kubectl -n argocd delete secret argocd-initial-admin-secret
 </pre>
         </div>
 
-        <h3>Accessing the UI</h3>
+        <h3 id="accessing-the-ui">Accessing the UI</h3>
 
         <div class="card">
             <div class="cmd">kubectl port-forward svc/argocd-server -n argocd 8080:443</div>
             <p>Access at <code>https://localhost:8080</code>. Default username: <code>admin</code>.</p>
-            <p>For production, expose via Ingress with TLS termination.</p>
+            <p>For production, expose via Ingress or a Gateway API HTTPRoute with TLS termination.</p>
+        </div>
+
+        <h3 id="what-changed-in-argo-cd-3-x">What Changed in Argo CD 3.x</h3>
+
+        <p>Argo CD 3.0 (2025) changed several defaults. Tutorials written for 2.x often miss them; 3.6 is current as of December 2026.</p>
+
+        <table>
+            <tr>
+                <th>Change</th>
+                <th>What it means</th>
+                <th>Opt back to 2.x behaviour</th>
+            </tr>
+            <tr>
+                <td>Annotation-based resource tracking</td>
+                <td>Managed resources carry <code>argocd.argoproj.io/tracking-id</code> instead of the <code>app.kubernetes.io/instance</code> label, so other tools that set that label no longer confuse Argo CD.</td>
+                <td><code>application.resourceTrackingMethod: label</code> in <code>argocd-cm</code></td>
+            </tr>
+            <tr>
+                <td>Logs RBAC enforced</td>
+                <td>Viewing pod logs needs an explicit <code>logs, get</code> policy (see the RBAC ConfigMap below).</td>
+                <td>None (the old flag was removed); grant <code>logs, get</code></td>
+            </tr>
+            <tr>
+                <td>Fine-grained <code>update</code>/<code>delete</code></td>
+                <td><code>update</code> and <code>delete</code> on an application no longer cover its resources; grant <code>update/*</code> or <code>delete/*</code> for those.</td>
+                <td><code>server.rbac.disableApplicationFineGrainedRBACInheritance: "false"</code></td>
+            </tr>
+            <tr>
+                <td>Default <code>resource.exclusions</code></td>
+                <td>High-churn kinds (Endpoints, EndpointSlice, Lease, review and report objects, cert-manager CertificateRequest, some Cilium and Kyverno kinds) are not watched.</td>
+                <td>Edit or remove the exclusions in <code>argocd-cm</code></td>
+            </tr>
+            <tr>
+                <td>Status ignored in diffs</td>
+                <td>Differences in <code>.status</code> are ignored for all resources, not only CRDs.</td>
+                <td><code>ignoreResourceStatusField: crd</code> under <code>resource.compareoptions</code></td>
+            </tr>
+            <tr>
+                <td>Repositories only as Secrets</td>
+                <td>Repository config in <code>argocd-cm</code> was removed; declare repos as Secrets labelled <code>argocd.argoproj.io/secret-type: repository</code>.</td>
+                <td>None</td>
+            </tr>
+        </table>
+
+        <div class="card card-warning">
+            <p><strong>Upgrading from 2.x with <code>ApplyOutOfSyncOnly=true</code>:</strong> after the switch to annotation tracking, sync every Application once. Otherwise a resource deleted from Git in the first sync is not recognised as managed and is not pruned.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 4. Application YAML -->
         <!-- ============================================ -->
-        <h2>4. Application Manifest</h2>
+        <h2 id="application-manifest">4. Application Manifest</h2>
 
         <div class="code-block">
             <div class="code-header">
@@ -294,6 +355,7 @@ spec:
       - PruneLast=true           # Prune after all other syncs
       - ApplyOutOfSyncOnly=true  # Only sync changed resources
       - ServerSideApply=true     # Use server-side apply
+      - RespectIgnoreDifferences=true  # Also skip ignored fields when syncing
     retry:
       limit: 5
       backoff:
@@ -301,7 +363,11 @@ spec:
         factor: 2
         maxDuration: 3m
 
-  # Health checks & status
+  # Diff customization: fields Argo CD should not treat as drift.
+  # ignoreDifferences alone only hides the diff; a sync would still apply
+  # replicas from Git and reset the HPA. RespectIgnoreDifferences=true (above)
+  # keeps the live value during sync (once the resource exists). Simpler
+  # still: leave spec.replicas out of the Git manifest when an HPA owns it.
   ignoreDifferences:
     - group: apps
       kind: Deployment
@@ -314,7 +380,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Key Fields Explained</h3>
+        <h3 id="key-fields-explained">Key Fields Explained</h3>
 
         <table>
             <tr>
@@ -354,13 +420,83 @@ spec:
             </tr>
         </table>
 
+        <h3 id="multi-source-applications-and-the-source-hydrator">Multi-Source Applications and the Source Hydrator</h3>
+
+        <p>An Application can take its manifests from more than one source with <code>spec.sources</code> (a list) instead of <code>spec.source</code>. The common use: a Helm chart from a chart repository with the values file from your own Git repo. A source with <code>ref</code> produces no manifests itself; its root becomes the <code>$values</code> variable.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">multi-source-application.yaml</span>
+                <span class="tag tag-blue">YAML</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus
+      targetRevision: 31.3.1
+      helm:
+        valueFiles:
+          - $values/monitoring/prometheus/values-prod.yaml
+    - repoURL: https://github.com/myorg/k8s-config.git
+      targetRevision: main
+      ref: values            # exposes this repo's root as $values
+</pre>
+        </div>
+
+        <ul>
+            <li><code>$values</code> may only start a value-file path, and the path is relative to the root of the <code>ref</code> source.</li>
+            <li>If two sources render the same resource, the last one wins (with a <code>RepeatedResourceWarning</code>).</li>
+            <li>It is not a way to group unrelated apps. Argo CD's docs say more than 2 or 3 sources usually means you want an ApplicationSet or App of Apps instead.</li>
+        </ul>
+
+        <p><strong>Source Hydrator</strong> (beta since Argo CD 3.5) implements the <em>rendered manifests</em> pattern: Argo CD renders the "dry" source (Helm, Kustomize) and commits the plain YAML to a branch, then syncs from that branch. Reviewers see the exact manifests that will be applied, and a diff of a values change becomes a diff of real objects.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">hydrated-application.yaml</span>
+                <span class="tag tag-blue">YAML</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: my-app
+  sourceHydrator:
+    drySource:                       # what you edit
+      repoURL: https://github.com/myorg/k8s-manifests.git
+      path: apps/my-app/overlays/production
+      targetRevision: main
+    syncSource:                      # where rendered YAML is committed and synced from
+      targetBranch: environments/production
+      path: my-app                   # required; must not be the repo root
+    hydrateTo:                       # optional staging branch; something else
+      targetBranch: environments/production-next   # (a PR, a promoter) moves it on
+</pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- 5. App of Apps Pattern -->
         <!-- ============================================ -->
-        <h2>5. App of Apps Pattern</h2>
+        <h2 id="app-of-apps-pattern">5. App of Apps Pattern</h2>
 
         <div class="card card-info">
-            <h4>What is App of Apps?</h4>
+            <h3 id="what-is-app-of-apps" class="heading-sm">What is App of Apps?</h3>
             <p>A pattern where a "root" ArgoCD Application manages other Application manifests. The root app points to a Git directory containing Application YAML files, enabling declarative management of the entire application fleet from a single entry point.</p>
         </div>
 
@@ -373,18 +509,18 @@ spec:
                     | path: apps/       |
                     +---------+---------+
                               |
-              +---------------+---------------+
-              |               |               |
-    +---------v---+  +--------v----+  +-------v-----+
-    | App: frontend|  | App: backend|  | App: infra  |
-    | path: frontend/| | path: backend/| | path: infra/ |
-    +-------------+  +-------------+  +-------------+
-         |                  |                 |
-    +----v----+       +----v----+       +----v----+
-    | Deploy  |       | Deploy  |       | Ingress |
-    | Service |       | Service |       | CertMgr |
-    | Ingress |       | HPA     |       | Monitor |
-    +---------+       +---------+       +---------+
+              +---------------+------------------+
+              |               |                  |
+    +---------v-------+ +-----v----------+ +-----v--------+
+    | App: frontend   | | App: backend   | | App: infra   |
+    | path: frontend/ | | path: backend/ | | path: infra/ |
+    +--------+--------+ +-------+--------+ +------+-------+
+             |                  |                 |
+        +----v----+        +----v----+       +----v----+
+        | Deploy  |        | Deploy  |       | Ingress |
+        | Service |        | Service |       | CertMgr |
+        | Ingress |        | HPA     |       | Monitor |
+        +---------+        +---------+       +---------+
 
 Git Repository Layout:
   k8s-manifests/
@@ -465,10 +601,10 @@ spec:
         <!-- ============================================ -->
         <!-- 6. Sync Waves & Hooks -->
         <!-- ============================================ -->
-        <h2>6. Sync Waves &amp; Hooks</h2>
+        <h2 id="sync-waves-hooks">6. Sync Waves &amp; Hooks</h2>
 
         <div class="card">
-            <h4>Ordering Deployments</h4>
+            <h3 id="ordering-deployments" class="heading-sm">Ordering Deployments</h3>
             <p>Sync waves allow you to control the order in which resources are applied. Lower wave numbers sync first. Resources within the same wave are synced together. Hooks allow running Jobs at specific phases.</p>
         </div>
 
@@ -497,7 +633,15 @@ Hook Phases:
   PostSync -> After successful sync and healthy resources
   SyncFail -> If the sync operation fails
   Skip     -> Skip this resource during sync
+  PreDelete  -> Before the Application's resources are deleted
+                (only when the whole Application is deleted, not on prune)
+  PostDelete -> After all of the Application's resources are deleted (v2.10+)
 </pre>
+        </div>
+
+        <div class="card card-info">
+            <h3 id="how-waves-progress" class="heading-sm">How waves progress</h3>
+            <p>Argo CD applies the lowest wave that is still out of sync or unhealthy, waits until every resource in it is <strong>healthy</strong>, then moves to the next wave (with a 2-second pause, <code>ARGOCD_SYNC_WAVE_DELAY</code>). A resource marked <code>argocd.argoproj.io/sync-options: SkipHealthCheck=true</code> counts as done as soon as it is applied. For canary or blue-green rollouts with metric analysis, waves are not enough: see <a href="progressive-delivery.html">Progressive Delivery</a> (Argo Rollouts, Flagger).</p>
         </div>
 
         <div class="code-block">
@@ -561,7 +705,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Hooks Example</h3>
+        <h3 id="hooks-example">Hooks Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -575,7 +719,9 @@ metadata:
   name: db-migrate
   annotations:
     argocd.argoproj.io/hook: PreSync
-    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+    # BeforeHookCreation: a failed Job with this fixed name is kept for
+    # debugging, then deleted before the next sync re-creates it
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
 spec:
   template:
     spec:
@@ -598,13 +744,13 @@ metadata:
   name: smoke-test
   annotations:
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
 spec:
   template:
     spec:
       containers:
         - name: test
-          image: curlimages/curl:latest
+          image: curlimages/curl:8.24.0
           command:
             - sh
             - -c
@@ -617,13 +763,21 @@ spec:
 </pre>
         </div>
 
+        <div class="card card-warning">
+            <h4>Hook cleanup rules</h4>
+            <ul>
+                <li>With no <code>hook-delete-policy</code>, Argo CD assumes <code>BeforeHookCreation</code>. With <code>HookSucceeded</code> alone, a failed Job with a fixed <code>metadata.name</code> stays behind and blocks the next run. Add <code>BeforeHookCreation</code>, or use <code>metadata.generateName</code> so every sync creates a new Job.</li>
+                <li>Clean up hooks with the delete-policy annotation, not <code>ttlSecondsAfterFinished</code>: Argo CD reads the Job to learn the result, and if Kubernetes deletes it first the sync can wait for a hook that no longer exists.</li>
+            </ul>
+        </div>
+
         <!-- ============================================ -->
         <!-- 7. Multi-Cluster -->
         <!-- ============================================ -->
-        <h2>7. Multi-Cluster Management</h2>
+        <h2 id="multi-cluster-management">7. Multi-Cluster Management</h2>
 
         <div class="card">
-            <h4>Adding External Clusters</h4>
+            <h3 id="adding-external-clusters" class="heading-sm">Adding External Clusters</h3>
             <p>ArgoCD can manage multiple Kubernetes clusters from a single control plane. Cluster credentials are stored as Secrets in the ArgoCD namespace.</p>
             <div class="cmd">argocd cluster add my-staging-context --name staging</div>
             <div class="cmd">argocd cluster add my-production-context --name production</div>
@@ -683,17 +837,44 @@ Strategy:
 </pre>
         </div>
 
+        <h3 id="scaling-argo-cd">Scaling Argo CD</h3>
+
+        <p>One Argo CD instance usually hits limits in two places: the <strong>application controller</strong> (memory and CPU grow with clusters and resources watched) and the <strong>repo server</strong> (CPU while rendering Helm and Kustomize).</p>
+
+        <table>
+            <tr>
+                <th>Bottleneck</th>
+                <th>Lever</th>
+                <th>Notes</th>
+            </tr>
+            <tr>
+                <td>Controller memory/CPU</td>
+                <td>Shard clusters across controller replicas: raise the <code>argocd-application-controller</code> StatefulSet replicas and set <code>ARGOCD_CONTROLLER_REPLICAS</code> to the same number</td>
+                <td>Sharding is per cluster, so one huge cluster still lands on one shard. Algorithm via <code>controller.sharding.algorithm</code> in <code>argocd-cmd-params-cm</code>: <code>legacy</code>, or the experimental <code>round-robin</code> and <code>consistent-hashing</code>. A cluster Secret can pin a <code>shard</code>.</td>
+            </tr>
+            <tr>
+                <td>Repo server rendering</td>
+                <td>More repo-server replicas; <code>--parallelismlimit</code> caps concurrent renders to avoid OOM kills</td>
+                <td>Rendered manifests are cached in Redis. Tools time out after 90 s (<code>ARGOCD_EXEC_TIMEOUT</code>). Use Git webhooks instead of shortening the poll interval.</td>
+            </tr>
+            <tr>
+                <td>Hub reaching many clusters</td>
+                <td><a href="https://argocd-agent.readthedocs.io/">argocd-agent</a>: an agent in each workload cluster connects back to a central hub</td>
+                <td>The control plane needs no network path or credentials into each cluster, and reconciliation runs locally. As of December 2026 the project describes itself as in active development with a stable core.</td>
+            </tr>
+        </table>
+
         <!-- ============================================ -->
         <!-- 8. ApplicationSets -->
         <!-- ============================================ -->
-        <h2>8. ApplicationSets</h2>
+        <h2 id="applicationsets">8. ApplicationSets</h2>
 
         <div class="card card-info">
-            <h4>What are ApplicationSets?</h4>
+            <h3 id="what-are-applicationsets" class="heading-sm">What are ApplicationSets?</h3>
             <p>ApplicationSets automate the generation of ArgoCD Applications using templates and generators. Instead of writing one Application YAML per service/cluster/environment, you define a template that generates many Applications dynamically.</p>
         </div>
 
-        <h3>Generator Types</h3>
+        <h3 id="generator-types">Generator Types</h3>
 
         <table>
             <tr>
@@ -733,7 +914,7 @@ Strategy:
             </tr>
         </table>
 
-        <h3>List Generator</h3>
+        <h3 id="list-generator">List Generator</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -786,7 +967,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Git Directory Generator</h3>
+        <h3 id="git-directory-generator">Git Directory Generator</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -829,7 +1010,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Cluster Generator</h3>
+        <h3 id="cluster-generator">Cluster Generator</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -873,10 +1054,10 @@ spec:
         <!-- ============================================ -->
         <!-- 9. RBAC in ArgoCD -->
         <!-- ============================================ -->
-        <h2>9. RBAC in ArgoCD</h2>
+        <h2 id="rbac-in-argocd">9. RBAC in ArgoCD</h2>
 
         <div class="card">
-            <h4>Projects as RBAC Boundaries</h4>
+            <h3 id="projects-as-rbac-boundaries" class="heading-sm">Projects as RBAC Boundaries</h3>
             <p>ArgoCD <strong>Projects</strong> restrict what applications can do: which repos they can access, which clusters/namespaces they can deploy to, and which resource kinds are allowed.</p>
         </div>
 
@@ -906,14 +1087,15 @@ spec:
     - server: https://staging-api.example.com:6443
       namespace: 'backend-*'
 
-  # Deny deploying to these namespaces
+  # Deny these namespaced resource kinds (denylist; "Blacklist" and
+  # "Whitelist" are Argo CD's own field names)
   namespaceResourceBlacklist:
     - group: ''
       kind: ResourceQuota
     - group: ''
       kind: LimitRange
 
-  # Only allow these resource types
+  # Only allow these resource kinds (allowlist)
   namespaceResourceWhitelist:
     - group: 'apps'
       kind: Deployment
@@ -950,7 +1132,7 @@ spec:
 </pre>
         </div>
 
-        <h3>RBAC Policy ConfigMap</h3>
+        <h3 id="rbac-policy-configmap">RBAC Policy ConfigMap</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -990,10 +1172,10 @@ data:
         <!-- ============================================ -->
         <!-- 10. Notifications -->
         <!-- ============================================ -->
-        <h2>10. Notifications</h2>
+        <h2 id="notifications">10. Notifications</h2>
 
         <div class="card">
-            <h4>ArgoCD Notifications</h4>
+            <h3 id="argocd-notifications" class="heading-sm">ArgoCD Notifications</h3>
             <p>ArgoCD Notifications monitors applications and sends alerts on state changes. Supports Slack, email, webhook, Grafana, GitHub, Teams, and more.</p>
         </div>
 
@@ -1090,7 +1272,7 @@ spec:
         <!-- ============================================ -->
         <!-- 11. ArgoCD vs Flux -->
         <!-- ============================================ -->
-        <h2>11. ArgoCD vs Flux</h2>
+        <h2 id="argocd-vs-flux">11. ArgoCD vs Flux</h2>
 
         <table>
             <tr>
@@ -1158,7 +1340,7 @@ spec:
         <!-- ============================================ -->
         <!-- 12. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>12. Interview Q&A</h2>
+        <h2 id="interview-q-a">12. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What are the benefits of GitOps over traditional CI/CD?</div>
@@ -1170,14 +1352,14 @@ spec:
         <div class="qa">
             <div class="q">Q2: Explain the ArgoCD sync process from commit to deployment.</div>
             <div class="a">
-                <p>1) Developer pushes to Git (or webhook triggers). 2) ArgoCD Repo Server clones the repo and generates manifests (Helm template, Kustomize build, or plain YAML). 3) Application Controller compares the generated "desired state" against the live cluster state via Kubernetes API. 4) If differences exist, the app is marked "OutOfSync." 5) If auto-sync is enabled (or manual sync triggered), the controller applies the manifests to the cluster. 6) Health checks run to verify the deployment succeeded. 7) Status transitions to "Synced" and "Healthy" (or "Degraded" on failure).</p>
+                <p>1) Developer pushes to Git; the Application Controller picks it up on its next refresh (every ~120 s + up to 60 s jitter) or at once if a Git webhook is configured. 2) ArgoCD Repo Server clones the repo and generates manifests (Helm template, Kustomize build, or plain YAML). 3) Application Controller compares the generated "desired state" against the live cluster state via Kubernetes API. 4) If differences exist, the app is marked "OutOfSync." 5) If auto-sync is enabled (or manual sync triggered), the controller applies the manifests to the cluster. 6) Health checks run to verify the deployment succeeded. 7) Status transitions to "Synced" and "Healthy" (or "Degraded" on failure).</p>
             </div>
         </div>
 
         <div class="qa">
             <div class="q">Q3: How does ArgoCD detect drift, and what happens when it does?</div>
             <div class="a">
-                <p>ArgoCD continuously (every ~3 minutes by default) compares the live cluster state against the desired state from Git. It computes a structured diff of all managed resources. When drift is detected: 1) The application status changes to "OutOfSync." 2) The UI/CLI shows exactly which resources differ and what changed. 3) If <code>selfHeal: true</code> is configured, ArgoCD automatically reverts the drift by reapplying the Git state. 4) If self-heal is disabled, it alerts and waits for manual sync. The <code>ignoreDifferences</code> field allows excluding expected diffs (like HPA-managed replica counts).</p>
+                <p>Two loops feed the comparison. <strong>Live state</strong> is watched through the Kubernetes API, so a manual change is seen within seconds. <strong>Desired state</strong> is refreshed from Git every ~120 s plus up to 60 s jitter (<code>timeout.reconciliation</code>), or at once via a webhook. The controller computes a structured diff of all managed resources. When drift is detected: 1) The application status changes to "OutOfSync." 2) The UI/CLI shows exactly which resources differ and what changed. 3) If <code>selfHeal: true</code> is configured, ArgoCD automatically reverts the drift by reapplying the Git state (after a 5-second self-heal timeout by default). 4) If self-heal is disabled, it alerts and waits for manual sync. The <code>ignoreDifferences</code> field allows excluding expected diffs (like HPA-managed replica counts); add the <code>RespectIgnoreDifferences=true</code> sync option so a sync does not overwrite those fields either.</p>
             </div>
         </div>
 
@@ -1205,7 +1387,7 @@ spec:
         <div class="qa">
             <div class="q">Q7: How do you handle secrets in a GitOps workflow?</div>
             <div class="a">
-                <p>Since secrets can't be stored as plaintext in Git, common approaches: 1) <strong>Sealed Secrets</strong>: Encrypt secrets with a cluster-specific public key; only the cluster can decrypt. 2) <strong>SOPS + age/KMS</strong>: Encrypt YAML values in-place; decrypt during ArgoCD sync via a plugin. 3) <strong>External Secrets Operator</strong>: CRD syncs secrets from external stores (AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager) into Kubernetes Secrets. 4) <strong>Vault Agent Injector</strong>: Sidecar injects secrets from HashiCorp Vault at runtime. Best practice: External Secrets Operator for production (secrets stay in a dedicated secrets manager, not in Git at all).</p>
+                <p>Since secrets can't be stored as plaintext in Git, common approaches: 1) <strong>Sealed Secrets</strong>: Encrypt secrets with a cluster-specific public key; only the cluster can decrypt. 2) <strong>SOPS + age/KMS</strong>: Encrypt YAML values in-place. Decrypting them inside Argo CD (a plugin at manifest generation) is something Argo CD's docs strongly discourage: the plaintext lands in the repo-server and its Redis cache. Decrypt on the destination side instead (Flux's SOPS support or an in-cluster operator). 3) <strong>External Secrets Operator</strong>: CRD syncs secrets from external stores (AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager) into Kubernetes Secrets. 4) <strong>Vault Agent Injector</strong>: Sidecar injects secrets from HashiCorp Vault at runtime. Best practice: External Secrets Operator for production (secrets stay in a dedicated secrets manager, not in Git at all). More in <a href="../devops/secrets-management.html">Secrets Management</a>.</p>
             </div>
         </div>
 
@@ -1219,7 +1401,7 @@ spec:
         <!-- ============================================ -->
         <!-- 13. Scenarios -->
         <!-- ============================================ -->
-        <h2>13. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">13. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1240,7 +1422,7 @@ spec:
                     <span><strong>Common causes:</strong></span>
                 </div>
                 <ul>
-                    <li><strong>HPA modifying replicas:</strong> Add to <code>ignoreDifferences</code></li>
+                    <li><strong>HPA modifying replicas:</strong> Add to <code>ignoreDifferences</code> with <code>RespectIgnoreDifferences=true</code>, or remove <code>spec.replicas</code> from Git</li>
                     <li><strong>Mutating webhooks:</strong> Cluster adds fields (annotations, labels) not in Git</li>
                     <li><strong>Default values:</strong> Kubernetes API server adds defaults not in your manifest</li>
                     <li><strong>Resource conflicts:</strong> Another controller (Istio, cert-manager) modifying resources</li>
@@ -1255,6 +1437,9 @@ spec:
                     <div class="code-header"><span class="filename">Ignore HPA-managed replicas</span></div>
 <pre>
 spec:
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true   # without it, a sync still resets replicas
   ignoreDifferences:
     - group: apps
       kind: Deployment
@@ -1307,15 +1492,16 @@ spec:
                 </div>
                 <div class="cmd">git revert HEAD</div>
                 <div class="cmd">git push origin main</div>
-                <p>ArgoCD will automatically sync to the reverted state (if auto-sync enabled).</p>
+                <p>ArgoCD will automatically sync to the reverted state (if auto-sync enabled). This is the preferred rollback: Git stays the source of truth. Note that automated sync does not retry a commit whose sync already failed, so the new revert commit is what unblocks it.</p>
 
                 <div class="scenario-step">
                     <span class="step-num">5.</span>
-                    <span><strong>Or rollback via ArgoCD CLI:</strong></span>
+                    <span><strong>Or rollback via ArgoCD CLI</strong> (only with automated sync turned off: Argo CD refuses a rollback while it is on):</span>
                 </div>
+                <div class="cmd">argocd app set my-app --sync-policy none</div>
                 <div class="cmd">argocd app history my-app</div>
-                <div class="cmd">argocd app rollback my-app &lt;revision-id&gt;</div>
-                <p><em>Note: ArgoCD rollback is temporary - next sync will override. Fix in Git for permanent rollback.</em></p>
+                <div class="cmd">argocd app rollback my-app 41</div>
+                <p>Here <code>41</code> is an ID from the <code>history</code> output. The app now runs the old revision and shows OutOfSync against Git. Fix or revert Git, then turn automated sync back on (<code>argocd app set my-app --sync-policy automated</code>); until then nothing from Git is deployed. For automated, metric-driven rollback, see <a href="progressive-delivery.html">Progressive Delivery</a>.</p>
             </div>
         </div>
 
@@ -1327,12 +1513,14 @@ spec:
             <div class="scenario-body">
                 <p><strong>Situation:</strong> You need to deploy applications that require database passwords, API keys, and TLS certificates, but cannot store secrets in plaintext in Git.</p>
 
-                <h4>Option 1: Sealed Secrets</h4>
+                <h3 id="option-1-sealed-secrets" class="heading-sm">Option 1: Sealed Secrets</h3>
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
                     <span><strong>Install Sealed Secrets controller</strong> in the cluster.</span>
                 </div>
-                <div class="cmd">kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/download/v0.24.0/controller.yaml</div>
+                <div class="cmd">helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets</div>
+                <div class="cmd">helm install sealed-secrets sealed-secrets/sealed-secrets -n kube-system --version 2.22.0 --set-string fullnameOverride=sealed-secrets-controller</div>
+                <p>Chart 2.22.0 installs controller v0.41.2 (December 2026). The <code>fullnameOverride</code> keeps the controller name <code>kubeseal</code> looks for by default.</p>
                 <div class="scenario-step">
                     <span class="step-num">2.</span>
                     <span><strong>Encrypt the secret locally</strong> (only the cluster can decrypt):</span>
@@ -1343,7 +1531,7 @@ spec:
                     <span><strong>Commit sealed-secret.yaml</strong> to Git. ArgoCD deploys it; the controller decrypts it in-cluster.</span>
                 </div>
 
-                <h4>Option 2: External Secrets Operator (Recommended for Production)</h4>
+                <h3 id="option-2-external-secrets-operator-recommended-for-productio" class="heading-sm">Option 2: External Secrets Operator (Recommended for Production)</h3>
 
                 <div class="code-block">
                     <div class="code-header"><span class="filename">external-secret.yaml</span><span class="tag tag-blue">YAML</span></div>
@@ -1373,19 +1561,19 @@ spec:
 </pre>
                 </div>
 
-                <h4>Option 3: SOPS with ArgoCD</h4>
+                <h3 id="option-3-sops-with-argocd" class="heading-sm">Option 3: SOPS with ArgoCD</h3>
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
-                    <span>Configure ArgoCD with a SOPS decryption plugin (via <code>kustomize-sops</code> or Helm Secrets).</span>
+                    <span>Configure ArgoCD with a SOPS decryption plugin (via <code>kustomize-sops</code> or Helm Secrets). Argo CD's own docs strongly caution against this: decrypted Secrets are cached in plaintext in Redis and are readable through the repo-server API, and secret changes ship with unrelated syncs. Prefer destination-side tools (External Secrets Operator, Sealed Secrets, or SOPS decrypted by Flux or an in-cluster operator).</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">2.</span>
                     <span>Encrypt secrets in-place with SOPS before committing:</span>
                 </div>
-                <div class="cmd">sops --encrypt --age age1... secret.yaml > secret.enc.yaml</div>
+                <div class="cmd">sops --encrypt --age age1... secret.yaml &gt; secret.enc.yaml</div>
                 <div class="scenario-step">
                     <span class="step-num">3.</span>
-                    <span>ArgoCD decrypts during manifest generation before applying to the cluster.</span>
+                    <span>ArgoCD decrypts during manifest generation before applying to the cluster (the pattern the warning above refers to).</span>
                 </div>
             </div>
         </div>

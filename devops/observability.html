@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Observability Deep Dive - DevOps/SRE Reference</title>
+    <meta name="description" content="Observability in practice: Prometheus 3 metrics and PromQL, cardinality control, structured logs, OpenTelemetry tracing, and SLO burn-rate alerting.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/observability.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Observability Deep Dive">
+    <meta property="og:description" content="Observability in practice: Prometheus 3 metrics and PromQL, cardinality control, structured logs, OpenTelemetry tracing, and SLO burn-rate alerting.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/observability.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,20 +23,19 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / Observability
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Observability</span></nav>
 
         <h1>Observability Deep Dive</h1>
         <p class="subtitle">Metrics, Logs, Traces - understanding system behavior through comprehensive telemetry</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Prometheus 3.17 · Alertmanager 0.35 · Grafana 13.4 · OpenTelemetry Collector 0.167 · Prometheus Operator 0.96</p>
 
         <!-- ============================================ -->
         <!-- 1. Three Pillars -->
         <!-- ============================================ -->
-        <h2>1. Three Pillars of Observability</h2>
+        <h2 id="three-pillars-of-observability">1. Three Pillars of Observability</h2>
 
         <div class="card card-info">
-            <h4>Observability vs Monitoring</h4>
+            <h3 id="observability-vs-monitoring" class="heading-sm">Observability vs Monitoring</h3>
             <p><strong>Monitoring</strong> tells you WHEN something is wrong (predefined checks). <strong>Observability</strong> lets you ask WHY it is wrong (explore unknown unknowns). Observability is a property of your system: can you understand its internal state from external outputs?</p>
         </div>
 
@@ -72,20 +80,20 @@
 
         <div class="grid-2">
             <div class="card">
-                <h4>Metrics</h4>
+                <h3 id="metrics-2" class="heading-sm">Metrics</h3>
                 <p><strong>Strengths:</strong> Cheap to store, fast to query, great for alerting and dashboards</p>
                 <p><strong>Weakness:</strong> Low cardinality - cannot tell you about a specific request</p>
                 <p><strong>Storage:</strong> Time-series databases (Prometheus, Mimir, Thanos)</p>
             </div>
             <div class="card">
-                <h4>Logs</h4>
+                <h3 id="logs-2" class="heading-sm">Logs</h3>
                 <p><strong>Strengths:</strong> Detailed context, can be searched, supports high cardinality</p>
                 <p><strong>Weakness:</strong> Expensive to store/index at scale, can be noisy</p>
                 <p><strong>Storage:</strong> Loki, Elasticsearch, CloudWatch Logs</p>
             </div>
         </div>
         <div class="card">
-            <h4>Traces</h4>
+            <h3 id="traces-2" class="heading-sm">Traces</h3>
             <p><strong>Strengths:</strong> Shows causality across services, pinpoints exact bottleneck</p>
             <p><strong>Weakness:</strong> Sampling needed at scale, instrumentation overhead</p>
             <p><strong>Storage:</strong> Jaeger, Tempo, X-Ray, Zipkin</p>
@@ -94,9 +102,9 @@
         <!-- ============================================ -->
         <!-- 2. Metrics -->
         <!-- ============================================ -->
-        <h2>2. Metrics</h2>
+        <h2 id="metrics">2. Metrics</h2>
 
-        <h3>Metric Types</h3>
+        <h3 id="metric-types">Metric Types</h3>
 
         <table>
             <thead>
@@ -124,7 +132,7 @@
                     <td><strong>Histogram</strong></td>
                     <td>Counts observations in configurable buckets</td>
                     <td>Distributions (latency, size)</td>
-                    <td><code>request_duration_seconds</code> with buckets [0.01, 0.05, 0.1, 0.5, 1]</td>
+                    <td><code>request_duration_seconds</code> with buckets [0.01, 0.05, 0.1, 0.3, 0.5, 1] (include a bucket at each SLO threshold, here 300ms)</td>
                 </tr>
                 <tr>
                     <td><strong>Summary</strong></td>
@@ -144,7 +152,7 @@
             </ul>
         </div>
 
-        <h3>PromQL Examples</h3>
+        <h3 id="promql-examples">PromQL Examples</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -156,6 +164,8 @@
 rate(http_requests_total[5m])
 
 # Error rate as percentage
+# (the status-code label name depends on the client library: this handbook uses
+#  status; Go's promhttp uses code. Check /metrics and match it.)
 sum(rate(http_requests_total{status=~"5.."}[5m]))
   / sum(rate(http_requests_total[5m])) * 100
 
@@ -170,12 +180,23 @@ histogram_quantile(0.99,
 # CPU usage per pod (container metrics from cAdvisor)
 sum(rate(container_cpu_usage_seconds_total{namespace="production"}[5m])) by (pod)
 
-# Memory usage percentage
-container_memory_usage_bytes / container_spec_memory_limit_bytes * 100
+# Memory usage as % of limit, per container
+# working_set (not usage_bytes, which includes reclaimable page cache) is what the
+# OOM killer and kubelet eviction act on; container!="" drops pod-level series;
+# "> 0" skips containers with no limit (limit 0 would give +Inf)
+sum by (namespace, pod, container) (container_memory_working_set_bytes{container!=""})
+  / sum by (namespace, pod, container) (container_spec_memory_limit_bytes{container!=""} > 0) * 100
 
-# Availability (successful requests / total)
-sum(rate(http_requests_total{status!~"5.."}[30d]))
-  / sum(rate(http_requests_total[30d])) * 100
+# Availability over 30 days: do not run rate(...[30d]) on raw series.
+# Prometheus keeps 15 days by default (--storage.tsdb.retention.time), so it would
+# silently cover about 15 days, and it scans every sample. Instead record a
+# 5m ratio and average it on long-term storage (Thanos, Mimir) that keeps 30d:
+#   record: job:availability:ratio_rate5m
+#   expr: sum by (job) (rate(http_requests_total{status!~"5.."}[5m]))
+#           / sum by (job) (rate(http_requests_total[5m]))
+avg_over_time(job:availability:ratio_rate5m[30d]) * 100
+# (averaging 5m ratios weights quiet periods like busy ones; for an exact
+#  request-weighted figure, record the two rates separately and divide their sums)
 
 # Burn rate: how fast are we consuming error budget?
 # 1x = consuming at exactly SLO rate. 14.4x = 2% of 30-day budget in 1 hour (exhausted in ~2 days)
@@ -189,7 +210,93 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </pre>
         </div>
 
-        <h3>USE Method vs RED Method</h3>
+        <h3 id="cardinality-and-cost-control">Cardinality and Cost Control</h3>
+
+        <p>Every unique combination of label values is a separate time series, and Prometheus memory, disk and query cost grow with the number of series. A label such as <code>user_id</code>, <code>request_id</code> or a raw URL path (<code>/orders/83421</code>) can turn one metric into millions of series. Keep unbounded values in logs and traces, not in metric labels.</p>
+
+        <ul>
+            <li><strong>Label budget:</strong> agree a maximum series count per service and per metric; use route templates (<code>/orders/:id</code>), not raw paths.</li>
+            <li><strong>Find the explosion:</strong> the TSDB status page (Prometheus UI &gt; Status &gt; TSDB Status, or <code>/api/v1/status/tsdb</code>) lists the metrics and labels with the most series.</li>
+            <li><strong>Drop at scrape time:</strong> <code>metric_relabel_configs</code> removes series or labels before they are stored; <code>sample_limit</code> fails a scrape that suddenly exposes too many series instead of overloading Prometheus.</li>
+            <li><strong>Pre-aggregate:</strong> recording rules turn an expensive query (e.g. a per-pod latency histogram) into one cheap series per service for dashboards and alerts.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">prometheus.yml (excerpt)</span>
+                <span class="tag tag-blue">Prometheus</span>
+            </div>
+<pre>
+scrape_configs:
+  - job_name: order-service
+    sample_limit: 50000          # scrape fails if the target exposes more samples
+    static_configs:
+      - targets: ['order-service:8080']
+    metric_relabel_configs:
+      # Drop a high-cardinality metric nobody queries
+      - source_labels: [__name__]
+        regex: 'http_request_size_bytes_bucket'
+        action: drop
+      # Remove an unbounded label from every series
+      - regex: 'request_id'
+        action: labeldrop
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Find the biggest metrics (PromQL)</span>
+                <span class="tag tag-blue">PromQL</span>
+            </div>
+<pre>
+# Top 10 metric names by series count (expensive: run ad hoc, not on a dashboard)
+topk(10, count by (__name__) ({__name__=~".+"}))
+
+# Series per value of one label, to spot an unbounded label
+count by (path) (http_requests_total)
+</pre>
+        </div>
+
+        <h3 id="exemplars-and-native-histograms">Exemplars and Native Histograms</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Exemplars: from a metric to a trace</h4>
+                <p>An exemplar is a sample trace ID attached to a histogram bucket or counter. In Grafana, a latency spike shows dots you click to open the exact slow trace in Tempo or Jaeger.</p>
+                <ul>
+                    <li>The client library records the current span's trace ID with the observation and exposes it in the OpenMetrics format.</li>
+                    <li>As of Prometheus 3.17, exemplar storage is still a feature flag: <code>--enable-feature=exemplar-storage</code> (an in-memory ring buffer, about 100 bytes per exemplar).</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Native histograms</h4>
+                <p>A native histogram stores dynamic, exponential buckets in a single series instead of one series per <code>le</code> bucket. You get high resolution at any latency without choosing buckets in advance, and far fewer series.</p>
+                <ul>
+                    <li>Stable since Prometheus 3.8. From 3.9 the old <code>native-histograms</code> feature flag does nothing: set <code>scrape_native_histograms: true</code> (and <code>send_native_histograms</code> for remote write).</li>
+                    <li>Query them with the same functions, without <code>_bucket</code>: <code>histogram_quantile(0.99, sum(rate(request_duration_seconds[5m])))</code>.</li>
+                    <li>Classic <code>le="0.3"</code>-style SLO queries need a classic histogram; use <code>histogram_fraction(0, 0.3, ...)</code> with native ones.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="long-term-storage-and-high-availability">Long-Term Storage and High Availability</h3>
+
+        <p>A single Prometheus server keeps 15 days of data by default and is one process: if it is down, so are your alerts. Common patterns as of December 2026:</p>
+
+        <table>
+            <thead>
+                <tr><th>Pattern</th><th>How it works</th><th>Use when</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>HA pair</strong></td><td>Two identical Prometheus servers scrape the same targets; Alertmanager deduplicates their alerts (run Alertmanager as a 3-node cluster)</td><td>Alerting must survive one server failing</td></tr>
+                <tr><td><strong>remote_write</strong></td><td>Prometheus streams every sample to a long-term store (Mimir, Thanos Receive, Cortex, a managed service such as Amazon Managed Service for Prometheus)</td><td>Months of retention, global queries across clusters</td></tr>
+                <tr><td><strong>Agent mode</strong></td><td><code>prometheus --agent</code> scrapes and remote-writes only: no local querying, rules or alerts, small footprint</td><td>Many small clusters sending to one central store</td></tr>
+                <tr><td><strong>Thanos sidecar</strong></td><td>A sidecar uploads 2-hour TSDB blocks to object storage (S3, GCS); Thanos Query merges and deduplicates the HA pair</td><td>Cheap object-storage retention while keeping local Prometheus</td></tr>
+                <tr><td><strong>OTLP ingest</strong></td><td>Prometheus 3 accepts OTLP metrics directly (<code>--web.enable-otlp-receiver</code>, path <code>/api/v1/otlp/v1/metrics</code>)</td><td>Apps instrumented with OpenTelemetry that push instead of being scraped</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="use-method-vs-red-method">USE Method vs RED Method</h3>
 
         <table>
             <thead>
@@ -242,14 +349,14 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
         <!-- ============================================ -->
         <!-- 3. Logs -->
         <!-- ============================================ -->
-        <h2>3. Logs</h2>
+        <h2 id="logs">3. Logs</h2>
 
-        <h3>Structured vs Unstructured Logging</h3>
+        <h3 id="structured-vs-unstructured-logging">Structured vs Unstructured Logging</h3>
 
         <div class="grid-2">
             <div class="card card-warning">
                 <h4>Unstructured (Bad)</h4>
-                <pre>2024-01-15 10:23:45 ERROR Failed to process order 12345 for user john@example.com - timeout after 30s connecting to payment-service</pre>
+                <pre>2024-01-15 10:23:45 ERROR Failed to process order 12345 for user u_83421 - timeout after 30s connecting to payment-service</pre>
                 <p>Hard to parse, inconsistent format, difficult to search/filter programmatically.</p>
             </div>
             <div class="card card-success">
@@ -261,16 +368,17 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
   "trace_id": "abc123def456",
   "message": "Failed to process order",
   "order_id": "12345",
-  "user_id": "john@example.com",
+  "user_id": "u_83421",
   "error": "timeout",
   "dependency": "payment-service",
   "timeout_ms": 30000
 }</pre>
                 <p>Machine-parseable, filterable, correlatable via trace_id.</p>
+                <p>Log opaque IDs, not personal data: emails, names, tokens and card numbers in logs become a privacy and compliance problem (GDPR) because logs are widely readable and kept for a long time. Redact at the source, or drop the fields in the pipeline (Alloy, Fluent Bit or the OTel Collector).</p>
             </div>
         </div>
 
-        <h3>Log Levels</h3>
+        <h3 id="log-levels">Log Levels</h3>
 
         <table>
             <thead>
@@ -314,7 +422,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </tbody>
         </table>
 
-        <h3>Correlation IDs</h3>
+        <h3 id="correlation-ids">Correlation IDs</h3>
 
         <div class="card">
             <h4>How Correlation Works</h4>
@@ -326,7 +434,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </ul>
         </div>
 
-        <h3>Centralized Logging Architecture</h3>
+        <h3 id="centralized-logging-architecture">Centralized Logging Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">Centralized Logging Pipeline</div>
@@ -370,7 +478,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </pre>
         </div>
 
-        <h3>ELK vs Loki</h3>
+        <h3 id="elk-vs-loki">ELK vs Loki</h3>
 
         <table>
             <thead>
@@ -422,10 +530,10 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
         <!-- ============================================ -->
         <!-- 4. Traces -->
         <!-- ============================================ -->
-        <h2>4. Traces</h2>
+        <h2 id="traces">4. Traces</h2>
 
         <div class="card card-info">
-            <h4>Distributed Tracing Concepts</h4>
+            <h3 id="distributed-tracing-concepts" class="heading-sm">Distributed Tracing Concepts</h3>
             <ul>
                 <li><strong>Trace:</strong> The entire journey of a request through all services (identified by a unique trace ID)</li>
                 <li><strong>Span:</strong> A single unit of work within a trace (one service call, one DB query). Has start time, duration, metadata</li>
@@ -466,7 +574,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </pre>
         </div>
 
-        <h3>OpenTelemetry Architecture</h3>
+        <h3 id="opentelemetry-architecture">OpenTelemetry Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">OpenTelemetry (OTel) Architecture</div>
@@ -485,24 +593,26 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
   |  Receivers:  OTLP, Jaeger, Zipkin,      |
   |              Prometheus                  |
   |                                          |
-  |  Processors: Batch, Filter, Tail        |
-  |              Sampling, Attributes        |
+  |  Processors: Memory limiter, Filter,     |
+  |              Tail Sampling, Attributes   |
   |                                          |
-  |  Exporters:  Multiple backends          |
+  |  Exporters:  OTLP, Prometheus remote     |
+  |              write (batching built in)   |
   +---+----------------+----------------+---+
       |                |                |
       v                v                v
   +--------+    +-----------+    +----------+
   | Jaeger |    | Prometheus|    | Loki     |
-  | Tempo  |    | Mimir     |    |          |
-  |(Traces)|    | (Metrics) |    | (Logs)   |
+  | Tempo  |    | Mimir     |    | (native  |
+  |(Traces)|    | (Metrics) |    |  OTLP)   |
   +--------+    +-----------+    +----------+
 
   OTel SDK provides:
   - Auto-instrumentation (HTTP, gRPC, DB clients)
   - Manual instrumentation API
   - Context propagation (W3C TraceContext)
-  - Unified API for metrics, logs, and traces
+  - One API for traces, metrics and logs (logs maturity varies
+    by language; profiles is a fourth signal, in development)
             </pre>
         </div>
 
@@ -514,17 +624,27 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
                 <li><strong>Trace Timeline:</strong> Waterfall view showing span hierarchy and timing</li>
                 <li><strong>Span Details:</strong> Tags (metadata), logs (events), process info for each span</li>
                 <li><strong>Compare:</strong> Side-by-side comparison of two traces (find what changed)</li>
-                <li><strong>Sampling:</strong> Head-based (decide at start) or tail-based (decide at end, keeps errors/slow traces)</li>
             </ul>
+            <p>As of December 2026, Jaeger v2 (one <code>jaegertracing/jaeger</code> image) is built on the OpenTelemetry Collector; Jaeger v1 (separate agent, collector and query images) reached end of life on 2025-12-31.</p>
+        </div>
+
+        <div class="card card-info">
+            <h4>Collector Notes (December 2026)</h4>
+            <ul>
+                <li><strong>Sampling is configured in the SDK or the Collector, not in the UI.</strong> Head-based sampling decides at the start of a trace (SDK sampler, e.g. <code>parentbased_traceidratio</code>). Tail-based sampling decides after the trace completes (Collector <code>tail_sampling</code> processor, keeps errors and slow traces), so every span of a trace must reach the same Collector instance: put a <code>loadbalancing</code> exporter keyed on trace ID in front of the sampling tier.</li>
+                <li><strong>Batching moved to exporters.</strong> The <code>batch</code> processor was deprecated on 2026-11-24; enable <code>sending_queue.batch</code> on each exporter, or use the <code>queue_batch</code> processor when batching must happen before another processor.</li>
+                <li><strong>No Loki exporter.</strong> The contrib <code>lokiexporter</code> was removed; Loki 3.x ingests OTLP directly, so use the <code>otlphttp</code> exporter pointed at Loki.</li>
+            </ul>
+            <p>See also: <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> for SDKs, Collector agent vs gateway deployment, OTLP, Alloy and Prometheus 3 OTLP ingest.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 5. Alerting Strategy -->
         <!-- ============================================ -->
-        <h2>5. Alerting Strategy</h2>
+        <h2 id="alerting-strategy">5. Alerting Strategy</h2>
 
         <div class="card card-info">
-            <h4>Alert on Symptoms, Not Causes</h4>
+            <h3 id="alert-on-symptoms-not-causes" class="heading-sm">Alert on Symptoms, Not Causes</h3>
             <ul>
                 <li><strong>Symptom (Good):</strong> "Error rate > 1%" or "P99 latency > 500ms" -- user-facing impact</li>
                 <li><strong>Cause (Bad):</strong> "CPU > 80%" -- might not affect users at all</li>
@@ -532,7 +652,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </ul>
         </div>
 
-        <h3>SLO-Based Alerting with Burn Rate</h3>
+        <h3 id="slo-based-alerting-with-burn-rate">SLO-Based Alerting with Burn Rate</h3>
 
         <div class="card">
             <h4>Burn Rate Concept</h4>
@@ -546,7 +666,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             <p><strong>Example:</strong> SLO = 99.9%, observed error rate = 1.44% -> burn_rate = 0.0144 / 0.001 = 14.4x</p>
         </div>
 
-        <h3>Multi-Window Burn Rate Alerts</h3>
+        <h3 id="multi-window-burn-rate-alerts">Multi-Window Burn Rate Alerts</h3>
 
         <table>
             <thead>
@@ -574,7 +694,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
                     <td>6 hours</td>
                     <td>30 min</td>
                     <td>5% in 6 hours</td>
-                    <td>Page on-call (business hours)</td>
+                    <td>Page on-call (24/7)</td>
                 </tr>
                 <tr>
                     <td><strong>P3 - Medium</strong></td>
@@ -595,6 +715,8 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </tbody>
         </table>
 
+        <p>Why 6x pages around the clock: a 6x burn that starts Friday 17:00 and waits for business hours runs 64 hours until Monday 09:00, consuming 64 &times; 6 / 720 = 53% of the monthly budget before anyone looks. The SRE Workbook (chapter 5, "Alerting on SLOs") pages for both the 14.4x and 6x tiers and opens tickets for the slow-burn tiers. The 14.4x, 6x and 1x tiers are the Workbook's; 3x/1 day is a common extra ticket tier.</p>
+
         <div class="card card-warning">
             <h4>Avoiding Alert Fatigue</h4>
             <ul>
@@ -606,7 +728,7 @@ predict_linear(node_filesystem_avail_bytes[1h], 4*3600) < 0
             </ul>
         </div>
 
-        <h3>Alertmanager Configuration</h3>
+        <h3 id="alertmanager-configuration">Alertmanager Configuration</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -634,18 +756,19 @@ route:
       group_wait: 10s
       repeat_interval: 1h
 
-    # P2: Page during business hours
+    # P2: Page 24/7 (a 6x burn left until Monday eats about half the budget)
     - matchers:
         - severity = "high"
       receiver: 'pagerduty-high'
-      active_time_intervals:
-        - business-hours
 
-    # P3: Slack + ticket
+    # P3: Slack + ticket, only during business hours. Notifications are
+    # held outside the interval; an alert still firing is sent when it opens.
     - matchers:
         - severity = "medium"
       receiver: 'slack-and-ticket'
       repeat_interval: 12h
+      active_time_intervals:
+        - business-hours
 
     # P4: Slack only
     - matchers:
@@ -750,7 +873,10 @@ spec:
             summary: "Elevated error burn rate (6x)"
             description: "Error rate consuming budget at 6x. Will exhaust in ~5 days."
 
-        # Latency SLO
+        # Latency SLO: 99.9% of requests under 300ms, 14.4x over 1h AND 5m.
+        # Needs a histogram bucket at exactly 0.3 (le="0.3"): with buckets
+        # [0.01, 0.05, 0.1, 0.5, 1] this series does not exist and the alert
+        # never fires (alternatively alert on le="0.5" with a 500ms SLO).
         - alert: HighLatencyBurnRate
           expr: |
             (
@@ -759,21 +885,28 @@ spec:
                 / sum(rate(request_duration_seconds_count[1h]))
               )
             ) > (14.4 * 0.001)
+            AND
+            (
+              1 - (
+                sum(rate(request_duration_seconds_bucket{le="0.3"}[5m]))
+                / sum(rate(request_duration_seconds_count[5m]))
+              )
+            ) > (14.4 * 0.001)
           for: 2m
           labels:
             severity: critical
           annotations:
-            summary: "P99 latency SLO burning fast"
-            description: "More than 1.44% of requests exceeding 300ms threshold."
+            summary: "Latency SLO (99.9% &lt; 300ms) burning at 14.4x"
+            description: "More than 1.44% of requests are slower than 300ms (1h and 5m windows)."
             </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 6. Dashboards -->
         <!-- ============================================ -->
-        <h2>6. Dashboards</h2>
+        <h2 id="dashboards">6. Dashboards</h2>
 
-        <h3>Four Golden Signals</h3>
+        <h3 id="four-golden-signals">Four Golden Signals</h3>
 
         <div class="card card-info">
             <h4>Google SRE's Four Golden Signals</h4>
@@ -786,7 +919,7 @@ spec:
             </ol>
         </div>
 
-        <h3>RED Dashboard Layout</h3>
+        <h3 id="red-dashboard-layout">RED Dashboard Layout</h3>
 
         <div class="diagram">
             <div class="diagram-label">RED Dashboard (Service-Level)</div>
@@ -825,7 +958,7 @@ spec:
             </pre>
         </div>
 
-        <h3>USE Dashboard Layout</h3>
+        <h3 id="use-dashboard-layout">USE Dashboard Layout</h3>
 
         <div class="diagram">
             <div class="diagram-label">USE Dashboard (Infrastructure)</div>
@@ -861,55 +994,55 @@ spec:
         <!-- ============================================ -->
         <!-- 7. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>7. Interview Q&A</h2>
+        <h2 id="interview-q-a">7. Interview Q&A</h2>
 
-        <div class="card">
-            <h4>Q1: What are the three pillars of observability and how do they complement each other?</h4>
-            <p><strong>Answer:</strong> Metrics, Logs, and Traces. They work together: Metrics ALERT you that something is wrong (high error rate), Traces help you LOCATE where in the request path the problem occurs (which service/dependency), Logs help you UNDERSTAND the specific error details (stack trace, context). Workflow: metric alert fires -> check dashboard -> find affected service -> look at traces for that service -> find slow span -> read logs for that span's service to find root cause.</p>
+        <div class="qa">
+            <div class="q">Q1: What are the three pillars of observability and how do they complement each other?</div>
+            <div class="a"><p>Metrics, Logs, and Traces. They work together: Metrics ALERT you that something is wrong (high error rate), Traces help you LOCATE where in the request path the problem occurs (which service/dependency), Logs help you UNDERSTAND the specific error details (stack trace, context). Workflow: metric alert fires -> check dashboard -> find affected service -> look at traces for that service -> find slow span -> read logs for that span's service to find root cause.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q2: Explain the USE method vs the RED method. When do you use each?</h4>
-            <p><strong>Answer:</strong> USE (Utilization, Saturation, Errors) is for infrastructure resources: for every resource (CPU, memory, disk, network), check these three. It tells you if a resource is the bottleneck. RED (Rate, Errors, Duration) is for services/endpoints: for every microservice, monitor these three. It tells you if users are affected. Use USE for infrastructure debugging ("is the node the problem?") and RED for service monitoring ("are users experiencing issues?"). In practice, you need both: RED dashboard detects symptoms, USE dashboard helps identify which resource constraint is the cause.</p>
+        <div class="qa">
+            <div class="q">Q2: Explain the USE method vs the RED method. When do you use each?</div>
+            <div class="a"><p>USE (Utilization, Saturation, Errors) is for infrastructure resources: for every resource (CPU, memory, disk, network), check these three. It tells you if a resource is the bottleneck. RED (Rate, Errors, Duration) is for services/endpoints: for every microservice, monitor these three. It tells you if users are affected. Use USE for infrastructure debugging ("is the node the problem?") and RED for service monitoring ("are users experiencing issues?"). In practice, you need both: RED dashboard detects symptoms, USE dashboard helps identify which resource constraint is the cause.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q3: How would you implement alerting that does not cause alert fatigue?</h4>
-            <p><strong>Answer:</strong> (1) Alert on symptoms, not causes (user-impacting issues only). (2) Use SLO-based alerting with burn rates - only page when error budget is being consumed too fast. (3) Multi-window approach: require both long window (real signal) AND short window (still happening) to avoid stale or flapping alerts. (4) Severity routing: P1 pages immediately, P2 pages during business hours, P3/P4 create tickets. (5) Inhibition rules: if parent alert fires, suppress child alerts. (6) Regular pruning: review and delete alerts not actioned in 30 days.</p>
+        <div class="qa">
+            <div class="q">Q3: How would you implement alerting that does not cause alert fatigue?</div>
+            <div class="a"><p>(1) Alert on symptoms, not causes (user-impacting issues only). (2) Use SLO-based alerting with burn rates - only page when error budget is being consumed too fast. (3) Multi-window approach: require both long window (real signal) AND short window (still happening) to avoid stale or flapping alerts. (4) Severity routing: P1 (14.4x) and P2 (6x) page at any hour, P3/P4 (slow burns) create tickets. (5) Inhibition rules: if parent alert fires, suppress child alerts. (6) Regular pruning: review and delete alerts not actioned in 30 days.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q4: What is alert fatigue and why is it dangerous?</h4>
-            <p><strong>Answer:</strong> Alert fatigue occurs when teams receive so many alerts (most non-actionable) that they start ignoring them. Dangerous because: (1) Real incidents get lost in noise, (2) On-call engineers burn out and morale drops, (3) Response time increases because alerts are dismissed without investigation, (4) Creates a "boy who cried wolf" culture. Root causes: alerting on causes not symptoms, too-low thresholds, no deduplication, missing inhibition. Fix: ruthlessly delete non-actionable alerts, raise thresholds, implement proper grouping and routing.</p>
+        <div class="qa">
+            <div class="q">Q4: What is alert fatigue and why is it dangerous?</div>
+            <div class="a"><p>Alert fatigue occurs when teams receive so many alerts (most non-actionable) that they start ignoring them. Dangerous because: (1) Real incidents get lost in noise, (2) On-call engineers burn out and morale drops, (3) Response time increases because alerts are dismissed without investigation, (4) Creates a "boy who cried wolf" culture. Root causes: alerting on causes not symptoms, too-low thresholds, no deduplication, missing inhibition. Fix: ruthlessly delete non-actionable alerts, raise thresholds, implement proper grouping and routing.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q5: What is the difference between observability and monitoring?</h4>
-            <p><strong>Answer:</strong> Monitoring is about known-unknowns: you define what to check in advance (is CPU high? is the service responding?). It tells you WHEN things break but only for predefined scenarios. Observability is about unknown-unknowns: your system emits rich telemetry (metrics, logs, traces) that lets you ask arbitrary questions to debug novel issues you have never seen before. Example: monitoring says "error rate high". Observability lets you drill down: "which endpoint? which user segment? which dependency? what changed in the last deploy?" without having predefined those exact queries.</p>
+        <div class="qa">
+            <div class="q">Q5: What is the difference between observability and monitoring?</div>
+            <div class="a"><p>Monitoring is about known-unknowns: you define what to check in advance (is CPU high? is the service responding?). It tells you WHEN things break but only for predefined scenarios. Observability is about unknown-unknowns: your system emits rich telemetry (metrics, logs, traces) that lets you ask arbitrary questions to debug novel issues you have never seen before. Example: monitoring says "error rate high". Observability lets you drill down: "which endpoint? which user segment? which dependency? what changed in the last deploy?" without having predefined those exact queries.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q6: How does distributed tracing work and when would you use it?</h4>
-            <p><strong>Answer:</strong> A unique trace ID is generated at the system entry point and propagated via HTTP headers (W3C traceparent) through all downstream service calls. Each service creates spans (units of work) with timing, parent relationships, and metadata. These are collected by an agent (OTel Collector) and stored (Jaeger/Tempo). Use when: debugging latency in multi-service requests, understanding request flow in microservices, finding which dependency is causing timeouts, or identifying N+1 query patterns. Key challenge: sampling at scale (can't store every trace).</p>
+        <div class="qa">
+            <div class="q">Q6: How does distributed tracing work and when would you use it?</div>
+            <div class="a"><p>A unique trace ID is generated at the system entry point and propagated via HTTP headers (W3C traceparent) through all downstream service calls. Each service creates spans (units of work) with timing, parent relationships, and metadata. These are collected by an agent (OTel Collector) and stored (Jaeger/Tempo). Use when: debugging latency in multi-service requests, understanding request flow in microservices, finding which dependency is causing timeouts, or identifying N+1 query patterns. Key challenge: sampling at scale (can't store every trace): head sampling in the SDK is cheap, tail sampling in the Collector keeps the errors and slow traces.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q7: How would you set up observability for a new microservice from scratch?</h4>
-            <p><strong>Answer:</strong> (1) Instrument with OpenTelemetry SDK for auto-instrumentation (HTTP, gRPC, DB clients), adding custom spans for business logic. (2) Emit structured JSON logs with trace_id, service name, and relevant context. (3) Expose Prometheus metrics: RED metrics (request rate, error rate, duration histogram) + business metrics. (4) Deploy OTel Collector as sidecar or DaemonSet. (5) Create RED dashboard in Grafana. (6) Set up SLO-based alerts with burn rates. (7) Add to service mesh for golden signals without code changes.</p>
+        <div class="qa">
+            <div class="q">Q7: How would you set up observability for a new microservice from scratch?</div>
+            <div class="a"><p>(1) Instrument with OpenTelemetry SDK for auto-instrumentation (HTTP, gRPC, DB clients), adding custom spans for business logic. (2) Emit structured JSON logs with trace_id, service name, and relevant context. (3) Expose Prometheus metrics: RED metrics (request rate, error rate, duration histogram) + business metrics. (4) Deploy the OTel Collector as a DaemonSet agent (or sidecar), plus a gateway tier if you need tail sampling or central processing. (5) Create RED dashboard in Grafana. (6) Set up SLO-based alerts with burn rates. (7) Add to service mesh for golden signals without code changes.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q8: Explain burn rate alerting and why it is better than threshold-based alerting.</h4>
-            <p><strong>Answer:</strong> Threshold alerting (e.g., "error rate > 1%") is static and either too sensitive (alerts on brief spikes) or too slow (misses gradual degradation). Burn rate measures how fast you are consuming your error budget: burn_rate = observed_error_rate / (1 - SLO). A 14.4x burn rate means you will exhaust your 30-day budget in ~2 days. Benefits: (1) Directly tied to SLOs and user impact, (2) Multi-window avoids flapping, (3) Different severities for different burn rates, (4) Works equally well for brief outages and slow degradations. Google SRE book recommends this as the standard approach.</p>
+        <div class="qa">
+            <div class="q">Q8: Explain burn rate alerting and why it is better than threshold-based alerting.</div>
+            <div class="a"><p>Threshold alerting (e.g., "error rate > 1%") is static and either too sensitive (alerts on brief spikes) or too slow (misses gradual degradation). Burn rate measures how fast you are consuming your error budget: burn_rate = observed_error_rate / (1 - SLO). A 14.4x burn rate means you will exhaust your 30-day budget in ~2 days. Benefits: (1) Directly tied to SLOs and user impact, (2) Multi-window avoids flapping, (3) Different severities for different burn rates, (4) Covers both fast outages (14.4x page) and slow degradations, provided you keep the slow-burn tier (1x over 3 days, as a ticket); a fast-burn alert alone misses a slow leak. This is the approach recommended in the Google SRE Workbook, chapter 5 ("Alerting on SLOs").</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 8. Scenarios -->
         <!-- ============================================ -->
-        <h2>8. Scenarios</h2>
+        <h2 id="scenarios">8. Scenarios</h2>
 
         <div class="card card-warning">
-            <h4>Scenario 1: Alert Storm Diagnosis</h4>
+            <h3 id="scenario-1-alert-storm-diagnosis" class="heading-sm">Scenario 1: Alert Storm Diagnosis</h3>
             <p><strong>Situation:</strong> On-call engineer receives 47 alerts in 5 minutes across multiple services. PagerDuty is firing continuously.</p>
             <p><strong>Approach:</strong></p>
             <ol>
@@ -923,21 +1056,22 @@ spec:
         </div>
 
         <div class="card card-warning">
-            <h4>Scenario 2: Missing Metrics After Deployment</h4>
+            <h3 id="scenario-2-missing-metrics-after-deployment" class="heading-sm">Scenario 2: Missing Metrics After Deployment</h3>
             <p><strong>Situation:</strong> After deploying a new version of order-service, Grafana dashboards show "No Data" for all custom metrics. The service appears to be running and serving traffic.</p>
             <p><strong>Investigation:</strong></p>
             <ol>
                 <li><strong>Check service is exposing metrics:</strong> <code>kubectl port-forward pod/order-svc-xxx 8080</code> then <code>curl localhost:8080/metrics</code>. Are metrics being emitted?</li>
                 <li><strong>Check Prometheus targets:</strong> Prometheus UI -> Status -> Targets. Is the pod being scraped? Is it showing UP?</li>
-                <li><strong>Check annotations/labels:</strong> Did the deployment change pod labels? ServiceMonitor selectors must match.</li>
-                <li><strong>Check port:</strong> Did the metrics port change? (e.g., moved from 8080 to 9090). Update ServiceMonitor.</li>
+                <li><strong>Check the Service still has endpoints:</strong> <code>kubectl get endpointslices -l kubernetes.io/service-name=order-svc</code>. A ServiceMonitor selects <em>Services</em> by their labels, and Prometheus scrapes the endpoints behind them. If the deployment changed pod labels, the Service selector no longer matches, the Service has no endpoints, and nothing is scraped. (A PodMonitor is the object that selects pods directly.)</li>
+                <li><strong>Check the ServiceMonitor matches:</strong> its <code>selector</code> must match the Service's labels, and its <code>endpoints[].port</code> must match the Service port <strong>name</strong> (e.g. <code>metrics</code>), not a number. Also check that Prometheus picks the ServiceMonitor up at all: the Prometheus resource's <code>serviceMonitorSelector</code> often requires a label such as <code>release: kube-prometheus-stack</code>.</li>
+                <li><strong>Check port:</strong> Did the metrics port change? (e.g., moved from 8080 to 9090). Fix the container port and the Service's named port (<code>targetPort</code>); a ServiceMonitor that refers to the port by name keeps working.</li>
                 <li><strong>Check metric names:</strong> Did the library update rename metrics? (e.g., <code>http_request_duration</code> -> <code>http_request_duration_seconds</code>)</li>
             </ol>
-            <p><strong>Root cause:</strong> Often a label selector mismatch between new pods and ServiceMonitor, or a metrics library upgrade that changed metric names.</p>
+            <p><strong>Root cause:</strong> Often a label change that broke the Service selector (so the Service has no endpoints), a renamed Service port, or a metrics library upgrade that changed metric names.</p>
         </div>
 
         <div class="card card-warning">
-            <h4>Scenario 3: Slow Service Investigation Using All Three Pillars</h4>
+            <h3 id="scenario-3-slow-service-investigation-using-all-three-pillar" class="heading-sm">Scenario 3: Slow Service Investigation Using All Three Pillars</h3>
             <p><strong>Situation:</strong> Users report the checkout page is slow. P99 latency increased from 200ms to 2.5s in the last hour.</p>
             <p><strong>Investigation using all 3 pillars:</strong></p>
             <ol>

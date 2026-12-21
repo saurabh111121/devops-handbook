@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Multi-Tier Application Deployment Patterns - K8s/DevOps/SRE Reference</title>
+    <title>Multi-Tier Application Deployment Patterns - DevOps/SRE Reference</title>
+    <meta name="description" content="3-tier Kubernetes app (nginx, Node.js, PostgreSQL, Redis) with Kustomize overlays, HPAs, PDBs, NetworkPolicies, Gateway API canaries and safe migrations.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/multi-tier-deployment.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Multi-Tier Application Deployment Patterns">
+    <meta property="og:description" content="3-tier Kubernetes app (nginx, Node.js, PostgreSQL, Redis) with Kustomize overlays, HPAs, PDBs, NetworkPolicies, Gateway API canaries and safe migrations.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/multi-tier-deployment.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,14 +24,11 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-            <a href="../index.html">Home</a> &rsaquo;
-            <a href="index.html">Kubernetes Advanced</a> &rsaquo;
-            <span>Multi-Tier Deployment</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Multi-Tier Deployment</span></nav>
 
         <h1>Multi-Tier Application Deployment Patterns</h1>
         <p class="subtitle">Complete, production-ready patterns for deploying multi-tier applications on Kubernetes. Includes full YAML manifests, networking, scaling strategies, and real-world troubleshooting.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Kustomize 5.8 · Gateway API 1.7 · PostgreSQL 18 · Redis 8.12</p>
 
         <!-- ============================================================ -->
         <!-- SECTION 1: What is Multi-Tier Architecture? -->
@@ -30,11 +36,11 @@
         <h2 id="what-is-multi-tier">1. What is Multi-Tier Architecture?</h2>
 
         <div class="card card-info">
-            <h3>Definition</h3>
+            <h3 id="definition">Definition</h3>
             <p>Multi-tier architecture separates an application into distinct layers (tiers), each responsible for a specific concern. Each tier can be developed, deployed, scaled, and maintained independently.</p>
         </div>
 
-        <h3>Classic 3-Tier Architecture</h3>
+        <h3 id="classic-3-tier-architecture">Classic 3-Tier Architecture</h3>
 
         <div class="diagram">
 <pre>
@@ -52,7 +58,7 @@
 </pre>
         </div>
 
-        <h3>Why Separate Tiers?</h3>
+        <h3 id="why-separate-tiers">Why Separate Tiers?</h3>
 
         <div class="grid-2">
             <div class="point">
@@ -85,7 +91,7 @@
             </div>
         </div>
 
-        <h3>Concrete Example</h3>
+        <h3 id="concrete-example">Concrete Example</h3>
         <table>
             <thead>
                 <tr>
@@ -116,7 +122,7 @@
                 </tr>
                 <tr>
                     <td>Database</td>
-                    <td>PostgreSQL 15</td>
+                    <td>PostgreSQL 18</td>
                     <td>StatefulSet + Headless Service + PVC</td>
                     <td>Backend only (ClusterIP)</td>
                 </tr>
@@ -129,12 +135,12 @@
         <h2 id="complete-yaml">2. Complete 3-Tier App on Kubernetes (Full YAML)</h2>
 
         <div class="card card-info">
-            <h3>Overview</h3>
-            <p>Below is a complete, production-ready set of Kubernetes manifests for a 3-tier application with a Redis cache layer. All resources are deployed in the <code>myapp</code> namespace. Copy-paste these YAMLs and apply them with <code>kubectl apply -f</code>.</p>
+            <h3 id="overview">Overview</h3>
+            <p>Below is a complete reference set of Kubernetes manifests for a 3-tier application with a Redis cache layer. All resources are deployed in the <code>myapp</code> namespace. Copy-paste these YAMLs and apply them with <code>kubectl apply -f</code>, or use the Kustomize layout in section 5. They include PSA-restricted security contexts, probes, PodDisruptionBudgets, preStop delays and NetworkPolicies. For production you still need a secrets manager instead of plain Secrets (section 5), and an operator or managed database with backups instead of the single Postgres pod (see <a href="#production-postgres">Production PostgreSQL</a>).</p>
         </div>
 
         <!-- Namespace -->
-        <h3>Namespace</h3>
+        <h3 id="namespace">Namespace</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">namespace.yaml</span></div>
 <pre>
@@ -167,7 +173,8 @@ data:
   nginx.conf: |
     user nginx;
     worker_processes auto;
-    error_log /var/log/nginx/error.log warn;
+    # Log to the container's stdout/stderr so kubectl logs shows them
+    error_log /dev/stderr warn;
     pid /tmp/nginx.pid;
 
     events {
@@ -182,7 +189,7 @@ data:
                         '$status $body_bytes_sent "$http_referer" '
                         '"$http_x_request_id"';
 
-        access_log /var/log/nginx/access.log main;
+        access_log /dev/stdout main;
         sendfile on;
         keepalive_timeout 65;
         gzip on;
@@ -208,9 +215,12 @@ data:
                 add_header Content-Type text/plain;
             }
 
-            # Proxy API requests to backend service
+            # Proxy API requests to backend service.
+            # Short name: resolved through the pod's DNS search path, so each
+            # namespace (myapp-dev, myapp-prod) reaches its own backend.
+            # nginx resolves it once at startup: backend-svc must exist first.
             location /api/ {
-                proxy_pass http://backend-svc.myapp.svc.cluster.local:3000/api/;
+                proxy_pass http://backend-svc:3000/api/;
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
                 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -248,7 +258,8 @@ metadata:
     tier: presentation
     version: v1
 spec:
-  replicas: 3
+  # No replicas field: frontend-hpa owns the replica count. A value here
+  # would reset the scale on every kubectl apply.
   selector:
     matchLabels:
       app: frontend
@@ -264,10 +275,10 @@ spec:
         app: frontend
         tier: presentation
         version: v1
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "8080"
+      # No prometheus.io/scrape annotation: nginx has no /metrics endpoint.
+      # To scrape it, add an nginx-prometheus-exporter sidecar (stub_status).
     spec:
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
@@ -305,6 +316,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 2
+          lifecycle:
+            preStop:
+              # Keep serving while the endpoint removal reaches every node
+              # and the Gateway/Ingress; the kubelet sends SIGTERM after this.
+              sleep:
+                seconds: 10
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -320,8 +337,6 @@ spec:
               mountPath: /tmp
             - name: nginx-cache
               mountPath: /var/cache/nginx
-            - name: nginx-log
-              mountPath: /var/log/nginx
       volumes:
         - name: nginx-config
           configMap:
@@ -329,8 +344,6 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: nginx-cache
-          emptyDir: {}
-        - name: nginx-log
           emptyDir: {}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -364,6 +377,50 @@ spec:
       port: 80
       targetPort: http
       protocol: TCP
+</pre>
+        </div>
+
+        <h4>Frontend HPA and PodDisruptionBudget</h4>
+        <p>nginx serving static files is CPU-bound, so the frontend scales on CPU alone (60%). The PodDisruptionBudget limits voluntary evictions (node drains, cluster upgrades, Karpenter consolidation) to one pod at a time. It does not affect rolling updates, which the Deployment's <code>maxUnavailable</code> controls.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">frontend-hpa-pdb.yaml</span></div>
+<pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend-hpa
+  namespace: myapp
+  labels:
+    app: frontend
+    tier: presentation
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+  namespace: myapp
+spec:
+  # maxUnavailable (not minAvailable: 3) so a 1-replica dev
+  # environment can still drain its nodes
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: frontend
+      tier: presentation
 </pre>
         </div>
 
@@ -403,7 +460,40 @@ spec:
                   number: 80
 </pre>
         </div>
-        <p><strong>Note:</strong> This example uses the community <code>ingress-nginx</code> controller annotations. That project was retired in March 2026 and no longer receives releases, bug fixes or security patches. For new deployments, use the Gateway API (<code>HTTPRoute</code>) with a maintained implementation such as Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric, or another actively maintained Ingress controller. The tier layout and NetworkPolicies on this page stay the same; only the controller namespace label and annotations change.</p>
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+        <p>The Ingress above uses the community controller's annotations because many clusters still run it. The tier layout and NetworkPolicies on this page stay the same with the Gateway API; only the controller namespace label changes. The Gateway API version of the edge follows.</p>
+
+        <h4 id="frontend-httproute">Frontend HTTPRoute (Gateway API)</h4>
+        <p>With the Gateway API, the platform team owns a shared <code>Gateway</code> (listeners, TLS certificates) and each app team attaches an <code>HTTPRoute</code> to it. This assumes Gateway API v1.7 CRDs and an implementation (here Envoy Gateway) are installed, and a Gateway named <code>public-gw</code> in the <code>gateway-system</code> namespace with an HTTPS listener for <code>myapp.example.com</code> that allows routes from labelled namespaces.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">frontend-httproute.yaml</span><span class="tag tag-blue">Gateway API</span></div>
+<pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend-route
+  namespace: myapp
+  labels:
+    app: frontend
+    tier: presentation
+spec:
+  parentRefs:
+    - name: public-gw
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - myapp.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: frontend-svc
+          port: 80
+</pre>
+        </div>
+        <p>Check that the Gateway accepted the route: <code>kubectl get httproute frontend-route -n myapp -o jsonpath='{.status.parents[*].conditions}'</code> must show <code>Accepted=True</code> and <code>ResolvedRefs=True</code>. If you use the Gateway, change the <code>frontend-netpol</code> NetworkPolicy to admit the namespace where the Gateway's proxy pods run (for Envoy Gateway that is <code>envoy-gateway-system</code> by default) instead of <code>ingress-nginx</code>.</p>
 
         <!-- BACKEND -->
         <h3 id="backend-tier">Backend Tier (Node.js API)</h3>
@@ -421,10 +511,12 @@ metadata:
     app: backend
     tier: application
 data:
-  DB_HOST: "postgres-svc.myapp.svc.cluster.local"
+  # Short names resolve in the pod's own namespace, so the same ConfigMap
+  # works in myapp, myapp-dev and myapp-prod without per-overlay patches.
+  DB_HOST: "postgres-svc"
   DB_PORT: "5432"
   DB_NAME: "myappdb"
-  REDIS_HOST: "redis-svc.myapp.svc.cluster.local"
+  REDIS_HOST: "redis-svc"
   REDIS_PORT: "6379"
   LOG_LEVEL: "info"
   NODE_ENV: "production"
@@ -456,7 +548,7 @@ stringData:
         </div>
 
         <div class="card card-warning">
-            <h3>Security Warning</h3>
+            <h3 id="security-warning">Security Warning</h3>
             <p>Never commit plain-text Secrets to version control. In production, use <strong>Sealed Secrets</strong>, <strong>External Secrets Operator</strong>, or a vault solution (HashiCorp Vault, AWS Secrets Manager) to manage credentials securely.</p>
         </div>
 
@@ -474,7 +566,7 @@ metadata:
     tier: application
     version: v1
 spec:
-  replicas: 3
+  # No replicas field: backend-hpa owns the replica count (minReplicas: 3).
   selector:
     matchLabels:
       app: backend
@@ -495,6 +587,8 @@ spec:
         prometheus.io/port: "3000"
         prometheus.io/path: "/api/metrics"
     spec:
+      # Must cover the preStop sleep plus the app's own drain time
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -545,6 +639,11 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 12
+          lifecycle:
+            preStop:
+              # Native sleep action: no shell needed in the image
+              sleep:
+                seconds: 10
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -593,6 +692,7 @@ spec:
         </div>
 
         <h4>Backend HPA</h4>
+        <p>The CPU and memory metrics come from metrics-server. The third metric, <code>http_requests_per_second</code>, is a custom per-pod metric: it needs a custom-metrics adapter (Prometheus Adapter, or KEDA, which creates its own HPA). Without one, the HPA reports <code>FailedGetPodsMetric</code>; remove that block if you have no adapter.</p>
         <div class="code-block">
             <div class="code-header"><span class="filename">backend-hpa.yaml</span></div>
 <pre>
@@ -647,6 +747,27 @@ spec:
 </pre>
         </div>
 
+        <h4>Backend PodDisruptionBudget</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">backend-pdb.yaml</span></div>
+<pre>
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend-pdb
+  namespace: myapp
+  labels:
+    app: backend
+    tier: application
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: backend
+      tier: application
+</pre>
+        </div>
+
         <h4>Backend ServiceAccount</h4>
         <div class="code-block">
             <div class="code-header"><span class="filename">backend-serviceaccount.yaml</span></div>
@@ -659,9 +780,11 @@ metadata:
   labels:
     app: backend
     tier: application
-  annotations:
-    # For AWS IRSA (IAM Roles for Service Accounts)
-    # eks.amazonaws.com/role-arn: arn:aws:iam::123456789:role/myapp-backend
+  # AWS access on EKS: prefer EKS Pod Identity (an association created with
+  # "aws eks create-pod-identity-association", no annotation needed; EC2
+  # Linux nodes only). IRSA still works and is the option on Fargate:
+  # annotations:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/myapp-backend
 </pre>
         </div>
 
@@ -685,7 +808,8 @@ stringData:
   POSTGRES_USER: "appuser"
   POSTGRES_PASSWORD: "change-me-use-sealed-secrets-in-prod"
   POSTGRES_DB: "myappdb"
-  PGDATA: "/var/lib/postgresql/data/pgdata"
+  # No PGDATA: from PostgreSQL 18 the image defaults it to
+  # /var/lib/postgresql/18/docker and the volume is mounted at /var/lib/postgresql
 </pre>
         </div>
 
@@ -713,9 +837,9 @@ spec:
       labels:
         app: postgres
         tier: data
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9187"
+      # No prometheus.io/scrape annotation: postgres itself has no /metrics.
+      # Add a postgres_exporter sidecar (port 9187), or use an operator that
+      # ships one (see Production PostgreSQL below).
     spec:
       securityContext:
         runAsNonRoot: true
@@ -729,7 +853,9 @@ spec:
       # by the postgres user, and postgres creates PGDATA (mode 700) itself.
       containers:
         - name: postgres
-          image: postgres:15.4-alpine
+          # PostgreSQL 18 (PGDATA defaults to /var/lib/postgresql/18/docker).
+          # 19.0 shipped in November 2026; check your tools support it first.
+          image: postgres:18.7-alpine
           ports:
             - name: postgresql
               containerPort: 5432
@@ -775,7 +901,8 @@ spec:
                 - ALL
           volumeMounts:
             - name: postgres-data
-              mountPath: /var/lib/postgresql/data
+              # 18+ images: mount the parent directory, not .../data
+              mountPath: /var/lib/postgresql
   volumeClaimTemplates:
     - metadata:
         name: postgres-data
@@ -785,7 +912,7 @@ spec:
       spec:
         accessModes:
           - ReadWriteOnce
-        storageClassName: gp3-encrypted
+        storageClassName: gp3-retain
         resources:
           requests:
             storage: 20Gi
@@ -819,7 +946,7 @@ spec:
         </div>
 
         <div class="card card-info">
-            <h3>Why Headless Service for StatefulSets?</h3>
+            <h3 id="why-headless-service-for-statefulsets">Why Headless Service for StatefulSets?</h3>
             <p>A headless service (clusterIP: None) creates DNS records for each pod individually: <code>postgres-0.postgres-svc.myapp.svc.cluster.local</code>. This provides stable network identity for stateful workloads, allowing clients to connect to specific pods (important for primary/replica topologies).</p>
         </div>
 
@@ -830,7 +957,9 @@ spec:
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
-  name: gp3-encrypted
+  # Named for its Retain policy, so it does not clash with a cluster's
+  # default "Delete" class (the YAML reference page uses gp3-encrypted)
+  name: gp3-retain
 provisioner: ebs.csi.aws.com
 parameters:
   type: gp3
@@ -879,7 +1008,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: redis
-          image: redis:7.2-alpine
+          image: redis:8.12-alpine
           command:
             - redis-server
             - --requirepass
@@ -980,7 +1109,7 @@ spec:
                             |
                             v
                   +-------------------+
-                  |  Ingress (Nginx)  |
+                  | Ingress / Gateway |
                   |  myapp.example.com|
                   +-------------------+
                             |
@@ -992,7 +1121,7 @@ spec:
                   /         |         \
                  v          v          v
           +-----------+-----------+-----------+
-          | frontend-0| frontend-1| frontend-2|  &lt;-- Deployment (3 replicas)
+          |frontend-..|frontend-..|frontend-..|  &lt;-- Deployment (HPA, min 3)
           | (nginx)   | (nginx)   | (nginx)   |
           +-----------+-----------+-----------+
                   \         |         /
@@ -1004,7 +1133,7 @@ spec:
                   /         |         \
                  v          v          v
           +-----------+-----------+-----------+
-          | backend-0 | backend-1 | backend-2 |  &lt;-- Deployment (3 replicas, HPA)
+          | backend-..| backend-..| backend-..|  &lt;-- Deployment (HPA, min 3)
           | (node.js) | (node.js) | (node.js) |
           +-----------+-----------+-----------+
                   |                     |
@@ -1016,7 +1145,7 @@ spec:
              |                        |
              v                        v
     +-------------------+    +-------------------+
-    |   postgres-0      |    |     redis-0       |
+    |   postgres-0      |    |  redis-&lt;hash&gt;     |
     |  (StatefulSet)    |    |   (Deployment)    |
     |  [PVC: 20Gi]      |    |   [emptyDir]      |
     +-------------------+    +-------------------+
@@ -1027,13 +1156,14 @@ spec:
     ============================================================
 </pre>
         </div>
+        <p>Deployment pods get a ReplicaSet hash and a random suffix (for example <code>frontend-7d9f8c6b5-x2kqp</code>), shown above as <code>frontend-..</code>. Only StatefulSet pods get stable ordinal names such as <code>postgres-0</code>.</p>
 
         <!-- ============================================================ -->
         <!-- SECTION 4: Networking Between Tiers -->
         <!-- ============================================================ -->
         <h2 id="networking">4. Networking Between Tiers</h2>
 
-        <h3>Service DNS Resolution</h3>
+        <h3 id="service-dns-resolution">Service DNS Resolution</h3>
 
         <table>
             <thead>
@@ -1048,13 +1178,13 @@ spec:
                 <tr>
                     <td>Frontend (nginx proxy_pass)</td>
                     <td>Backend</td>
-                    <td><code>backend-svc.myapp.svc.cluster.local</code></td>
+                    <td><code>backend-svc</code> (FQDN <code>backend-svc.myapp.svc.cluster.local</code>)</td>
                     <td>3000</td>
                 </tr>
                 <tr>
                     <td>Backend</td>
                     <td>PostgreSQL</td>
-                    <td><code>postgres-svc.myapp.svc.cluster.local</code></td>
+                    <td><code>postgres-svc</code> (FQDN <code>postgres-svc.myapp.svc.cluster.local</code>)</td>
                     <td>5432</td>
                 </tr>
                 <tr>
@@ -1066,18 +1196,18 @@ spec:
                 <tr>
                     <td>Backend</td>
                     <td>Redis</td>
-                    <td><code>redis-svc.myapp.svc.cluster.local</code></td>
+                    <td><code>redis-svc</code> (FQDN <code>redis-svc.myapp.svc.cluster.local</code>)</td>
                     <td>6379</td>
                 </tr>
             </tbody>
         </table>
 
         <div class="card card-info">
-            <h3>DNS Short Names</h3>
-            <p>Within the same namespace, you can use the short service name: <code>backend-svc</code> instead of <code>backend-svc.myapp.svc.cluster.local</code>. However, using the FQDN is recommended in production for clarity and to avoid namespace confusion.</p>
+            <h3 id="dns-short-names">DNS Short Names</h3>
+            <p>Within the same namespace, use the short service name: <code>backend-svc</code> instead of <code>backend-svc.myapp.svc.cluster.local</code>. The pod's DNS search path (<code>myapp.svc.cluster.local</code> first) resolves it in the pod's own namespace, which is what makes the same manifests portable: the dev overlay in <code>myapp-dev</code> reaches the dev backend and the prod overlay reaches the prod one, with no per-environment patch. Hard-coding the FQDN pins every environment to the <code>myapp</code> namespace. Use the FQDN only to reach a Service in another namespace on purpose (it also skips the search-path lookups).</p>
         </div>
 
-        <h3>Network Policies for Tier Isolation</h3>
+        <h3 id="network-policies-for-tier-isolation">Network Policies for Tier Isolation</h3>
 
         <p>Network Policies enforce that each tier can only communicate with its adjacent tier. This prevents a compromised frontend pod from directly accessing the database.</p>
 
@@ -1282,12 +1412,40 @@ spec:
 </pre>
         </div>
 
+        <h4>Allow Prometheus Scrapes</h4>
+        <p>Default-deny also blocks your monitoring stack. This admits Prometheus pods in the <code>monitoring</code> namespace to the backend's metrics port. NetworkPolicies are additive, so this adds to <code>backend-netpol</code> rather than replacing it.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">netpol-allow-monitoring.yaml</span></div>
+<pre>
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: myapp
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+      tier: application
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 3000
+</pre>
+        </div>
+
         <!-- ============================================================ -->
         <!-- SECTION 5: Configuration Management -->
         <!-- ============================================================ -->
         <h2 id="configuration-management">5. Configuration Management</h2>
 
-        <h3>ConfigMaps vs Secrets</h3>
+        <h3 id="configmaps-vs-secrets">ConfigMaps vs Secrets</h3>
 
         <table>
             <thead>
@@ -1314,7 +1472,7 @@ spec:
             </tbody>
         </table>
 
-        <h3>Kustomize for Multi-Environment</h3>
+        <h3 id="kustomize-for-multi-environment">Kustomize for Multi-Environment</h3>
 
         <h4>Directory Structure</h4>
         <div class="code-block">
@@ -1325,38 +1483,48 @@ k8s/
 │   ├── kustomization.yaml
 │   ├── namespace.yaml
 │   ├── frontend/
+│   │   ├── configmap.yaml        # nginx.conf
 │   │   ├── deployment.yaml
 │   │   ├── service.yaml
-│   │   └── configmap.yaml
+│   │   ├── hpa.yaml
+│   │   ├── pdb.yaml
+│   │   └── ingress.yaml          # or httproute.yaml (Gateway API)
 │   ├── backend/
+│   │   ├── configmap.yaml
+│   │   ├── secret.yaml           # SealedSecret/ExternalSecret in a real repo
+│   │   ├── serviceaccount.yaml
 │   │   ├── deployment.yaml
 │   │   ├── service.yaml
-│   │   ├── configmap.yaml
-│   │   └── hpa.yaml
+│   │   ├── hpa.yaml
+│   │   └── pdb.yaml
 │   ├── postgres/
+│   │   ├── secret.yaml
 │   │   ├── statefulset.yaml
 │   │   └── service.yaml
-│   └── redis/
-│       ├── deployment.yaml
-│       └── service.yaml
-├── overlays/
-│   ├── dev/
-│   │   ├── kustomization.yaml
-│   │   ├── backend-config-patch.yaml
-│   │   └── replica-patch.yaml
-│   ├── staging/
-│   │   ├── kustomization.yaml
-│   │   ├── backend-config-patch.yaml
-│   │   └── ingress-patch.yaml
-│   └── prod/
-│       ├── kustomization.yaml
-│       ├── backend-config-patch.yaml
-│       ├── replica-patch.yaml
-│       ├── resource-patch.yaml
-│       ├── ingress-patch.yaml
-│       └── hpa-patch.yaml
+│   ├── redis/
+│   │   ├── deployment.yaml
+│   │   └── service.yaml
+│   └── networkpolicies/
+│       ├── default-deny.yaml
+│       ├── allow-dns.yaml
+│       ├── frontend.yaml
+│       ├── backend.yaml
+│       ├── postgres.yaml
+│       ├── redis.yaml
+│       └── allow-monitoring.yaml
+├── jobs/
+│   └── db-migrate.yaml           # one per release, applied by deploy.sh
+└── overlays/
+    ├── dev/
+    │   └── kustomization.yaml    # inline patches only
+    ├── staging/
+    │   └── kustomization.yaml    # like prod, with a staging host patch
+    └── prod/
+        ├── kustomization.yaml
+        └── resource-patch.yaml
 </pre>
         </div>
+        <p>Each file holds one manifest from section 2 (or section 4 for the NetworkPolicies). The StorageClass is cluster-scoped and shared, so the platform team applies it once; it is not in the app's base. The migration Job is also outside the base: a Job's pod template cannot be changed after creation, so each release creates a new Job (section 8).</p>
 
         <h4>Base Kustomization</h4>
         <div class="code-block">
@@ -1367,19 +1535,34 @@ kind: Kustomization
 
 namespace: myapp
 
+# Every object the app needs: an overlay can only patch what is listed here
 resources:
   - namespace.yaml
+  - frontend/configmap.yaml
   - frontend/deployment.yaml
   - frontend/service.yaml
-  - frontend/configmap.yaml
+  - frontend/hpa.yaml
+  - frontend/pdb.yaml
+  - frontend/ingress.yaml
+  - backend/configmap.yaml
+  - backend/secret.yaml
+  - backend/serviceaccount.yaml
   - backend/deployment.yaml
   - backend/service.yaml
-  - backend/configmap.yaml
   - backend/hpa.yaml
+  - backend/pdb.yaml
+  - postgres/secret.yaml
   - postgres/statefulset.yaml
   - postgres/service.yaml
   - redis/deployment.yaml
   - redis/service.yaml
+  - networkpolicies/default-deny.yaml
+  - networkpolicies/allow-dns.yaml
+  - networkpolicies/frontend.yaml
+  - networkpolicies/backend.yaml
+  - networkpolicies/postgres.yaml
+  - networkpolicies/redis.yaml
+  - networkpolicies/allow-monitoring.yaml
 
 # "labels" replaces the deprecated commonLabels (Kustomize v5).
 # includeSelectors: false keeps these out of immutable selectors.
@@ -1401,45 +1584,39 @@ kind: Kustomization
 resources:
   - ../../base
 
+# Also renames the base's Namespace object to myapp-prod
 namespace: myapp-prod
 
 patches:
-  # Increase replicas for production
+  # More headroom in prod: raise the HPA floor. The Deployments have no
+  # replicas field, so patching spec.replicas would fight the HPA.
   - target:
-      kind: Deployment
-      name: frontend
+      kind: HorizontalPodAutoscaler
+      name: frontend-hpa
     patch: |
       - op: replace
-        path: /spec/replicas
+        path: /spec/minReplicas
         value: 5
   - target:
-      kind: Deployment
-      name: backend
+      kind: HorizontalPodAutoscaler
+      name: backend-hpa
     patch: |
       - op: replace
-        path: /spec/replicas
+        path: /spec/minReplicas
         value: 5
 
-  # Production resource limits
+  # Production resource requests and limits for the backend
   - path: resource-patch.yaml
 
-  # Production ingress with real domain
-  - path: ingress-patch.yaml
-
-configMapGenerator:
-  - name: backend-config
-    behavior: replace
-    literals:
-      - DB_HOST=postgres-svc.myapp-prod.svc.cluster.local
-      - DB_PORT=5432
-      - DB_NAME=myappdb
-      - REDIS_HOST=redis-svc.myapp-prod.svc.cluster.local
-      - REDIS_PORT=6379
-      - LOG_LEVEL=warn
-      - NODE_ENV=production
-      - API_PORT=3000
-      - CORS_ORIGIN=https://myapp.example.com
-      - REQUEST_TIMEOUT_MS=30000
+  # Only the values that differ: DB_HOST and REDIS_HOST are short names
+  # in the base, so they already resolve inside myapp-prod
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: backend-config
+      data:
+        LOG_LEVEL: "warn"
 
 images:
   - name: myregistry.io/myapp-frontend
@@ -1448,6 +1625,31 @@ images:
     newTag: 1.2.0-stable
 </pre>
         </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">k8s/overlays/prod/resource-patch.yaml</span></div>
+<pre>
+# Strategic merge patch: matched to the base Deployment by kind and name,
+# containers merged by name
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+</pre>
+        </div>
+        <p>The staging overlay has the same shape, with <code>namespace: myapp-staging</code> and one more patch that points the Ingress at the staging host (a JSON patch on <code>frontend-ingress</code> replacing <code>/spec/rules/0/host</code> and <code>/spec/tls/0/hosts/0</code>).</p>
 
         <h4>Dev Overlay</h4>
         <div class="code-block">
@@ -1462,22 +1664,17 @@ resources:
 namespace: myapp-dev
 
 patches:
-  # Single replica in dev
+  # No HPAs in dev. The Deployments have no replicas field, so
+  # without an HPA each one runs a single pod (the default).
   - target:
-      kind: Deployment
-      name: frontend
+      kind: HorizontalPodAutoscaler
+      name: frontend-hpa
     patch: |
-      - op: replace
-        path: /spec/replicas
-        value: 1
-  - target:
-      kind: Deployment
-      name: backend
-    patch: |
-      - op: replace
-        path: /spec/replicas
-        value: 1
-  # Disable HPA in dev
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: frontend-hpa
   - target:
       kind: HorizontalPodAutoscaler
       name: backend-hpa
@@ -1488,28 +1685,39 @@ patches:
       metadata:
         name: backend-hpa
 
-configMapGenerator:
-  - name: backend-config
-    behavior: replace
-    literals:
-      - DB_HOST=postgres-svc.myapp-dev.svc.cluster.local
-      - DB_PORT=5432
-      - DB_NAME=myappdb_dev
-      - REDIS_HOST=redis-svc.myapp-dev.svc.cluster.local
-      - REDIS_PORT=6379
-      - LOG_LEVEL=debug
-      - NODE_ENV=development
-      - API_PORT=3000
-      - CORS_ORIGIN=http://localhost:3000
-      - REQUEST_TIMEOUT_MS=60000
+  # Dev-only settings; host names stay short and resolve in myapp-dev
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: backend-config
+      data:
+        LOG_LEVEL: "debug"
+        NODE_ENV: "development"
+        CORS_ORIGIN: "http://localhost:3000"
+        REQUEST_TIMEOUT_MS: "60000"
+
+  # Dev hostname on the Ingress
+  - target:
+      kind: Ingress
+      name: frontend-ingress
+    patch: |
+      - op: replace
+        path: /spec/rules/0/host
+        value: dev.myapp.example.com
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: dev.myapp.example.com
 
 images:
+  # An immutable CI tag (branch + commit), never :latest
   - name: myregistry.io/myapp-frontend
-    newTag: latest
+    newTag: main-4f2c9e1
   - name: myregistry.io/myapp-backend
-    newTag: latest
+    newTag: main-4f2c9e1
 </pre>
         </div>
+        <p>Every patch above targets an object the base lists: the two HPAs, <code>backend-config</code>, <code>frontend-ingress</code> and the <code>backend</code> Deployment. A patch whose target is missing makes <code>kustomize build</code> fail, so preview with <code>kubectl kustomize</code> before you apply. Plain Secrets in Git are shown only to keep the example complete; see <a href="../devops/secrets-management.html">Secrets Management</a> for Sealed Secrets and External Secrets Operator.</p>
 
         <div class="code-block">
             <div class="code-header"><span class="cmd">Applying Overlays</span></div>
@@ -1547,12 +1755,12 @@ Scaling Strategy per Tier:
 +------------------+     +------------------+     +------------------+     +------------------+
        |                        |                        |                        |
        v                        v                        v                        v
-  3 ──&gt; 20 pods           3 ──&gt; 20 pods           1 ──&gt; bigger pod          1 instance
+  3 ──&gt; 10 pods           3 ──&gt; 20 pods           1 ──&gt; bigger pod          1 instance
   (horizontal)            (horizontal)            (vertical)               (or 6-node cluster)
 </pre>
         </div>
 
-        <h3>Frontend Scaling (Stateless)</h3>
+        <h3 id="frontend-scaling-stateless">Frontend Scaling (Stateless)</h3>
         <div class="point">
             <span class="point-num">1</span>
             <div class="point-content">
@@ -1561,7 +1769,7 @@ Scaling Strategy per Tier:
             </div>
         </div>
 
-        <h3>Backend Scaling (Stateless with connections)</h3>
+        <h3 id="backend-scaling-stateless-with-connections">Backend Scaling (Stateless with connections)</h3>
         <div class="point">
             <span class="point-num">2</span>
             <div class="point-content">
@@ -1570,7 +1778,7 @@ Scaling Strategy per Tier:
             </div>
         </div>
 
-        <h3>Database Scaling (Stateful)</h3>
+        <h3 id="database-scaling-stateful">Database Scaling (Stateful)</h3>
         <div class="point">
             <span class="point-num">3</span>
             <div class="point-content">
@@ -1579,7 +1787,7 @@ Scaling Strategy per Tier:
             </div>
         </div>
 
-        <h3>Cache Scaling</h3>
+        <h3 id="cache-scaling">Cache Scaling</h3>
         <div class="point">
             <span class="point-num">4</span>
             <div class="point-content">
@@ -1589,9 +1797,75 @@ Scaling Strategy per Tier:
         </div>
 
         <div class="card card-warning">
-            <h3>Connection Pool Exhaustion</h3>
+            <h3 id="connection-pool-exhaustion">Connection Pool Exhaustion</h3>
             <p>When the backend scales from 3 to 20 pods, each with a pool of 10 connections, you go from 30 to 200 database connections. PostgreSQL's default max_connections is 100. Always use a connection pooler like <strong>PgBouncer</strong> between backend and database to multiplex connections.</p>
         </div>
+
+        <h3 id="production-postgres">Production PostgreSQL: Operator, Pooler and Backups</h3>
+        <p>The single-pod StatefulSet in section 2 has no replica, no failover and no backup: fine for learning and dev, not for production. Two production options: a managed database (Amazon RDS or Aurora, Cloud SQL), where the backend's <code>DB_HOST</code> points outside the cluster, or a Postgres operator in the cluster. CloudNativePG (CNPG, 1.31 as of December 2026, Helm repo <code>https://cloudnative-pg.github.io/charts</code>) runs a primary with streaming replicas, fails over automatically, and manages PgBouncer and backups as Kubernetes resources.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">postgres-cnpg.yaml</span><span class="tag tag-purple">CloudNativePG</span></div>
+<pre>
+# 3 instances: 1 primary + 2 replicas. Services: myapp-db-rw (primary),
+# myapp-db-ro (replicas), myapp-db-r (any instance)
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: myapp-db
+  namespace: myapp
+spec:
+  instances: 3
+  storage:
+    size: 20Gi
+    storageClass: gp3-retain
+  bootstrap:
+    initdb:
+      database: myappdb
+      owner: appuser
+  # Continuous WAL archiving + base backups through the Barman Cloud
+  # plugin (installed separately). The in-tree barmanObjectStore stanza
+  # is deprecated since CNPG 1.26, and the next release (1.32) removes it.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: myapp-backups
+---
+# PgBouncer in front of the primary: backend pods share a small,
+# fixed number of server connections however far the HPA scales them
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: myapp-db-pooler-rw
+  namespace: myapp
+spec:
+  cluster:
+    name: myapp-db
+  instances: 2
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "20"
+---
+# Daily base backup; with WAL archiving this gives point-in-time recovery
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: myapp-db-daily
+  namespace: myapp
+spec:
+  schedule: "0 0 2 * * *"   # six fields: seconds first (02:00 daily)
+  backupOwnerReference: self
+  cluster:
+    name: myapp-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+</pre>
+        </div>
+        <p>The <code>myapp-backups</code> object is a Barman Cloud plugin <code>ObjectStore</code> resource (<code>barmancloud.cnpg.io/v1</code>) that names the S3 bucket and its credentials. With the pooler, set the backend's <code>DB_HOST</code> to the Pooler's Service (check its name with <code>kubectl get svc -n myapp</code>). <code>poolMode: transaction</code> gives the best connection reuse, but breaks session state (session-level prepared statements, <code>SET</code>, advisory locks), so check your driver; use <code>session</code> if unsure. Under default-deny, point <code>postgres-netpol</code> at the CNPG pods (label <code>cnpg.io/cluster: myapp-db</code>), admit the pooler pods (<code>cnpg.io/poolerName: myapp-db-pooler-rw</code>) and the backend, let the instances replicate to each other, and allow the operator's namespace to reach them. Test restores regularly: an untested backup is not a backup.</p>
 
         <!-- ============================================================ -->
         <!-- SECTION 7: Health Checks Across Tiers -->
@@ -1635,7 +1909,7 @@ Scaling Strategy per Tier:
             </tbody>
         </table>
 
-        <h3>Cascading Failure Scenario</h3>
+        <h3 id="cascading-failure-scenario">Cascading Failure Scenario</h3>
 
         <div class="diagram">
 <pre>
@@ -1660,7 +1934,12 @@ RECOVERY: When DB comes back, readiness cascades UP:
 </pre>
         </div>
 
-        <h3>Backend Health Check Implementation</h3>
+        <div class="card card-warning">
+            <h3 id="trade-off-readiness-that-checks-a-shared-dependency">Trade-off: Readiness That Checks a Shared Dependency</h3>
+            <p>Every backend pod checks the same database, so a short database blip marks <strong>all</strong> of them NotReady at the same moment. <code>backend-svc</code> loses every endpoint and users get 502/503 even for requests that need no database (cached reads, static API responses). Many teams prefer readiness that reflects the pod itself (started, not overloaded, not shutting down), plus timeouts, circuit breakers and degraded responses for the dependency. If you do check the database in readiness, require several consecutive failures (<code>failureThreshold</code>) so a blip does not empty the Service.</p>
+        </div>
+
+        <h3 id="backend-health-check-implementation">Backend Health Check Implementation</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">health-check-example.js (Node.js)</span></div>
 <pre>
@@ -1697,16 +1976,51 @@ app.get('/api/health/ready', async (req, res) =&gt; {
         </div>
 
         <div class="card card-warning">
-            <h3>Critical: Separate Liveness from Readiness</h3>
+            <h3 id="critical-separate-liveness-from-readiness">Critical: Separate Liveness from Readiness</h3>
             <p>Never check external dependencies in your <strong>liveness probe</strong>. If the database is down, your backend pod is still alive -- it just cannot serve traffic. If you check DB in liveness, Kubernetes will restart your pods, causing a cascade of restarts that makes recovery harder. Use liveness to detect process hangs only; use readiness to signal traffic-serving ability.</p>
         </div>
+
+        <h3 id="graceful-shutdown">Graceful Shutdown, End to End</h3>
+        <p>When a pod is deleted (rollout, scale-down, node drain), two things start at the same time: the kubelet begins stopping the container, and the control plane removes the pod from the Service's EndpointSlices. kube-proxy on every node, the Gateway or Ingress controller and nginx's upstream list learn about the removal a few seconds later. A pod that exits at once still receives requests during that window, and they fail. The sequence that avoids it:</p>
+        <div class="diagram">
+<pre>
+t=0     Pod marked Terminating; endpoint removal starts propagating
+        kubelet runs preStop: sleep 10s  (pod still serves traffic)
+t=10s   preStop done ──&gt; kubelet sends SIGTERM
+        app stops accepting new connections, finishes in-flight requests,
+        closes DB/Redis pools, exits 0
+t=45s   terminationGracePeriodSeconds (backend: 45) expires ──&gt; SIGKILL
+        (the countdown started at t=0 and covers preStop + shutdown)
+</pre>
+        </div>
+        <p>The frontend and backend Deployments in section 2 use the native <code>sleep</code> preStop action, so the image needs no shell. nginx needs no code: the official image sets <code>STOPSIGNAL SIGQUIT</code>, nginx's graceful stop, and the container runtime (containerd, CRI-O) sends the image's stop signal in place of TERM. The Node.js backend must handle SIGTERM in code:</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">server.js (shutdown handler)</span></div>
+<pre>
+let shuttingDown = false;
+const server = app.listen(process.env.API_PORT || 3000);
+
+process.on('SIGTERM', () =&gt; {
+  // Readiness now fails, so nothing new is routed here
+  shuttingDown = true;
+  server.close(async () =&gt; {   // stop accepting; wait for in-flight requests
+    await db.end();             // close the Postgres pool
+    await redis.quit();
+    process.exit(0);
+  });
+  // Safety net below the 45s grace period
+  setTimeout(() =&gt; process.exit(1), 30000).unref();
+});
+</pre>
+        </div>
+        <p>Run Node as PID 1 directly (<code>CMD ["node", "server.js"]</code>), not through <code>npm start</code> or a shell, or the signal never reaches your handler. Set <code>shuttingDown</code> so <code>/api/health/ready</code> returns 503 during shutdown. The PodDisruptionBudgets in section 2 complete the picture for node drains: they cap how many pods of each tier can be evicted at once.</p>
 
         <!-- ============================================================ -->
         <!-- SECTION 8: Deployment Strategies for Multi-Tier -->
         <!-- ============================================================ -->
         <h2 id="deployment-strategies">8. Deployment Strategies for Multi-Tier</h2>
 
-        <h3>Deployment Order Matters</h3>
+        <h3 id="deployment-order-matters">Deployment Order Matters</h3>
 
         <div class="diagram">
 <pre>
@@ -1731,14 +2045,14 @@ Correct deployment order for breaking changes:
         </div>
 
         <h4>Database Migration Job</h4>
+        <p>This file is <code>k8s/jobs/db-migrate.yaml</code>. It has no <code>namespace</code> field so <code>deploy.sh</code> can apply it with <code>-n</code> to any environment. CI updates the Job name and image tag together with each release, because a Job's pod template cannot be changed once created.</p>
         <div class="code-block">
-            <div class="code-header"><span class="filename">db-migration-job.yaml</span></div>
+            <div class="code-header"><span class="filename">k8s/jobs/db-migrate.yaml</span></div>
 <pre>
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: db-migrate-v1-2-0
-  namespace: myapp
   labels:
     app: backend
     tier: application
@@ -1790,7 +2104,6 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: migration-netpol
-  namespace: myapp
 spec:
   podSelector:
     matchLabels:
@@ -1812,14 +2125,14 @@ spec:
 </pre>
         </div>
 
-        <h3>Rolling Update (Default Strategy)</h3>
+        <h3 id="rolling-update-default-strategy">Rolling Update (Default Strategy)</h3>
 
         <div class="grid-2">
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
                     <span class="point-title">maxSurge: 1, maxUnavailable: 0</span>
-                    <p>Creates one new pod before killing an old one. Ensures zero downtime but uses more resources temporarily. Best for production workloads.</p>
+                    <p>Creates one new pod before removing an old one, so the tier keeps full capacity during the rollout, at the cost of one extra pod. Zero downtime also needs the readiness probes, preStop delay and SIGTERM handling from section 7.</p>
                 </div>
             </div>
             <div class="point">
@@ -1831,7 +2144,7 @@ spec:
             </div>
         </div>
 
-        <h3>Blue/Green at Ingress Level</h3>
+        <h3 id="blue-green-at-ingress-level">Blue/Green at Ingress Level</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">blue-green-ingress.yaml</span></div>
 <pre>
@@ -1841,8 +2154,6 @@ kind: Ingress
 metadata:
   name: frontend-ingress
   namespace: myapp
-  annotations:
-    nginx.ingress.kubernetes.io/canary: "false"
 spec:
   ingressClassName: nginx
   rules:
@@ -1863,79 +2174,87 @@ spec:
 </pre>
         </div>
 
-        <h3>Canary with Traffic Splitting</h3>
+        <h3 id="canary-with-traffic-splitting-gateway-api">Canary with Traffic Splitting (Gateway API)</h3>
+        <p>Canary the tier the edge actually reaches: the frontend. The backend stays a ClusterIP Service behind <code>backend-netpol</code>, which admits only frontend pods, so an edge route straight to the backend would both expose the API publicly and time out. Weighted <code>backendRefs</code> are part of the standard HTTPRoute, so this works with any conformant Gateway (no controller-specific annotations). <code>frontend-svc-canary</code> selects a second Deployment (<code>frontend-canary</code>, label <code>version: v2</code>); the stable <code>frontend-svc</code> needs <code>version: v1</code> added to its selector so it does not also pick up canary pods. This is the same <code>frontend-route</code> as in section 2, with a second backend.</p>
         <div class="code-block">
-            <div class="code-header"><span class="filename">canary-ingress.yaml</span></div>
+            <div class="code-header"><span class="filename">frontend-canary-route.yaml</span><span class="tag tag-blue">Gateway API</span></div>
 <pre>
-# Main ingress (90% traffic)
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
-  name: backend-ingress-main
+  name: frontend-route
   namespace: myapp
 spec:
-  ingressClassName: nginx
+  parentRefs:
+    - name: public-gw
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - myapp.example.com
   rules:
-    - host: api.myapp.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: backend-svc
-                port:
-                  number: 3000
----
-# Canary ingress (10% traffic)
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: backend-ingress-canary
-  namespace: myapp
-  annotations:
-    nginx.ingress.kubernetes.io/canary: "true"
-    nginx.ingress.kubernetes.io/canary-weight: "10"
-spec:
-  ingressClassName: nginx
-  rules:
-    - host: api.myapp.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: backend-svc-canary
-                port:
-                  number: 3000
+    - backendRefs:
+        - name: frontend-svc          # stable (version: v1)
+          port: 80
+          weight: 90
+        - name: frontend-svc-canary   # canary (version: v2)
+          port: 80
+          weight: 10
 </pre>
         </div>
+        <p>Shift traffic by editing the weights (90/10, then 50/50, then 0/100) while you watch error rate and latency. To canary a backend change, ship it with a canary frontend that calls a canary backend Service, or use a service mesh for weighted in-cluster routing. Automating the steps with metric analysis is covered in <a href="progressive-delivery.html">Progressive Delivery</a> (Argo Rollouts, Flagger).</p>
 
-        <h3>CI/CD Pipeline Order</h3>
+        <h3 id="ci-cd-pipeline-order">CI/CD Pipeline Order</h3>
         <div class="code-block">
             <div class="code-header"><span class="cmd">deploy.sh - Multi-tier deployment script</span></div>
 <pre>
 #!/bin/bash
+# Usage: ./deploy.sh &lt;dev|staging|prod&gt; &lt;release&gt;   e.g. ./deploy.sh prod 1.2.0
+# First install: run "kubectl apply -k k8s/overlays/&lt;env&gt;" once, so the
+# namespace, ConfigMaps and Secrets exist before the first migration.
 set -euo pipefail
 
-NAMESPACE="myapp"
-TIMEOUT="300s"
+ENV="${1:?usage: deploy.sh &lt;dev|staging|prod&gt; &lt;release&gt;}"
+RELEASE="${2:?usage: deploy.sh &lt;dev|staging|prod&gt; &lt;release&gt;}"
+NAMESPACE="myapp-${ENV}"
+OVERLAY="k8s/overlays/${ENV}"
+JOB="db-migrate-v${RELEASE//./-}"   # 1.2.0 -&gt; db-migrate-v1-2-0
+TIMEOUT=300
 
-echo "=== Step 1: Run Database Migration ==="
-kubectl apply -f k8s/jobs/db-migrate.yaml -n $NAMESPACE
-kubectl wait --for=condition=complete job/db-migrate-v1-2-0 \
-  -n $NAMESPACE --timeout=$TIMEOUT
+# Wait for Complete OR Failed: "kubectl wait --for=condition=complete"
+# alone would sit out the whole timeout after a failure.
+wait_for_job() {
+  local deadline=$((SECONDS + TIMEOUT)) complete failed
+  while (( SECONDS &lt; deadline )); do
+    complete=$(kubectl get job "$JOB" -n "$NAMESPACE" \
+      -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}')
+    failed=$(kubectl get job "$JOB" -n "$NAMESPACE" \
+      -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}')
+    if [[ "$complete" == "True" ]]; then return 0; fi
+    if [[ "$failed" == "True" ]]; then
+      kubectl logs "job/$JOB" -n "$NAMESPACE" --tail=50 || true
+      return 1
+    fi
+    sleep 5
+  done
+  echo "Timed out waiting for job/$JOB" &gt;&amp;2
+  return 1
+}
+
+echo "=== Step 1: Run Database Migration ($JOB) ==="
+kubectl apply -f k8s/jobs/db-migrate.yaml -n "$NAMESPACE"
+wait_for_job
 echo "Migration complete."
 
-echo "=== Step 2: Deploy Backend ==="
-kubectl apply -f k8s/backend/ -n $NAMESPACE
-kubectl rollout status deployment/backend -n $NAMESPACE --timeout=$TIMEOUT
+echo "=== Step 2: Deploy everything except the frontend ==="
+# "app!=frontend" also matches objects with no app label
+# (namespace, NetworkPolicies)
+kubectl apply -k "$OVERLAY" -l 'app!=frontend'
+kubectl rollout status deployment/backend -n "$NAMESPACE" --timeout="${TIMEOUT}s"
 echo "Backend deployed."
 
-echo "=== Step 3: Deploy Frontend ==="
-kubectl apply -f k8s/frontend/ -n $NAMESPACE
-kubectl rollout status deployment/frontend -n $NAMESPACE --timeout=$TIMEOUT
+echo "=== Step 3: Deploy the frontend ==="
+kubectl apply -k "$OVERLAY"
+kubectl rollout status deployment/frontend -n "$NAMESPACE" --timeout="${TIMEOUT}s"
 echo "Frontend deployed."
 
 echo "=== All tiers deployed successfully ==="
@@ -1947,7 +2266,7 @@ echo "=== All tiers deployed successfully ==="
         <!-- ============================================================ -->
         <h2 id="observability">9. Observability</h2>
 
-        <h3>RED Method per Tier</h3>
+        <h3 id="red-method-per-tier">RED Method per Tier</h3>
 
         <table>
             <thead>
@@ -1961,9 +2280,9 @@ echo "=== All tiers deployed successfully ==="
             <tbody>
                 <tr>
                     <td>Frontend (Nginx)</td>
-                    <td>Requests/sec (nginx_http_requests_total)</td>
-                    <td>5xx count (nginx_http_responses_total{status=~"5.."})</td>
-                    <td>Request duration (nginx_http_request_duration_seconds)</td>
+                    <td>Requests/sec (nginx_http_requests_total, from nginx-prometheus-exporter reading stub_status)</td>
+                    <td>5xx count: not in the open-source exporter. Use the Gateway/Ingress controller's per-route metrics, or count <code>$status</code> in the access log</td>
+                    <td>Same: controller metrics, or <code>$upstream_response_time</code> in the access log</td>
                 </tr>
                 <tr>
                     <td>Backend (Node.js)</td>
@@ -1973,20 +2292,21 @@ echo "=== All tiers deployed successfully ==="
                 </tr>
                 <tr>
                     <td>Database (PG)</td>
-                    <td>Queries/sec (pg_stat_statements_calls)</td>
-                    <td>Failed queries, deadlocks (pg_stat_database_deadlocks)</td>
-                    <td>Query duration (pg_stat_statements_mean_time)</td>
+                    <td>Queries/sec (rate of pg_stat_statements_calls_total)</td>
+                    <td>Deadlocks, rollbacks (pg_stat_database_deadlocks, pg_stat_database_xact_rollback)</td>
+                    <td>Mean query time: rate(pg_stat_statements_seconds_total) / rate(pg_stat_statements_calls_total)</td>
                 </tr>
                 <tr>
                     <td>Cache (Redis)</td>
                     <td>Commands/sec (redis_commands_processed_total)</td>
                     <td>Rejected connections (redis_rejected_connections_total)</td>
-                    <td>Command latency (redis_commands_duration_seconds)</td>
+                    <td>Command latency: rate(redis_commands_duration_seconds_total) / rate(redis_commands_total)</td>
                 </tr>
             </tbody>
         </table>
+        <p>Metric names are those of the community exporters: nginx-prometheus-exporter, postgres_exporter (its <code>pg_stat_statements</code> collector is off by default; enable it with <code>--collector.stat_statements</code> and load the extension) and redis_exporter. Each runs as a sidecar or separate Deployment, and Prometheus needs a NetworkPolicy rule to reach it (section 4). The backend metrics come from your own instrumentation (for example prom-client or OpenTelemetry).</p>
 
-        <h3>Structured Logging with Correlation ID</h3>
+        <h3 id="structured-logging-with-correlation-id">Structured Logging with Correlation ID</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">Correlation ID flow across tiers</span></div>
 <pre>
@@ -2005,11 +2325,15 @@ echo "=== All tiers deployed successfully ==="
    SELECT * FROM orders WHERE id = 1; /* requestId=abc-123-def-456 */
 
 5. All logs searchable by single request ID across tiers:
-   kubectl logs -l tier=application -n myapp | grep "abc-123-def-456"
+   # With -l, kubectl shows only the last 10 lines per pod and follows at
+   # most 5 pods unless you say otherwise:
+   kubectl logs -l tier=application -n myapp --tail=-1 --prefix \
+     --max-log-requests=20 | grep "abc-123-def-456"
+   # Across many pods or past restarts, search your log store (Loki, etc.)
 </pre>
         </div>
 
-        <h3>Distributed Tracing</h3>
+        <h3 id="distributed-tracing">Distributed Tracing</h3>
 
         <div class="diagram">
 <pre>
@@ -2033,7 +2357,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
 </pre>
         </div>
 
-        <h3>Key Dashboards</h3>
+        <h3 id="key-dashboards">Key Dashboards</h3>
         <div class="grid-2">
             <div class="point">
                 <span class="point-num">1</span>
@@ -2084,7 +2408,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
                 <p>Use a Kubernetes <strong>Job</strong> that runs before the backend deployment:</p>
                 <p>1. Create a Job with the same image as the backend but with a migration command (e.g., <code>node scripts/migrate.js --up</code>).</p>
                 <p>2. The Job uses the same ConfigMap/Secret as the backend for DB credentials.</p>
-                <p>3. In CI/CD, wait for the Job to complete: <code>kubectl wait --for=condition=complete job/db-migrate</code>.</p>
+                <p>3. In CI/CD, wait for the Job to complete: <code>kubectl wait --for=condition=complete job/db-migrate-v1-2-0 -n myapp --timeout=300s</code>, and also watch for the <code>Failed</code> condition so a broken migration stops the pipeline at once instead of at the timeout (see <code>deploy.sh</code> in section 8).</p>
                 <p>4. Only then deploy the new backend version.</p>
                 <p><strong>Key principle:</strong> Migrations must be backward-compatible. Add new columns as nullable first, deploy new backend, then add NOT NULL constraint in a later migration. This allows rollback without breaking the old backend version.</p>
             </div>
@@ -2095,7 +2419,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
             <div class="a">
                 <p>Using Kubernetes <strong>NetworkPolicies</strong>:</p>
                 <p>1. Start with a <strong>default-deny-all</strong> policy for both ingress and egress in the namespace.</p>
-                <p>2. Explicitly allow DNS egress for all pods (port 53 to kube-dns).</p>
+                <p>2. Explicitly allow DNS egress for all pods (UDP and TCP port 53 to kube-dns; TCP carries large responses).</p>
                 <p>3. Frontend: Allow ingress from ingress-nginx namespace, allow egress only to backend pods on port 3000.</p>
                 <p>4. Backend: Allow ingress from frontend pods only, allow egress to postgres on 5432 and redis on 6379.</p>
                 <p>5. Database: Allow ingress from backend pods only, deny all egress.</p>
@@ -2106,7 +2430,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
         <div class="qa">
             <div class="q">Q5: What is the scaling strategy for each tier?</div>
             <div class="a">
-                <p><strong>Frontend:</strong> HPA on CPU (60%). Completely stateless, can scale from 3 to 20 pods in seconds. No session state, no connection concerns.</p>
+                <p><strong>Frontend:</strong> HPA on CPU (60%). Completely stateless, can scale from 3 to 10 pods (the page's HPA) in seconds. No session state, no connection concerns.</p>
                 <p><strong>Backend:</strong> HPA on CPU (70%) + custom metrics (requests/sec). Scale-up quickly (30s stabilization), scale-down slowly (5min stabilization) to handle traffic bursts. Watch database connection pool -- use PgBouncer to avoid exhausting connections.</p>
                 <p><strong>Database:</strong> Vertical scaling (VPA) or manual resource increase. For read-heavy workloads, add streaming replicas with a read-only service. Cannot scale horizontally without sharding. Consider managed DB (RDS) for production.</p>
                 <p><strong>Cache:</strong> Single Redis handles 100K ops/sec. Only scale to Redis Cluster if memory exceeds single node capacity. Use maxmemory-policy=allkeys-lru to handle pressure gracefully.</p>
@@ -2121,6 +2445,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
                 <p>2. Backend's readiness probe (which checks DB connection) fails after timeout. Backend pods marked NotReady.</p>
                 <p>3. Frontend's nginx proxy_pass gets no healthy endpoints, returns 502/503 to users.</p>
                 <p>4. Frontend remains Ready (its own health check passes) -- this is correct behavior.</p>
+                <p><strong>Trade-off:</strong> because every backend pod checks the same database, a short blip empties <code>backend-svc</code> and becomes a full outage. Many teams keep readiness about the pod itself and handle the dependency with timeouts, circuit breakers and degraded responses, or at least require several consecutive failures.</p>
                 <p><strong>Recovery:</strong> When DB comes back, readiness cascades upward: DB ready, backend ready, traffic flows. No pod restarts needed.</p>
                 <p><strong>Key:</strong> Never check DB in liveness probe. If you do, Kubernetes restarts backend pods when DB is down, causing a restart storm that makes recovery harder.</p>
             </div>
@@ -2132,10 +2457,10 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
                 <p>Several practices together ensure zero downtime:</p>
                 <p>1. <strong>Rolling update</strong> with maxSurge=1, maxUnavailable=0. New pod starts before old pod terminates.</p>
                 <p>2. <strong>Readiness probes</strong> ensure traffic only goes to ready pods. New pod must pass readiness before old pod receives SIGTERM.</p>
-                <p>3. <strong>preStop hook</strong> with sleep (5-10s) to allow in-flight requests to drain before container stops.</p>
+                <p>3. <strong>preStop hook</strong> with the native <code>sleep</code> action (5-10s). Why: endpoint removal and SIGTERM start at the same moment, and kube-proxy, the Gateway and nginx take a few seconds to stop routing to the pod. The kubelet sends SIGTERM only after preStop finishes, so the pod keeps serving during that window. Then the app handles SIGTERM: stop accepting, finish in-flight requests, exit (both count against <code>terminationGracePeriodSeconds</code>).</p>
                 <p>4. <strong>Backward-compatible migrations:</strong> New schema works with both old and new code.</p>
                 <p>5. <strong>Deploy order:</strong> DB migration first, then backend (handles both old and new schema), then frontend.</p>
-                <p>6. <strong>PodDisruptionBudget:</strong> Ensure at least N pods remain available during voluntary disruptions.</p>
+                <p>6. <strong>PodDisruptionBudget:</strong> caps how many pods can be evicted at once during voluntary disruptions (node drains, upgrades). It does not govern rolling updates; <code>maxUnavailable</code> does.</p>
             </div>
         </div>
 
@@ -2144,7 +2469,7 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
             <div class="a">
                 <p><strong>Blue/Green:</strong> Deploy entire new stack (all tiers) alongside existing one. Switch traffic at ingress level. Pros: instant rollback (switch back), full testing of new version. Cons: 2x resources, database schema must be shared or migrated carefully.</p>
                 <p><strong>Canary:</strong> Route a percentage of traffic (e.g., 10%) to new version of a single tier (usually backend). Pros: less resource usage, gradual validation, can catch issues before full rollout. Cons: two versions running simultaneously must be compatible, harder to implement for stateful tiers.</p>
-                <p><strong>In practice for multi-tier:</strong> Use canary at the backend level (where business logic changes) and rolling update for frontend (less risky). Database changes must be backward-compatible regardless of strategy -- you cannot canary a schema change.</p>
+                <p><strong>In practice for multi-tier:</strong> The edge only reaches the frontend, so split traffic there (weighted HTTPRoute) and send canary users to a canary backend, or use a service mesh to weight in-cluster calls to the backend. Do not expose the backend publicly just to canary it. Database changes must be backward-compatible regardless of strategy -- you cannot canary a schema change.</p>
             </div>
         </div>
 
@@ -2213,8 +2538,8 @@ Instrumentation: OpenTelemetry SDK in backend, pg-tracing for DB
                         </tr>
                         <tr>
                             <td>Wrong DB_HOST in ConfigMap after namespace change</td>
-                            <td><code>kubectl get configmap backend-config -o yaml</code> shows old namespace</td>
-                            <td>Update ConfigMap with correct FQDN for new namespace</td>
+                            <td><code>kubectl get configmap backend-config -o yaml</code> shows an FQDN with the old namespace</td>
+                            <td>Use the short Service name (<code>postgres-svc</code>), which resolves in the pod's own namespace</td>
                         </tr>
                     </tbody>
                 </table>
@@ -2325,7 +2650,7 @@ kubectl rollout restart deployment/frontend -n myapp
                     <span class="point-num">3</span>
                     <div class="point-content">
                         <span class="point-title">Rollback the failed migration</span>
-                        <p>Run a rollback Job: <code>node scripts/migrate.js --down --to=last-known-good</code>. Ensure the rollback is idempotent -- it should be safe to run multiple times.</p>
+                        <p>Run a rollback Job: <code>node scripts/migrate.js --down --to=last-known-good</code>. Use the <strong>failed release's image</strong> (1.2.0): down-migrations ship with the release that added them, so the 1.1.0 image does not contain the step that undoes 1.2.0's changes. Only the application rollback uses 1.1.0. Ensure the rollback is idempotent -- it should be safe to run multiple times.</p>
                     </div>
                 </div>
                 <div class="point">
@@ -2337,7 +2662,7 @@ kubectl rollout restart deployment/frontend -n myapp
                 </div>
 
                 <div class="card card-warning">
-                    <h3>Prevention: Use Transactional Migrations</h3>
+                    <h3 id="prevention-use-transactional-migrations">Prevention: Use Transactional Migrations</h3>
                     <p>Wrap each migration in a transaction (where possible). If a statement fails, the entire migration rolls back atomically. Note: DDL statements in MySQL are not transactional, but PostgreSQL supports transactional DDL. Always test migrations against a copy of production data before deploying.</p>
                 </div>
 
@@ -2367,7 +2692,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rollback
-          image: myregistry.io/myapp-backend:1.1.0  # Previous known-good version
+          # The failed release's image: it contains 1.2.0's down-migrations
+          image: myregistry.io/myapp-backend:1.2.0
           command: ["node", "scripts/migrate.js", "--down", "--to", "20240101_001"]
           envFrom:
             - configMapRef:
@@ -2413,7 +2739,7 @@ spec:
                         </tr>
                         <tr>
                             <td>No PriorityClass -- all pods equally preemptible</td>
-                            <td>Set higher PriorityClass for database and lower for frontend. Ensures database is never evicted for frontend pods.</td>
+                            <td>Set higher PriorityClass for database and lower for frontend. This lowers the database's preemption and eviction risk, but does not remove it: under node pressure the kubelet first evicts pods whose usage exceeds their requests, and only then looks at priority. To protect the database, also set requests = limits (Guaranteed QoS), add a PDB and use dedicated nodes.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -2421,14 +2747,15 @@ spec:
                 <div class="code-block">
                     <div class="code-header"><span class="filename">priority-classes.yaml</span></div>
 <pre>
-# Database gets highest priority -- never evict
+# Database gets the highest app priority: last to be preempted among
+# these, but system-node-critical / system-cluster-critical still outrank it
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
   name: database-critical
 value: 1000000
 globalDefault: false
-description: "Reserved for database workloads. Never preempted."
+description: "Database workloads. Preempted only by higher-priority pods."
 ---
 # Backend gets medium priority
 apiVersion: scheduling.k8s.io/v1
@@ -2478,7 +2805,7 @@ tolerations:
 kubectl top nodes
 
 # Check which pods are on the pressured node
-kubectl get pods -n myapp -o wide | grep &lt;node-name&gt;
+kubectl get pods -A -o wide --field-selector spec.nodeName=&lt;node-name&gt;
 
 # Check if pods are being evicted
 kubectl get events -n myapp --field-selector reason=Evicted
@@ -2499,7 +2826,7 @@ kubectl get pods -n myapp --field-selector=status.phase=Pending
         <h2 id="quick-reference">Quick Reference: Deploy Checklist</h2>
 
         <div class="card card-info">
-            <h3>Multi-Tier Deployment Checklist</h3>
+            <h3 id="multi-tier-deployment-checklist">Multi-Tier Deployment Checklist</h3>
             <table>
                 <thead>
                     <tr>
@@ -2537,22 +2864,22 @@ kubectl get pods -n myapp --field-selector=status.phase=Pending
                     <tr>
                         <td>6</td>
                         <td>Run DB migration Job</td>
-                        <td><code>kubectl wait --for=condition=complete job/db-migrate</code></td>
+                        <td><code>kubectl wait --for=condition=complete job/db-migrate-v1-2-0 -n myapp --timeout=300s</code></td>
                     </tr>
                     <tr>
                         <td>7</td>
-                        <td>Deploy Backend (Deployment + Service + HPA)</td>
+                        <td>Deploy Backend (Deployment + Service + HPA + PDB)</td>
                         <td><code>kubectl rollout status deploy/backend -n myapp</code></td>
                     </tr>
                     <tr>
                         <td>8</td>
-                        <td>Deploy Frontend (Deployment + Service + Ingress)</td>
+                        <td>Deploy Frontend (Deployment + Service + HPA + PDB + Ingress or HTTPRoute)</td>
                         <td><code>kubectl rollout status deploy/frontend -n myapp</code></td>
                     </tr>
                     <tr>
                         <td>9</td>
                         <td>Verify end-to-end connectivity</td>
-                        <td><code>curl -s https://myapp.example.com/api/health</code></td>
+                        <td><code>curl -s https://myapp.example.com/api/health/ready</code></td>
                     </tr>
                     <tr>
                         <td>10</td>

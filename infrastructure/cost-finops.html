@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cost & FinOps - DevOps/SRE Reference</title>
+    <title>Cost &amp; FinOps - DevOps/SRE Reference</title>
+    <meta name="description" content="FinOps for DevOps engineers: AWS pricing and Savings Plans, right-sizing, Kubernetes cost with Kubecost and VPA, Spot, tagging, budgets and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/cost-finops.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Cost &amp; FinOps">
+    <meta property="og:description" content="FinOps for DevOps engineers: AWS pricing and Savings Plans, right-sizing, Kubernetes cost with Kubecost and VPA, Spot, tagging, budgets and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/cost-finops.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,16 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / <a href="../index.html">Infrastructure</a> / Cost & FinOps
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Cost &amp; FinOps</span></nav>
 
         <h1>Cost & FinOps</h1>
         <p class="subtitle">Cloud financial management, AWS cost optimization, Kubernetes cost allocation, and engineering cost culture</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Terraform 1.17 · AWS provider 6.x · Karpenter 1.15 · Kubecost 3.3</p>
 
         <!-- ============================================ -->
         <!-- 1. FinOps Principles -->
         <!-- ============================================ -->
-        <h2>1. FinOps Principles</h2>
+        <h2 id="finops-principles">1. FinOps Principles</h2>
 
         <div class="diagram">
             <div class="diagram-label">FinOps Lifecycle: Inform -> Optimize -> Operate</div>
@@ -78,7 +86,7 @@
         </div>
 
         <div class="card card-info">
-            <h4>Culture of Cost Awareness</h4>
+            <h3 id="culture-of-cost-awareness" class="heading-sm">Culture of Cost Awareness</h3>
             <ul>
                 <li><strong>Shift-left cost:</strong> Engineers consider cost during design, not after the bill arrives</li>
                 <li><strong>Unit economics:</strong> Measure cost per transaction/user/request, not just total spend</li>
@@ -92,9 +100,9 @@
         <!-- ============================================ -->
         <!-- 2. AWS Cost Optimization -->
         <!-- ============================================ -->
-        <h2>2. AWS Cost Optimization</h2>
+        <h2 id="aws-cost-optimization">2. AWS Cost Optimization</h2>
 
-        <h3>Pricing Models Comparison</h3>
+        <h3 id="pricing-models-comparison">Pricing Models Comparison</h3>
 
         <table>
             <thead>
@@ -110,33 +118,49 @@
                     <td>None (but most expensive)</td>
                 </tr>
                 <tr>
-                    <td><strong>Reserved Instances</strong></td>
+                    <td><strong>Reserved Instances (EC2)</strong></td>
                     <td>1 or 3 years</td>
-                    <td>30-72%</td>
-                    <td>Low - locked to instance family/region</td>
+                    <td>Up to 72% (Standard); Convertible less</td>
+                    <td>Low - Standard RIs locked to instance family/region (Convertible RIs can be exchanged)</td>
                     <td>Steady-state workloads with known capacity</td>
                     <td>Commitment if needs change</td>
                 </tr>
                 <tr>
                     <td><strong>Savings Plans (Compute)</strong></td>
                     <td>1 or 3 years ($/hr)</td>
-                    <td>20-66%</td>
+                    <td>Up to 66%</td>
                     <td>High - any instance type, region, OS, tenancy</td>
                     <td>Flexible baseline (covers EC2, Fargate, Lambda)</td>
                     <td>Must spend committed $/hr regardless</td>
                 </tr>
                 <tr>
-                    <td><strong>Savings Plans (EC2)</strong></td>
+                    <td><strong>Savings Plans (EC2 Instance)</strong></td>
                     <td>1 or 3 years ($/hr)</td>
-                    <td>30-72%</td>
+                    <td>Up to 72%</td>
                     <td>Medium - locked to instance family + region</td>
                     <td>Known instance families, deeper discount needed</td>
                     <td>Less flexible than Compute SP</td>
                 </tr>
                 <tr>
+                    <td><strong>Database Savings Plans</strong></td>
+                    <td>$/hr commitment</td>
+                    <td>Up to 35%</td>
+                    <td>High - any engine, instance family, size, AZ or region; also serverless usage</td>
+                    <td>Aurora, RDS, DynamoDB, ElastiCache, DocumentDB, Neptune, Keyspaces, Timestream, DMS, OpenSearch</td>
+                    <td>Lower ceiling than RIs; must spend committed $/hr</td>
+                </tr>
+                <tr>
+                    <td><strong>Reserved DB nodes (RDS, ElastiCache, OpenSearch, Redshift)</strong></td>
+                    <td>1 or 3 years</td>
+                    <td>Usually deeper than Database SP on a 3-year term</td>
+                    <td>Low - locked to engine, node type and region</td>
+                    <td>Databases whose size will not change</td>
+                    <td>Stranded if you migrate engine or size</td>
+                </tr>
+                <tr>
                     <td><strong>Spot Instances</strong></td>
                     <td>None</td>
-                    <td>60-90%</td>
+                    <td>Up to 90% (typically 60-70%)</td>
                     <td>High - but can be interrupted with 2min notice</td>
                     <td>Fault-tolerant: batch, CI/CD, stateless workers</td>
                     <td>Interruption (must handle gracefully)</td>
@@ -144,14 +168,39 @@
             </tbody>
         </table>
 
+        <p>The percentages are AWS's published maximums (longest term, paid all upfront). A typical blended saving across a Savings Plans and RI portfolio is about 30-40% on covered spend. SageMaker AI Savings Plans (up to 64%) cover SageMaker instances.</p>
+
         <div class="card">
             <h4>Right-Sizing Strategy</h4>
             <ul>
-                <li><strong>AWS Compute Optimizer:</strong> Analyzes 14 days of CloudWatch metrics, recommends instance type changes</li>
-                <li><strong>CloudWatch metrics to check:</strong> CPU average < 40%, memory < 60% (over-provisioned), CPU > 80% (under-provisioned)</li>
+                <li><strong>AWS Compute Optimizer:</strong> Analyzes 14 days of CloudWatch metrics by default (up to 93 days with the paid enhanced infrastructure metrics), recommends instance type changes</li>
+                <li><strong>CloudWatch metrics to check:</strong> CPU average &lt; 40%, memory &lt; 60% (over-provisioned), CPU &gt; 80% (under-provisioned). Memory needs the CloudWatch agent: EC2 does not report it by default</li>
                 <li><strong>Right-size before committing:</strong> Always right-size FIRST, then buy Reserved/Savings Plans for the optimized size</li>
-                <li><strong>Graviton (ARM):</strong> 20-40% better price/performance for many workloads. Test compatibility first</li>
+                <li><strong>Graviton (ARM):</strong> AWS says Graviton-based instances cost up to 20% less than comparable x86 instances and use up to 60% less energy for the same performance (Graviton5 is the newest generation as of December 2026). Benchmark your own workload and test compatibility first</li>
                 <li><strong>Scheduled scaling:</strong> Scale down dev/staging environments outside business hours (save 60%+ on non-prod)</li>
+            </ul>
+        </div>
+
+        <h3 id="commitment-management-ris-and-savings-plans">Commitment Management (RIs and Savings Plans)</h3>
+        <p>Buying commitments is not a one-off purchase. Track two numbers every month and buy in small, staggered tranches.</p>
+        <table>
+            <thead>
+                <tr><th>Metric</th><th>What it means</th><th>Healthy range</th><th>If it is off</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Coverage</strong></td><td>Share of eligible usage paid for by commitments instead of On-Demand</td><td>70-80% of the steady baseline</td><td>Low: buy more. Near 100%: you will pay for unused commitment when usage drops</td></tr>
+                <tr><td><strong>Utilization</strong></td><td>Share of the commitment you bought that was actually used</td><td>95-100%</td><td>Below 95%: you over-bought; stop buying and let terms expire</td></tr>
+                <tr><td><strong>Effective savings rate</strong></td><td>Actual saving versus paying On-Demand for the same usage, after unused commitment</td><td>Compare quarter to quarter</td><td>Falling: check utilization and expiring plans</td></tr>
+            </tbody>
+        </table>
+        <div class="card card-info">
+            <h4>Practical Rules</h4>
+            <ul>
+                <li><strong>Ladder purchases:</strong> Buy a slice every month or quarter instead of one large purchase, so expiry dates are staggered and each purchase reflects current usage</li>
+                <li><strong>Order:</strong> Right-size and move to Graviton first, then cover the floor with Compute Savings Plans, then use EC2 Instance Savings Plans or RIs only for families you are sure about</li>
+                <li><strong>Databases:</strong> Database Savings Plans cover engine and size changes; reserved DB instances give more discount for databases that will not change</li>
+                <li><strong>Org-wide:</strong> Commitments bought in the management (payer) account apply across member accounts by default, so buy centrally and show the savings back to teams</li>
+                <li><strong>Tools:</strong> Cost Explorer's Savings Plans and RI coverage and utilization reports and purchase recommendations; Cost Optimization Hub</li>
             </ul>
         </div>
 
@@ -164,7 +213,7 @@
                 <tbody>
                     <tr><td>S3 Standard</td><td>Frequent access</td><td>$0.023</td><td>Instant, no fee</td></tr>
                     <tr><td>S3 Intelligent-Tiering</td><td>Unknown/changing</td><td>$0.023 + monitoring fee</td><td>Instant, auto-moves</td></tr>
-                    <tr><td>S3 Standard-IA</td><td>Infrequent (>30 days)</td><td>$0.0125</td><td>Instant, per-GB fee</td></tr>
+                    <tr><td>S3 Standard-IA</td><td>Infrequent (&gt;30 days)</td><td>$0.0125</td><td>Instant, per-GB fee</td></tr>
                     <tr><td>S3 One Zone-IA</td><td>Infrequent, non-critical</td><td>$0.01</td><td>Instant, per-GB fee</td></tr>
                     <tr><td>S3 Glacier Instant</td><td>Rare, need fast access</td><td>$0.004</td><td>Milliseconds, per-GB fee</td></tr>
                     <tr><td>S3 Glacier Flexible</td><td>Archives (minutes-hours)</td><td>$0.0036</td><td>1-12 hours</td></tr>
@@ -185,10 +234,33 @@
             </ul>
         </div>
 
+        <h3 id="gpu-and-ai-cost">GPU and AI Cost</h3>
+        <p>GPU instances are the most expensive compute per hour, so idle or half-used GPUs dominate the bill fast. The FinOps Foundation's "FinOps for AI" guidance treats model training, inference and AI services as one more cost domain with the same inform, optimize, operate loop.</p>
+        <div class="grid-2">
+            <div class="card">
+                <h4>Right-size GPUs</h4>
+                <ul>
+                    <li><strong>Measure:</strong> NVIDIA DCGM exporter metrics (<code>DCGM_FI_DEV_GPU_UTIL</code>, <code>DCGM_FI_DEV_FB_USED</code>) per pod. A GPU below 30% busy is a candidate for sharing</li>
+                    <li><strong>Share:</strong> MIG (Multi-Instance GPU) splits one A100/H100-class GPU into isolated slices; time-slicing in the NVIDIA device plugin shares a GPU without isolation</li>
+                    <li><strong>Scale to zero:</strong> GPU node pools with min 0 (Karpenter or Cluster Autoscaler) and a taint, so only GPU pods land there</li>
+                    <li><strong>Pick the chip:</strong> Inference often fits a smaller GPU (L4-class) or AWS Inferentia; training may suit Trainium. Benchmark cost per result, not per hour</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Buy GPU Capacity</h4>
+                <ul>
+                    <li><strong>Spot for training:</strong> Only with frequent checkpoints to S3, since interruptions lose work since the last checkpoint</li>
+                    <li><strong>Short reservations:</strong> EC2 Capacity Blocks for ML reserve GPU instances for a fixed window (days to weeks) for a training run</li>
+                    <li><strong>Steady inference:</strong> EC2 Instance or Compute Savings Plans, or SageMaker AI Savings Plans on SageMaker</li>
+                    <li><strong>Unit cost:</strong> Track cost per 1,000 inferences or per 1M tokens (instance cost / tokens served). For managed model APIs, the cost is per token: cache prompts and use smaller models where quality allows</li>
+                </ul>
+            </div>
+        </div>
+
         <!-- ============================================ -->
         <!-- 3. Kubernetes Cost -->
         <!-- ============================================ -->
-        <h2>3. Kubernetes Cost</h2>
+        <h2 id="kubernetes-cost">3. Kubernetes Cost</h2>
 
         <div class="diagram">
             <div class="diagram-label">Where Cost Hides in Kubernetes</div>
@@ -223,44 +295,45 @@
         </div>
 
         <div class="card">
-            <h4>Kubecost Overview</h4>
+            <h3 id="kubecost-overview" class="heading-sm">Kubecost Overview</h3>
             <ul>
-                <li><strong>What:</strong> Open-source tool that provides real-time cost monitoring and allocation for K8s</li>
+                <li><strong>What:</strong> Commercial product (IBM, with a free tier) for real-time Kubernetes cost monitoring and allocation, built on the open-source CNCF project OpenCost</li>
                 <li><strong>Cost allocation:</strong> Breaks down cost by namespace, deployment, label, team, or custom grouping</li>
-                <li><strong>Idle cost:</strong> Shows resources reserved but unused (the gap between requests and actual usage)</li>
+                <li><strong>Idle cost:</strong> Node capacity that no pod has claimed: capacity minus max(request, usage). It belongs to the cluster, not to a workload</li>
+                <li><strong>Efficiency (over-request):</strong> The gap between what pods request and what they use. Reserved but unused, and invisible to the idle number</li>
                 <li><strong>Recommendations:</strong> Suggests right-sized resource requests/limits based on actual usage</li>
                 <li><strong>Efficiency score:</strong> Ratio of resources used vs. resources requested (target: 60-80%)</li>
                 <li><strong>Network cost:</strong> Tracks cross-zone and internet egress cost per pod/service</li>
-                <li><strong>Integration:</strong> Works with Prometheus metrics, can export to custom dashboards</li>
+                <li><strong>Data source (3.x):</strong> Kubecost 3.x collects metrics itself and stores them in ClickHouse; it no longer reads from Prometheus, so 2.x "bring your own Prometheus" values do not apply. Upgrading from 2.x re-ingests data (20 minutes to 2 days)</li>
             </ul>
         </div>
 
-        <div class="cmd">helm install kubecost kubecost/cost-analyzer --namespace kubecost --create-namespace --set global.prometheus.enabled=false --set global.prometheus.fqdn=http://prometheus-server.monitoring.svc:9090</div>
+        <div class="cmd">helm install kubecost --repo https://kubecost.github.io/kubecost kubecost --namespace kubecost --create-namespace --set global.clusterId=prod-us-east-1</div>
 
         <!-- ============================================ -->
         <!-- 4. Spot Instances -->
         <!-- ============================================ -->
-        <h2>4. Spot Instances</h2>
+        <h2 id="spot-instances">4. Spot Instances</h2>
 
         <div class="card card-info">
-            <h4>How Spot Instances Work</h4>
+            <h3 id="how-spot-instances-work" class="heading-sm">How Spot Instances Work</h3>
             <ul>
-                <li><strong>Pricing:</strong> Spare EC2 capacity at 60-90% discount. Price fluctuates based on supply/demand</li>
+                <li><strong>Pricing:</strong> Spare EC2 capacity at up to 90% off On-Demand (typically 60-70%). Price changes slowly with long-term supply and demand</li>
                 <li><strong>Interruption:</strong> AWS can reclaim with 2-minute warning (via instance metadata or EventBridge)</li>
                 <li><strong>Capacity pools:</strong> Each instance type + AZ is a separate pool with its own availability</li>
                 <li><strong>No bidding (anymore):</strong> You pay the current spot price (max price = on-demand by default)</li>
-                <li><strong>Rebalancing:</strong> New signal: "rebalance recommendation" gives earlier notice than 2-min interruption</li>
+                <li><strong>Rebalancing:</strong> The "rebalance recommendation" signal can arrive earlier than the 2-minute interruption notice</li>
             </ul>
         </div>
 
         <div class="card card-success">
-            <h4>Spot Best Practices</h4>
+            <h3 id="spot-best-practices" class="heading-sm">Spot Best Practices</h3>
             <ul>
                 <li><strong>Diversify instance types:</strong> Use 10+ instance types across 3+ AZs to minimize interruption probability</li>
-                <li><strong>Capacity-optimized allocation:</strong> AWS picks pools with most available capacity (reduces interruption)</li>
+                <li><strong>Price-capacity-optimized allocation:</strong> AWS's recommended strategy for most Spot workloads: picks the pools with the most spare capacity, then the lowest price among them (fewer interruptions at a low price). Karpenter uses it for Spot</li>
                 <li><strong>Graceful shutdown:</strong> Handle SIGTERM, drain connections, checkpoint state within 2 minutes</li>
                 <li><strong>Mix with on-demand:</strong> Run baseline on on-demand/reserved, burst with spot (e.g., 30% OD + 70% spot)</li>
-                <li><strong>Karpenter:</strong> Automatically diversifies instance types and handles interruption/replacement</li>
+                <li><strong>Karpenter:</strong> Automatically diversifies instance types and handles interruption/replacement. See <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a> for NodePools, consolidation and Spot</li>
                 <li><strong>Workload suitability:</strong> Stateless services, batch processing, CI/CD workers, dev/test environments</li>
             </ul>
         </div>
@@ -292,19 +365,18 @@ managedNodeGroups:
         value: critical
         effect: NoSchedule
 
-  # Spot instances for fault-tolerant workloads
+  # Spot instances for fault-tolerant workloads.
+  # One size per group (all 4 vCPU / 16 GiB): Cluster Autoscaler assumes every
+  # node in a group has the same CPU and memory. Add a second group for 2xlarge.
   - name: spot-workers
     instanceTypes:
       - m6i.xlarge
-      - m6i.2xlarge
+      - m6a.xlarge
+      - m7i.xlarge
+      - m7a.xlarge
       - m5.xlarge
-      - m5.2xlarge
       - m5a.xlarge
-      - m5a.2xlarge
-      - c6i.xlarge
-      - c6i.2xlarge
-      - c5.xlarge
-      - c5a.xlarge
+      - m5n.xlarge
     spot: true
     minSize: 2
     maxSize: 20
@@ -357,13 +429,18 @@ spec:
         <!-- ============================================ -->
         <!-- 5. Right-Sizing -->
         <!-- ============================================ -->
-        <h2>5. Right-Sizing</h2>
+        <h2 id="right-sizing">5. Right-Sizing</h2>
+
+        <p>Right-size from measured load, not guesses: a load test gives per-pod throughput and the headroom to keep (<a href="../devops/load-testing.html#capacity-planning">Load Testing &amp; Capacity Planning</a>).</p>
 
         <div class="card">
-            <h4>VPA (Vertical Pod Autoscaler) Recommendations</h4>
+            <h3 id="vpa-vertical-pod-autoscaler-recommendations" class="heading-sm">VPA (Vertical Pod Autoscaler) Recommendations</h3>
             <ul>
                 <li><strong>Mode: Off</strong> - Only provides recommendations, does not change resources (safe for production)</li>
-                <li><strong>Mode: Auto</strong> - Automatically updates resource requests (restarts pods - use with caution)</li>
+                <li><strong>Mode: Initial</strong> - Sets requests only when a pod is created, never changes running pods</li>
+                <li><strong>Mode: Recreate</strong> - Updates requests by evicting pods when they drift far from the recommendation (respects PDBs)</li>
+                <li><strong>Mode: InPlaceOrRecreate / InPlace</strong> - Resizes running pods in place (in-place resize is GA in Kubernetes 1.35); InPlaceOrRecreate falls back to eviction, InPlace never evicts</li>
+                <li><strong>Mode: Auto</strong> - Deprecated (currently the same as Recreate). Use an explicit mode</li>
                 <li><strong>How it works:</strong> Observes actual CPU/memory usage over time, recommends optimal requests</li>
                 <li><strong>Limitations:</strong> Cannot run simultaneously with HPA on CPU (conflicting decisions)</li>
                 <li><strong>Target utilization:</strong> VPA targets ~90th percentile of actual usage as the recommended request</li>
@@ -411,10 +488,11 @@ spec:
         </div>
 
         <div class="card">
-            <h4>Goldilocks Tool</h4>
+            <h3 id="goldilocks-tool" class="heading-sm">Goldilocks Tool</h3>
             <ul>
                 <li><strong>What:</strong> Creates VPA objects for all deployments in a namespace, presents recommendations in a dashboard</li>
-                <li><strong>Install:</strong> <code>helm install goldilocks fairwinds-stable/goldilocks -n goldilocks</code></li>
+                <li><strong>Prerequisite:</strong> VPA (its recommender at least) must already be installed in the cluster</li>
+                <li><strong>Install:</strong> <code>helm repo add fairwinds-stable https://charts.fairwinds.com/stable</code>, then <code>helm install goldilocks fairwinds-stable/goldilocks -n goldilocks --create-namespace</code></li>
                 <li><strong>Enable per namespace:</strong> <code>kubectl label ns production goldilocks.fairwinds.com/enabled=true</code></li>
                 <li><strong>Dashboard:</strong> Shows current requests/limits vs recommended for every container</li>
                 <li><strong>Savings estimate:</strong> Shows how much you would save by applying recommendations</li>
@@ -422,7 +500,7 @@ spec:
         </div>
 
         <div class="card card-warning">
-            <h4>CPU Throttling vs Over-Provisioning Trade-Off</h4>
+            <h3 id="cpu-throttling-vs-over-provisioning-trade-off" class="heading-sm">CPU Throttling vs Over-Provisioning Trade-Off</h3>
             <ul>
                 <li><strong>Throttling:</strong> When a container hits its CPU limit, the kernel throttles it (CFS quota). Causes latency spikes</li>
                 <li><strong>Detection:</strong> <code>rate(container_cpu_cfs_throttled_periods_total[5m]) / rate(container_cpu_cfs_periods_total[5m]) > 0.25</code></li>
@@ -436,10 +514,10 @@ spec:
         <!-- ============================================ -->
         <!-- 6. Resource Efficiency -->
         <!-- ============================================ -->
-        <h2>6. Resource Efficiency</h2>
+        <h2 id="resource-efficiency">6. Resource Efficiency</h2>
 
         <div class="card">
-            <h4>Requests vs Limits and QoS Classes</h4>
+            <h3 id="requests-vs-limits-and-qos-classes" class="heading-sm">Requests vs Limits and QoS Classes</h3>
             <table>
                 <thead>
                     <tr><th>QoS Class</th><th>Configuration</th><th>Eviction Priority</th><th>Cost Impact</th></tr>
@@ -448,23 +526,24 @@ spec:
                     <tr>
                         <td><strong>Guaranteed</strong></td>
                         <td>requests == limits (for all containers)</td>
-                        <td>Last to be evicted</td>
+                        <td>Usually last (usage never exceeds requests)</td>
                         <td>Highest (reserves exact resources)</td>
                     </tr>
                     <tr>
                         <td><strong>Burstable</strong></td>
                         <td>requests &lt; limits (at least one container)</td>
-                        <td>Evicted after BestEffort</td>
+                        <td>Depends on usage above requests and priority</td>
                         <td>Medium (can over-commit)</td>
                     </tr>
                     <tr>
                         <td><strong>BestEffort</strong></td>
                         <td>No requests or limits set</td>
-                        <td>First to be evicted</td>
+                        <td>Usually first (any usage exceeds its zero requests)</td>
                         <td>Lowest (but risky)</td>
                     </tr>
                 </tbody>
             </table>
+            <p>Under node pressure the kubelet ranks pods by (1) whether usage exceeds requests, (2) pod priority, (3) how far usage exceeds requests. The QoS class is the usual outcome of that ranking, not the rule. The kernel OOM killer is separate: it uses <code>oom_score_adj</code> (Guaranteed -997, BestEffort 1000, Burstable in between, scaled by its memory request).</p>
         </div>
 
         <div class="code-block">
@@ -542,10 +621,10 @@ spec:
         <!-- ============================================ -->
         <!-- 7. Storage Cost -->
         <!-- ============================================ -->
-        <h2>7. Storage Cost</h2>
+        <h2 id="storage-cost">7. Storage Cost</h2>
 
         <div class="card">
-            <h4>EBS Volume Optimization</h4>
+            <h3 id="ebs-volume-optimization" class="heading-sm">EBS Volume Optimization</h3>
             <table>
                 <thead>
                     <tr><th>Type</th><th>Cost ($/GB/mo)</th><th>IOPS</th><th>Throughput</th><th>Use Case</th></tr>
@@ -553,14 +632,14 @@ spec:
                 <tbody>
                     <tr><td>gp3</td><td>$0.08</td><td>3000 baseline (free)</td><td>125 MB/s (free)</td><td>General purpose (REPLACE gp2)</td></tr>
                     <tr><td>gp2</td><td>$0.10</td><td>Burst: 3000, baseline: 3*GB</td><td>Linked to IOPS</td><td>Legacy - migrate to gp3</td></tr>
-                    <tr><td>io2 (Block Express)</td><td>$0.125 + $0.065/IOPS</td><td>Up to 256,000</td><td>4,000 MB/s</td><td>High-performance databases</td></tr>
+                    <tr><td>io2 (Block Express)</td><td>$0.125 + tiered IOPS ($0.065 / $0.0455 / $0.032 per IOPS-month)</td><td>Up to 256,000</td><td>4,000 MB/s</td><td>High-performance databases</td></tr>
                     <tr><td>st1 (HDD)</td><td>$0.045</td><td>500 IOPS max</td><td>500 MB/s</td><td>Sequential reads (logs, analytics)</td></tr>
                 </tbody>
             </table>
         </div>
 
         <div class="card card-warning">
-            <h4>Common Storage Waste</h4>
+            <h3 id="common-storage-waste" class="heading-sm">Common Storage Waste</h3>
             <ul>
                 <li><strong>Unused EBS volumes:</strong> Volumes detached from terminated instances still incur cost. Script to find: <code>aws ec2 describe-volumes --filters "Name=status,Values=available"</code></li>
                 <li><strong>Over-sized volumes:</strong> Provisioned 100GB but using 10GB. EBS charges for provisioned size, not used space</li>
@@ -573,7 +652,7 @@ spec:
         <div class="cmd">aws ec2 describe-volumes --filters "Name=status,Values=available" --query "Volumes[*].{ID:VolumeId,Size:Size,Created:CreateTime}" --output table</div>
 
         <div class="card">
-            <h4>S3 Cost Optimization</h4>
+            <h3 id="s3-cost-optimization" class="heading-sm">S3 Cost Optimization</h3>
             <ul>
                 <li><strong>Intelligent-Tiering:</strong> Automatically moves objects between access tiers. Best when access patterns are unknown. Small monitoring fee per object</li>
                 <li><strong>Lifecycle rules:</strong> Transition objects to cheaper classes based on age (e.g., IA after 30 days, Glacier after 90)</li>
@@ -586,7 +665,7 @@ spec:
         <!-- ============================================ -->
         <!-- 8. Network Cost -->
         <!-- ============================================ -->
-        <h2>8. Network Cost</h2>
+        <h2 id="network-cost">8. Network Cost</h2>
 
         <div class="diagram">
             <div class="diagram-label">Data Transfer Cost Map</div>
@@ -627,13 +706,13 @@ spec:
   KEY SAVINGS:
   - Gateway Endpoint S3/DDB: free, saves full $0.045/GB NAT processing
   - Interface Endpoint ECR: $0.01/GB, saves on image pulls (significant at scale)
-  - Topology-aware routing: keeps traffic in same AZ (saves $0.02/GB RT)
+  - Same-zone routing (Service trafficDistribution): keeps traffic in AZ (saves $0.02/GB RT)
   - CloudFront for static: cheaper than direct egress + caching
             </pre>
         </div>
 
         <div class="card card-danger">
-            <h4>NAT Gateway - The Silent Cost Killer</h4>
+            <h3 id="nat-gateway-the-silent-cost-killer" class="heading-sm">NAT Gateway - The Silent Cost Killer</h3>
             <ul>
                 <li><strong>Hourly charge:</strong> $0.045/hr per NAT Gateway ($32/month per AZ just for existing)</li>
                 <li><strong>Data processing:</strong> $0.045/GB through NAT - adds up fast with container image pulls, apt updates, external API calls</li>
@@ -650,7 +729,7 @@ spec:
         </div>
 
         <div class="card">
-            <h4>VPC Endpoints - Cost Savings</h4>
+            <h3 id="vpc-endpoints-cost-savings" class="heading-sm">VPC Endpoints - Cost Savings</h3>
             <table>
                 <thead>
                     <tr><th>Service</th><th>Endpoint Type</th><th>Cost</th><th>NAT Alternative Cost</th><th>Savings</th></tr>
@@ -659,7 +738,7 @@ spec:
                     <tr><td>S3</td><td>Gateway (free!)</td><td>$0/hr, $0/GB</td><td>$0.045/GB</td><td>100% on data transfer</td></tr>
                     <tr><td>DynamoDB</td><td>Gateway (free!)</td><td>$0/hr, $0/GB</td><td>$0.045/GB</td><td>100% on data transfer</td></tr>
                     <tr><td>ECR</td><td>Interface</td><td>$0.01/hr + $0.01/GB</td><td>$0.045/GB</td><td>~78% on data transfer</td></tr>
-                    <tr><td>STS</td><td>Interface</td><td>$0.01/hr + $0.01/GB</td><td>$0.045/GB</td><td>~78% per call</td></tr>
+                    <tr><td>STS</td><td>Interface</td><td>$0.01/hr + $0.01/GB</td><td>$0.045/GB</td><td>~78% per GB</td></tr>
                     <tr><td>CloudWatch</td><td>Interface</td><td>$0.01/hr + $0.01/GB</td><td>$0.045/GB</td><td>~78% on logs/metrics</td></tr>
                 </tbody>
             </table>
@@ -668,10 +747,12 @@ spec:
         <!-- ============================================ -->
         <!-- 9. Tagging Strategy -->
         <!-- ============================================ -->
-        <h2>9. Tagging Strategy</h2>
+        <h2 id="tagging-strategy">9. Tagging Strategy</h2>
+
+        <p>Across many accounts, standardize tags with AWS Organizations tag policies and block untagged resources with SCPs: see <a href="aws-organizations.html#other-declarative-policies">AWS Organizations &amp; Guardrails</a>.</p>
 
         <div class="card card-info">
-            <h4>Required Tags (Enforce via SCP/AWS Config)</h4>
+            <h3 id="required-tags-enforce-via-scp-aws-config" class="heading-sm">Required Tags (Enforce via SCP/AWS Config)</h3>
             <table>
                 <thead>
                     <tr><th>Tag Key</th><th>Purpose</th><th>Example Values</th><th>Enforcement</th></tr>
@@ -715,28 +796,38 @@ resource "aws_config_config_rule" "required_tags" {
       "AWS::EC2::Instance",
       "AWS::RDS::DBInstance",
       "AWS::S3::Bucket",
-      "AWS::EKS::Cluster",
       "AWS::ElasticLoadBalancingV2::LoadBalancer"
     ]
+    # REQUIRED_TAGS supports a fixed list of types; AWS::EKS::Cluster is not
+    # on it. Cover EKS with a custom rule or AWS Organizations tag policies.
   }
 }
 
-# SCP to prevent resource creation without tags
+# SCP to prevent resource creation without tags.
+# One Deny per required tag: keys inside one condition operator are ANDed,
+# so a single Null block with both keys would deny only when BOTH are missing.
 resource "aws_organizations_policy" "require_tags" {
   name    = "require-cost-tags"
+  type    = "SERVICE_CONTROL_POLICY"
   content = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Sid       = "DenyEC2WithoutTags"
+        Sid       = "DenyEC2WithoutTeamTag"
         Effect    = "Deny"
         Action    = ["ec2:RunInstances"]
         Resource  = ["arn:aws:ec2:*:*:instance/*"]
         Condition = {
-          "Null" = {
-            "aws:RequestTag/team"        = "true"
-            "aws:RequestTag/environment" = "true"
-          }
+          "Null" = { "aws:RequestTag/team" = "true" }
+        }
+      },
+      {
+        Sid       = "DenyEC2WithoutEnvironmentTag"
+        Effect    = "Deny"
+        Action    = ["ec2:RunInstances"]
+        Resource  = ["arn:aws:ec2:*:*:instance/*"]
+        Condition = {
+          "Null" = { "aws:RequestTag/environment" = "true" }
         }
       }
     ]
@@ -763,49 +854,60 @@ metadata:
     app.kubernetes.io/cost-center: CC-1234 # -> chargeback
     app.kubernetes.io/environment: production
 spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment-api
   template:
     metadata:
-      labels:
+      labels:                              # Kubecost reads POD labels
         app.kubernetes.io/name: payment-api
         app.kubernetes.io/team: backend
         app.kubernetes.io/cost-center: CC-1234
+    spec:
+      containers:
+        - name: payment-api
+          image: registry.example.com/payment-api:1.4.2
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
 
-# Kubecost allocation config (values.yaml)
-# kubecostModel:
-#   allocationLabels:
-#     - app.kubernetes.io/team
-#     - app.kubernetes.io/cost-center
+# Kubecost and OpenCost can aggregate by any pod label, with no extra config:
+# choose "Label" in the Allocations view, or call the Allocation API with
+# aggregate=label:app.kubernetes.io/team
             </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 10. Cost Monitoring -->
         <!-- ============================================ -->
-        <h2>10. Cost Monitoring</h2>
+        <h2 id="cost-monitoring">10. Cost Monitoring</h2>
 
         <div class="grid-2">
             <div class="card">
-                <h4>AWS Cost Tools</h4>
+                <h3 id="aws-cost-tools" class="heading-sm">AWS Cost Tools</h3>
                 <ul>
                     <li><strong>Cost Explorer:</strong> Visualize, understand, and manage costs. Filter by service, tag, account. Forecast future spend</li>
                     <li><strong>AWS Budgets:</strong> Set custom budgets with alerts at 50%, 80%, 100% thresholds. Alert via email/SNS/Slack</li>
                     <li><strong>Cost Anomaly Detection:</strong> ML-based unusual spend detection. Alerts on unexpected spikes per service/account</li>
                     <li><strong>Compute Optimizer:</strong> Recommends optimal instance types based on utilization metrics</li>
+                    <li><strong>Cost Optimization Hub:</strong> One list of savings recommendations (rightsizing, idle resources, Savings Plans and RIs) across accounts, with the overlap between them removed</li>
                     <li><strong>Trusted Advisor:</strong> Identifies idle resources, underutilized instances, unused EBS/EIPs</li>
-                    <li><strong>CUR (Cost & Usage Report):</strong> Detailed line-item billing data to S3. Use Athena to query</li>
+                    <li><strong>AWS Data Exports:</strong> Detailed line-item billing data to S3 as CUR 2.0 (AWS's recommended format) or FOCUS 1.2 (the FinOps Foundation's cross-cloud schema). Query with Athena. The legacy CUR still works but is the old path</li>
                 </ul>
             </div>
 
             <div class="card">
-                <h4>K8s Cost Monitoring</h4>
+                <h3 id="k8s-cost-monitoring" class="heading-sm">K8s Cost Monitoring</h3>
                 <ul>
                     <li><strong>Kubecost:</strong> Real-time cost per namespace/deployment/pod. Efficiency scoring, recommendations</li>
-                    <li><strong>OpenCost:</strong> CNCF project (open-source Kubecost core). Cost allocation API</li>
+                    <li><strong>OpenCost:</strong> CNCF Incubating project (since October 2024), the open-source core Kubecost is built on. Cost allocation API</li>
                     <li><strong>Prometheus metrics:</strong>
                         <ul>
                             <li><code>kube_pod_container_resource_requests</code> (what is reserved)</li>
                             <li><code>container_cpu_usage_seconds_total</code> (what is used)</li>
-                            <li>Gap between these = waste</li>
+                            <li>Gap between these = over-request (Kubecost calls the ratio efficiency)</li>
                         </ul>
                     </li>
                     <li><strong>Custom dashboard:</strong> Cost per namespace, idle resources, request vs actual efficiency</li>
@@ -813,8 +915,19 @@ spec:
             </div>
         </div>
 
+        <div class="card card-info">
+            <h3 id="cost-data-for-analysis-cur-2-0-and-focus" class="heading-sm">Cost Data for Analysis: CUR 2.0 and FOCUS</h3>
+            <ul>
+                <li><strong>CUR 2.0:</strong> AWS's recommended line-item export (AWS Data Exports). One fixed schema, nested columns for tags and product details, delivered to S3 as Parquet or CSV. Query with Athena or load into a warehouse</li>
+                <li><strong>FOCUS:</strong> The FinOps Foundation's open billing schema (AWS exports FOCUS 1.2 and 1.0 with AWS columns). Azure, Google Cloud and Oracle export it too, so one query can cover several clouds</li>
+                <li><strong>Which to use:</strong> CUR 2.0 for AWS-specific detail (RI and Savings Plans amortization, resource IDs); FOCUS for multi-cloud reports and dashboards</li>
+                <li><strong>Unit economics:</strong> Join daily cost by tag (for example <code>team</code> or <code>service</code>) with a business metric from your monitoring (requests, orders, active users) to get cost per request or per customer</li>
+                <li><strong>Untaggable spend:</strong> Data transfer, support and some marketplace charges carry no resource tags: split them by a shared-cost rule (for example by each team's share of compute)</li>
+            </ul>
+        </div>
+
         <div class="card">
-            <h4>Showback vs Chargeback</h4>
+            <h3 id="showback-vs-chargeback" class="heading-sm">Showback vs Chargeback</h3>
             <table>
                 <thead>
                     <tr><th>Approach</th><th>Description</th><th>Maturity Level</th><th>Pros</th><th>Cons</th></tr>
@@ -881,42 +994,42 @@ resource "aws_budgets_budget" "monthly_cost" {
         <!-- ============================================ -->
         <!-- 11. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>11. Interview Q&A</h2>
+        <h2 id="interview-q-a">11. Interview Q&A</h2>
 
         <div class="qa">
-            <div class="q">Q: Compare Spot vs Reserved Instances vs On-Demand. When would you use each?</div>
-            <div class="a"><strong>A:</strong> <strong>On-Demand:</strong> Pay per hour, no commitment. Use for spiky/unpredictable workloads, initial development, anything you cannot predict. <strong>Reserved/Savings Plans:</strong> 1-3 year commitment for 30-72% discount. Use for steady-state baseline workloads (databases, core services that run 24/7). Buy AFTER right-sizing. Compute Savings Plans are most flexible (covers EC2+Fargate+Lambda). <strong>Spot:</strong> 60-90% discount but can be interrupted with 2-min notice. Use for fault-tolerant workloads: batch processing, CI/CD, stateless web workers, data pipelines. <strong>Optimal strategy:</strong> Cover baseline with Savings Plans (70-80% of steady usage), use On-Demand for predicted peaks, use Spot for fault-tolerant burst capacity.</div>
+            <div class="q">Q1: Compare Spot vs Reserved Instances vs On-Demand. When would you use each?</div>
+            <div class="a"><p><strong>On-Demand:</strong> Pay per second or hour, no commitment. Use for spiky/unpredictable workloads, initial development, anything you cannot predict. <strong>Reserved/Savings Plans:</strong> 1-3 year commitment for up to 72% off (typically 30-40% blended). Use for steady-state baseline workloads (databases, core services that run 24/7). Buy AFTER right-sizing. Compute Savings Plans are most flexible (covers EC2+Fargate+Lambda). For databases, Database Savings Plans (up to 35%, any engine and size) or reserved DB instances. <strong>Spot:</strong> up to 90% off (typically 60-70%) but can be interrupted with 2-min notice. Use for fault-tolerant workloads: batch processing, CI/CD, stateless web workers, data pipelines. <strong>Optimal strategy:</strong> Cover baseline with Savings Plans (70-80% of steady usage), use On-Demand for predicted peaks, use Spot for fault-tolerant burst capacity.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What are your top Kubernetes cost optimization techniques?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Right-size requests:</strong> Use VPA recommendations to set requests based on actual usage (biggest single saving - often 40-60% over-provisioned). (2) <strong>Cluster Autoscaler / Karpenter:</strong> Scale nodes down when pods don't need them. Set appropriate scale-down thresholds. (3) <strong>Spot instances:</strong> Run 50-70% of fault-tolerant workloads on spot for 60-90% savings. (4) <strong>Namespace resource quotas:</strong> Prevent teams from over-requesting. (5) <strong>Schedule non-prod shutdown:</strong> Scale dev/staging to 0 replicas outside business hours (save ~65%). (6) <strong>Cleanup orphans:</strong> Script to find unused PVCs, old ConfigMaps/Secrets, completed Jobs. (7) <strong>Bin-packing:</strong> Choose node sizes that match workload patterns; avoid small pods on large nodes.</div>
+            <div class="q">Q2: What are your top Kubernetes cost optimization techniques?</div>
+            <div class="a"><p>(1) <strong>Right-size requests:</strong> Use VPA recommendations to set requests based on actual usage (biggest single saving - often 40-60% over-provisioned). (2) <strong>Cluster Autoscaler / Karpenter:</strong> Scale nodes down when pods don't need them. Set appropriate scale-down thresholds. (3) <strong>Spot instances:</strong> Run 50-70% of fault-tolerant workloads on spot (up to 90% off, typically 60-70%). (4) <strong>Namespace resource quotas:</strong> Prevent teams from over-requesting. (5) <strong>Schedule non-prod shutdown:</strong> Scale dev/staging to 0 replicas outside business hours (save ~65%). (6) <strong>Cleanup orphans:</strong> Script to find unused PVCs, old ConfigMaps/Secrets, completed Jobs. (7) <strong>Bin-packing:</strong> Choose node sizes that match workload patterns; avoid small pods on large nodes.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How do you approach right-sizing an existing cluster?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Measure first:</strong> Deploy VPA in recommendation-only mode + Kubecost for 2+ weeks to gather actual usage data. (2) <strong>Identify waste:</strong> Look for pods where request >> actual (e.g., 1 CPU requested, 100m used). Sort by absolute waste (biggest savings first). (3) <strong>Start with non-critical:</strong> Apply right-sizing to dev/staging first, validate no performance impact. (4) <strong>Gradual production rollout:</strong> Reduce requests by 20-30% at a time, monitor for throttling or OOM. (5) <strong>Verify with load testing:</strong> Ensure right-sized values handle peak traffic (not just average). (6) <strong>Automate:</strong> Set up Goldilocks dashboard, regular review cadence (monthly), alert on efficiency score dropping. (7) <strong>Then commit:</strong> Once stable, buy Savings Plans for the optimized capacity.</div>
+            <div class="q">Q3: How do you approach right-sizing an existing cluster?</div>
+            <div class="a"><p>(1) <strong>Measure first:</strong> Deploy VPA in recommendation-only mode + Kubecost for 2+ weeks to gather actual usage data. (2) <strong>Identify waste:</strong> Look for pods where request &gt;&gt; actual (e.g., 1 CPU requested, 100m used). Sort by absolute waste (biggest savings first). (3) <strong>Start with non-critical:</strong> Apply right-sizing to dev/staging first, validate no performance impact. (4) <strong>Gradual production rollout:</strong> Reduce requests by 20-30% at a time, monitor for throttling or OOM. (5) <strong>Verify with load testing:</strong> Ensure right-sized values handle peak traffic (not just average). (6) <strong>Automate:</strong> Set up Goldilocks dashboard, regular review cadence (monthly), alert on efficiency score dropping. (7) <strong>Then commit:</strong> Once stable, buy Savings Plans for the optimized capacity.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How can you reduce data transfer costs in AWS?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>VPC Endpoints:</strong> Gateway endpoints (S3, DynamoDB) are free and eliminate NAT charges. Interface endpoints cost less than NAT for high-volume services (ECR, CloudWatch). (2) <strong>Same-AZ traffic:</strong> Use topology-aware routing in K8s (topology.kubernetes.io/zone) to keep pod-to-pod traffic within AZ ($0 vs $0.02 cross-AZ). (3) <strong>CloudFront:</strong> Serve static assets via CDN - cheaper than direct egress + reduces origin load. (4) <strong>Compression:</strong> Compress API responses, log streams, data in transit. (5) <strong>NAT reduction:</strong> Use ECR pull-through cache, S3 gateway endpoint, private link for frequently-accessed services. (6) <strong>Architecture:</strong> Co-locate communicating services in same AZ, use multi-region only where needed.</div>
+            <div class="q">Q4: How can you reduce data transfer costs in AWS?</div>
+            <div class="a"><p>(1) <strong>VPC Endpoints:</strong> Gateway endpoints (S3, DynamoDB) are free and eliminate NAT charges. Interface endpoints cost less than NAT for high-volume services (ECR, CloudWatch). (2) <strong>Same-AZ traffic:</strong> Set <code>spec.trafficDistribution: PreferSameZone</code> on the Service (the older value <code>PreferClose</code> is deprecated in 1.38), or the topology-aware routing annotation <code>service.kubernetes.io/topology-mode: Auto</code>, to keep pod-to-pod traffic within an AZ ($0 vs $0.02/GB round trip cross-AZ). The <code>topology.kubernetes.io/zone</code> node label alone changes nothing. (3) <strong>CloudFront:</strong> Serve static assets via CDN - cheaper than direct egress + reduces origin load. (4) <strong>Compression:</strong> Compress API responses, log streams, data in transit. (5) <strong>NAT reduction:</strong> Use ECR pull-through cache, S3 gateway endpoint, private link for frequently-accessed services. (6) <strong>Architecture:</strong> Co-locate communicating services in same AZ, use multi-region only where needed.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What tagging strategy would you implement for a growing organization?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Mandatory tags:</strong> Enforce <code>team</code>, <code>environment</code>, <code>project</code>, <code>cost-center</code> via SCP (prevent resource creation without them). (2) <strong>Enforcement layers:</strong> SCP for hard block, AWS Config for compliance reporting, Terraform variables for IaC resources. (3) <strong>Automation:</strong> Tag inheritance (from CloudFormation/Terraform), auto-tagging Lambda for resources that slip through. (4) <strong>K8s mapping:</strong> Map K8s namespace labels to AWS tags via Kubecost or custom tooling. (5) <strong>Governance:</strong> Monthly compliance report showing untagged resources, escalation process for teams not meeting tag requirements. (6) <strong>Evolution:</strong> Start simple (3-4 tags), add more as FinOps matures. Don't over-engineer initially.</div>
+            <div class="q">Q5: What tagging strategy would you implement for a growing organization?</div>
+            <div class="a"><p>(1) <strong>Mandatory tags:</strong> Enforce <code>team</code>, <code>environment</code>, <code>project</code>, <code>cost-center</code> via SCP (one Deny statement per tag, since keys in one condition are ANDed) and standardise their keys and values with AWS Organizations tag policies. (2) <strong>Enforcement layers:</strong> SCP for hard block, AWS Config for compliance reporting, Terraform variables for IaC resources. (3) <strong>Automation:</strong> Tag inheritance (from CloudFormation/Terraform), auto-tagging Lambda for resources that slip through. (4) <strong>K8s mapping:</strong> Map K8s namespace labels to AWS tags via Kubecost or custom tooling. (5) <strong>Governance:</strong> Monthly compliance report showing untagged resources, escalation process for teams not meeting tag requirements. (6) <strong>Evolution:</strong> Start simple (3-4 tags), add more as FinOps matures. Don't over-engineer initially. Remember some spend cannot be tagged (data transfer, support, some marketplace fees): allocate it by a shared-cost rule.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How do you build a FinOps culture in engineering teams?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Visibility first:</strong> Show teams their spend weekly (Slack bot with cost summary, Grafana dashboard). People cannot optimize what they cannot see. (2) <strong>Make it easy:</strong> Provide self-service tools (Kubecost dashboard, right-sizing recommendations), not just reports. (3) <strong>Ownership:</strong> Each team owns their namespace/account budget. Include cost efficiency in sprint reviews. (4) <strong>Incentives:</strong> Celebrate cost savings in all-hands, gamify with cost-reduction challenges. (5) <strong>No blame:</strong> Frame as optimization opportunity, not punishment. Everyone over-provisions initially. (6) <strong>Architecture reviews:</strong> Include cost estimate in design docs ("this design costs ~$X/month"). (7) <strong>FinOps champion:</strong> Embedded engineer per team who drives cost awareness and training.</div>
+            <div class="q">Q6: How do you build a FinOps culture in engineering teams?</div>
+            <div class="a"><p>(1) <strong>Visibility first:</strong> Show teams their spend weekly (Slack bot with cost summary, Grafana dashboard). People cannot optimize what they cannot see. (2) <strong>Make it easy:</strong> Provide self-service tools (Kubecost dashboard, right-sizing recommendations), not just reports. (3) <strong>Ownership:</strong> Each team owns their namespace/account budget. Include cost efficiency in sprint reviews. (4) <strong>Incentives:</strong> Celebrate cost savings in all-hands, gamify with cost-reduction challenges. (5) <strong>No blame:</strong> Frame as optimization opportunity, not punishment. Everyone over-provisions initially. (6) <strong>Architecture reviews:</strong> Include cost estimate in design docs ("this design costs ~$X/month"). (7) <strong>FinOps champion:</strong> Embedded engineer per team who drives cost awareness and training.</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 12. Scenarios -->
         <!-- ============================================ -->
-        <h2>12. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">12. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -930,7 +1043,7 @@ resource "aws_budgets_budget" "monthly_cost" {
                 <div class="scenario-step"><span class="step-num">2.</span> <span>Drill down by tag: Use <code>team</code> and <code>project</code> tags to identify which team's resources grew</span></div>
                 <div class="scenario-step"><span class="step-num">3.</span> <span>Check Cost Anomaly Detection: See if it flagged the spike and which resources caused it</span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Common causes:</strong> (a) Data transfer spike (video/logs), (b) New service deployed without cost review, (c) Auto-scaling over-reacted, (d) Forgotten resources from testing/experiments, (e) Spot interruption caused fallback to on-demand</span></div>
-                <div class="scenario-step"><span class="step-num">5.</span> <span>Check for untagged resources: CUR query for resources without team tag in the spike period</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span>Check for untagged resources: query the CUR 2.0 export in Athena for line items without a team tag in the spike period</span></div>
                 <div class="scenario-step"><span class="step-num">6.</span> <span>Check NAT Gateway / Data Transfer: Often overlooked. Filter Cost Explorer by "EC2-Other" for data transfer line items</span></div>
                 <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Immediate actions:</strong> Terminate idle resources, scale down over-provisioned services, set budget alerts at lower thresholds</span></div>
                 <div class="scenario-step"><span class="step-num">8.</span> <span><strong>Prevention:</strong> Set forecasted budget alerts (alert when forecast exceeds budget), weekly cost review meetings, anomaly detection with Slack notification</span></div>
@@ -945,12 +1058,12 @@ resource "aws_budgets_budget" "monthly_cost" {
             <div class="scenario-body">
                 <p><strong>Symptoms:</strong> Kubecost shows 60% cluster idle cost. Nodes are running but pods are using fraction of allocated resources.</p>
 
-                <div class="scenario-step"><span class="step-num">1.</span> <span>Identify idle: Check Kubecost "idle" metric. This is the gap between allocatable node resources and pod requests</span></div>
+                <div class="scenario-step"><span class="step-num">1.</span> <span>Identify idle: Check Kubecost "idle" metric. This is node capacity no pod has claimed (capacity minus the larger of requests and usage). The request-vs-usage gap is shown separately as efficiency</span></div>
                 <div class="scenario-step"><span class="step-num">2.</span> <span>Check Cluster Autoscaler: Is it configured? Are there scale-down delays too long? Check <code>--scale-down-utilization-threshold</code> (default 0.5)</span></div>
                 <div class="scenario-step"><span class="step-num">3.</span> <span>Check for pods preventing scale-down: PodDisruptionBudgets, pods without controllers, pods with local storage, kube-system pods</span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check minimum node count: <code>minSize</code> in node group may be too high for actual workload</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span>Right-size pod requests: If pods request 1 CPU but use 100m, that reserved 900m blocks node scale-down</span></div>
-                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Fix:</strong> (a) Lower minSize to 1-2, (b) Right-size pod requests (VPA), (c) Use Karpenter for better bin-packing, (d) Set scale-down-delay to 5m not 30m, (e) Consolidate workloads to fewer, fuller nodes</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Fix:</strong> (a) Lower minSize to 1-2, (b) Right-size pod requests (VPA), (c) Use Karpenter for better bin-packing, (d) Tune <code>--scale-down-unneeded-time</code> and <code>--scale-down-delay-after-add</code> (both default 10m) if nodes linger, (e) Consolidate workloads to fewer, fuller nodes</span></div>
                 <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Target:</strong> 60-80% node utilization is healthy. Below 40% means significant waste</span></div>
             </div>
         </div>

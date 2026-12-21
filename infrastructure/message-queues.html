@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Message Queues - DevOps/SRE Reference</title>
+    <meta name="description" content="Message queues and streaming: Kafka, RabbitMQ quorum queues, SQS and SNS, delivery guarantees, dead-letter queues, consumer lag and KEDA autoscaling.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/message-queues.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Message Queues">
+    <meta property="og:description" content="Message queues and streaming: Kafka, RabbitMQ quorum queues, SQS and SNS, delivery guarantees, dead-letter queues, consumer lag and KEDA autoscaling.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/message-queues.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,20 +23,19 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Infrastructure</a> &gt; Message Queues
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Message Queues</span></nav>
 
         <h1>Message Queues</h1>
         <p class="subtitle">Kafka, RabbitMQ, SQS/SNS, event-driven architecture, and distributed messaging patterns</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kafka 4.4 · Strimzi 1.4 · RabbitMQ 4.4 · KEDA 2.21 · Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. Why Message Queues -->
         <!-- ============================================ -->
-        <h2>1. Why Message Queues</h2>
+        <h2 id="why-message-queues">1. Why Message Queues</h2>
 
         <div class="card card-info">
-            <h4>Core Benefits</h4>
+            <h3 id="core-benefits" class="heading-sm">Core Benefits</h3>
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
@@ -85,7 +93,7 @@
         <!-- ============================================ -->
         <!-- 2. Patterns -->
         <!-- ============================================ -->
-        <h2>2. Messaging Patterns</h2>
+        <h2 id="messaging-patterns">2. Messaging Patterns</h2>
 
         <div class="diagram">
             <div class="diagram-label">Point-to-Point (Queue) vs Pub/Sub (Topic)</div>
@@ -126,7 +134,7 @@
 
         <div class="grid-2">
             <div class="card">
-                <h4>Competing Consumers</h4>
+                <h3 id="competing-consumers" class="heading-sm">Competing Consumers</h3>
                 <ul>
                     <li>Multiple consumers read from same queue</li>
                     <li>Each message processed by exactly one consumer</li>
@@ -136,13 +144,13 @@
                 </ul>
             </div>
             <div class="card">
-                <h4>Dead Letter Queue (DLQ)</h4>
+                <h3 id="dead-letter-queue-dlq" class="heading-sm">Dead Letter Queue (DLQ)</h3>
                 <ul>
                     <li>Messages that fail processing after max retries</li>
                     <li>Prevents poison messages from blocking the queue</li>
                     <li>DLQ should be monitored and alerted on</li>
                     <li>Manual inspection and replay of failed messages</li>
-                    <li>Configure: <code>maxReceiveCount</code> (SQS), <code>x-death</code> (RabbitMQ)</li>
+                    <li>Configure: <code>maxReceiveCount</code> in the redrive policy (SQS); <code>x-dead-letter-exchange</code> (set by policy) plus <code>delivery-limit</code> on quorum queues (RabbitMQ). RabbitMQ adds an <code>x-death</code> header to each dead-lettered message: inspect it, do not set it.</li>
                 </ul>
             </div>
         </div>
@@ -150,7 +158,7 @@
         <!-- ============================================ -->
         <!-- 3. Apache Kafka -->
         <!-- ============================================ -->
-        <h2>3. Apache Kafka</h2>
+        <h2 id="apache-kafka">3. Apache Kafka</h2>
 
         <div class="diagram">
             <div class="diagram-label">Kafka Architecture</div>
@@ -165,7 +173,7 @@
   │  │  P1(F)  │    │  P2(F)  │    │  P0(F)  │  F = Follower       │
   │  └─────────┘    └─────────┘    └─────────┘                      │
   │                                                                   │
-  │  Controller: Broker 1 (or KRaft leader)                          │
+  │  Active controller: leader of the KRaft controller quorum         │
   └──────────────────────────────────────────────────────────────────┘
          ▲                                         │
          │                                         ▼
@@ -188,7 +196,7 @@
         </div>
 
         <div class="card">
-            <h4>Kafka Key Concepts</h4>
+            <h3 id="kafka-key-concepts" class="heading-sm">Kafka Key Concepts</h3>
             <table>
                 <thead>
                     <tr>
@@ -236,20 +244,20 @@
                     <tr>
                         <td><strong>KRaft</strong></td>
                         <td>Kafka Raft metadata mode</td>
-                        <td>Replaces ZooKeeper (Kafka 3.3+)</td>
+                        <td>Production-ready in 3.3; ZooKeeper removed in 4.0 (KRaft only). Migrate ZooKeeper clusters on 3.9, the bridge release, before upgrading to 4.x</td>
                     </tr>
                 </tbody>
             </table>
         </div>
 
-        <h3>Exactly-Once Semantics (EOS)</h3>
+        <h3 id="exactly-once-semantics-eos">Exactly-Once Semantics (EOS)</h3>
 
         <div class="card card-info">
             <h4>Delivery Guarantees</h4>
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
-                    <span class="point-title">At-Most-Once</span> - Fire and forget. Message may be lost. Producer doesn't retry. <code>acks=0</code>
+                    <span class="point-title">At-Most-Once</span> - Message may be lost, never duplicated. Producer does not retry (<code>retries=0</code>, often with <code>acks=0</code>), and the consumer commits its offset before processing, so a crash mid-processing skips the message.
                 </div>
             </div>
             <div class="point">
@@ -272,12 +280,15 @@
                 <span class="tag tag-blue">Python</span>
             </div>
 <pre>
+import json
+
 from confluent_kafka import Producer
 
 conf = {
     'bootstrap.servers': 'kafka-1:9092,kafka-2:9092,kafka-3:9092',
     'acks': 'all',                    # Wait for all ISR to acknowledge
-    'enable.idempotence': True,       # Exactly-once producer
+    'enable.idempotence': True,       # No duplicates per partition per producer session
+                                      # (end-to-end exactly-once also needs transactions)
     'max.in.flight.requests.per.connection': 5,
     'retries': 2147483647,            # Infinite retries
     'compression.type': 'lz4',        # Compress for throughput
@@ -293,10 +304,12 @@ def delivery_report(err, msg):
     else:
         print(f'Delivered to {msg.topic()}[{msg.partition()}] @ offset {msg.offset()}')
 
+order = {'order_id': 'ord-1001', 'user_id': 42, 'total': 59.90}
+
 # Produce with key for partition assignment
 producer.produce(
     topic='orders',
-    key=str(order.user_id).encode(),   # Same user always same partition
+    key=str(order['user_id']).encode(),   # Same user always same partition
     value=json.dumps(order).encode(),
     callback=delivery_report
 )
@@ -307,7 +320,7 @@ producer.flush()
         <!-- ============================================ -->
         <!-- 4. RabbitMQ -->
         <!-- ============================================ -->
-        <h2>4. RabbitMQ</h2>
+        <h2 id="rabbitmq">4. RabbitMQ</h2>
 
         <div class="diagram">
             <div class="diagram-label">RabbitMQ Architecture</div>
@@ -341,7 +354,7 @@ producer.flush()
         </div>
 
         <div class="card">
-            <h4>Exchange Types</h4>
+            <h3 id="exchange-types" class="heading-sm">Exchange Types</h3>
             <table>
                 <thead>
                     <tr>
@@ -382,7 +395,7 @@ producer.flush()
 
         <div class="grid-2">
             <div class="card">
-                <h4>Acknowledgments</h4>
+                <h3 id="acknowledgments" class="heading-sm">Acknowledgments</h3>
                 <ul>
                     <li><strong>Manual ACK:</strong> Consumer explicitly acknowledges after processing. Message removed from queue.</li>
                     <li><strong>Auto ACK:</strong> Message removed on delivery. Risk of data loss if consumer crashes.</li>
@@ -392,7 +405,7 @@ producer.flush()
                 <p><strong>Best practice:</strong> Always use manual ACK in production. ACK only after successful processing and persistence.</p>
             </div>
             <div class="card">
-                <h4>Prefetch (QoS)</h4>
+                <h3 id="prefetch-qos" class="heading-sm">Prefetch (QoS)</h3>
                 <ul>
                     <li><code>prefetch_count</code> = how many unacknowledged messages a consumer can hold</li>
                     <li><strong>prefetch=1:</strong> Fair dispatch, slow throughput (round-robin one at a time)</li>
@@ -404,12 +417,47 @@ producer.flush()
             </div>
         </div>
 
+        <h3 id="queue-types-classic-quorum-stream">Queue Types: Classic, Quorum, Stream</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Replication</th>
+                    <th>Consumption</th>
+                    <th>Use for</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Classic</td>
+                    <td>None: one node. Mirroring was removed in 4.0</td>
+                    <td>Destructive (ACK removes the message)</td>
+                    <td>Temporary or non-critical queues, exclusive reply queues</td>
+                </tr>
+                <tr>
+                    <td>Quorum (<code>x-queue-type: quorum</code>)</td>
+                    <td>Raft across 3 nodes by default; a write is confirmed once a majority has it</td>
+                    <td>Destructive; poison messages stopped by <code>delivery-limit</code> (default 20)</td>
+                    <td>The default for durable production queues</td>
+                </tr>
+                <tr>
+                    <td>Stream (<code>x-queue-type: stream</code>)</td>
+                    <td>Replicated append-only log</td>
+                    <td>Non-destructive: many consumers read from any offset; kept by time or size retention</td>
+                    <td>Fan-out to many readers, replay, large backlogs (Kafka-like)</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>Quorum queues dead-letter <em>at most once</em> by default: a message lost between the queue and the DLX is gone. For at-least-once dead-lettering set <code>dead-letter-strategy: at-least-once</code> together with <code>overflow: reject-publish</code> in the policy.</p>
+
         <div class="code-block">
             <div class="code-header">
                 <span class="filename">rabbitmq-consumer.py</span>
                 <span class="tag tag-blue">Python</span>
             </div>
 <pre>
+import json
+
 import pika
 
 connection = pika.BlockingConnection(
@@ -422,13 +470,24 @@ connection = pika.BlockingConnection(
 )
 channel = connection.channel()
 
-# Declare queue with DLX
+# Declare the dead-letter exchange and its queue FIRST:
+# dead-lettering to a missing exchange silently drops the message
+channel.exchange_declare(exchange='dlx', exchange_type='direct', durable=True)
+channel.queue_declare(queue='orders.dlq', durable=True,
+                      arguments={'x-queue-type': 'quorum'})
+channel.queue_bind(queue='orders.dlq', exchange='dlx', routing_key='orders.failed')
+
+# Quorum queue (replicated; classic mirrored queues were removed in RabbitMQ 4.0)
+# Quorum queues default to delivery-limit 20: after 20 redeliveries the
+# message is dead-lettered instead of requeued forever
 channel.queue_declare(
     queue='orders',
     durable=True,
     arguments={
+        'x-queue-type': 'quorum',
         'x-dead-letter-exchange': 'dlx',
         'x-dead-letter-routing-key': 'orders.failed',
+        'x-delivery-limit': 5,      # Override the default of 20
         'x-message-ttl': 86400000,  # 24h TTL
         'x-max-length': 100000,     # Max queue depth
     }
@@ -437,14 +496,22 @@ channel.queue_declare(
 # Set prefetch
 channel.basic_qos(prefetch_count=10)
 
+def process_order(order):
+    ...  # your business logic; raise on failure
+
 def callback(ch, method, properties, body):
     try:
         order = json.loads(body)
+    except json.JSONDecodeError:
+        # Malformed message will never succeed: dead-letter it now
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+        return
+    try:
         process_order(order)
         ch.basic_ack(delivery_tag=method.delivery_tag)
-    except Exception as e:
-        # Reject and send to DLQ (requeue=False)
-        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+    except Exception:
+        # Requeue; the delivery-limit dead-letters it after 5 attempts
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
 channel.basic_consume(queue='orders', on_message_callback=callback)
 channel.start_consuming()
@@ -454,10 +521,10 @@ channel.start_consuming()
         <!-- ============================================ -->
         <!-- 5. AWS SQS/SNS -->
         <!-- ============================================ -->
-        <h2>5. AWS SQS/SNS</h2>
+        <h2 id="aws-sqs-sns">5. AWS SQS/SNS</h2>
 
         <div class="card">
-            <h4>SQS: Standard vs FIFO</h4>
+            <h3 id="sqs-standard-vs-fifo" class="heading-sm">SQS: Standard vs FIFO</h3>
             <table>
                 <thead>
                     <tr>
@@ -470,7 +537,7 @@ channel.start_consuming()
                     <tr>
                         <td><strong>Throughput</strong></td>
                         <td>Unlimited (near)</td>
-                        <td>300 TPS per API action (3,000 msg/s with batching); high-throughput mode up to 70,000 TPS in some regions</td>
+                        <td>300 TPS per API action (3,000 msg/s with batching); high-throughput mode up to 70,000 TPS per API action without batching in US East (N. Virginia), US West (Oregon) and Europe (Ireland), lower in other Regions</td>
                     </tr>
                     <tr>
                         <td><strong>Ordering</strong></td>
@@ -533,11 +600,11 @@ channel.start_consuming()
         </div>
 
         <div class="card">
-            <h4>Key SQS Concepts</h4>
+            <h3 id="key-sqs-concepts" class="heading-sm">Key SQS Concepts</h3>
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
-                    <span class="point-title">Visibility Timeout</span> - After a consumer receives a message, it's "invisible" for this duration (default 30s). If not deleted (ACKed), it reappears for other consumers. Set to ~6x your processing time.
+                    <span class="point-title">Visibility Timeout</span> - After a consumer receives a message, it's "invisible" for this duration (default 30s). If not deleted (ACKed), it reappears for other consumers. Set it longer than your maximum processing time, and extend it for slow messages with <code>ChangeMessageVisibility</code>. With a Lambda event source, AWS recommends at least 6× the function timeout.
                 </div>
             </div>
             <div class="point">
@@ -603,7 +670,7 @@ while True:
         <!-- ============================================ -->
         <!-- 6. Comparison -->
         <!-- ============================================ -->
-        <h2>6. Kafka vs RabbitMQ vs SQS</h2>
+        <h2 id="kafka-vs-rabbitmq-vs-sqs">6. Kafka vs RabbitMQ vs SQS</h2>
 
         <div class="card">
             <table>
@@ -631,19 +698,19 @@ while True:
                     <tr>
                         <td><strong>Retention</strong></td>
                         <td>Configurable (days/weeks/forever)</td>
-                        <td>Until consumed + ACKed</td>
+                        <td>Queues: until ACKed. Streams (3.9+): retention by time or size</td>
                         <td>Max 14 days</td>
                     </tr>
                     <tr>
                         <td><strong>Replay</strong></td>
                         <td>Yes (seek to any offset)</td>
-                        <td>No (consumed = gone)</td>
+                        <td>Queues: no (ACKed = gone). Streams: yes, from an offset or timestamp</td>
                         <td>No</td>
                     </tr>
                     <tr>
                         <td><strong>Protocol</strong></td>
                         <td>Custom TCP (binary)</td>
-                        <td>AMQP 0.9.1, MQTT, STOMP</td>
+                        <td>AMQP 0.9.1, AMQP 1.0 (core since 4.0), MQTT, STOMP, Stream protocol</td>
                         <td>HTTPS (REST API)</td>
                     </tr>
                     <tr>
@@ -654,7 +721,7 @@ while True:
                     </tr>
                     <tr>
                         <td><strong>Operations</strong></td>
-                        <td>Complex (brokers, ZK/KRaft)</td>
+                        <td>Complex (brokers + KRaft controllers)</td>
                         <td>Moderate</td>
                         <td>Zero (serverless)</td>
                     </tr>
@@ -675,7 +742,7 @@ while True:
         </div>
 
         <div class="card card-info">
-            <h4>When to Choose What</h4>
+            <h3 id="when-to-choose-what" class="heading-sm">When to Choose What</h3>
             <ul>
                 <li><strong>Kafka:</strong> Event sourcing, stream processing, audit logs, high-throughput data pipelines, replay capability needed</li>
                 <li><strong>RabbitMQ:</strong> Complex routing requirements, priority queues, request-reply pattern, multiple protocols needed</li>
@@ -686,11 +753,11 @@ while True:
         <!-- ============================================ -->
         <!-- 7. Event-Driven Architecture -->
         <!-- ============================================ -->
-        <h2>7. Event-Driven Architecture</h2>
+        <h2 id="event-driven-architecture">7. Event-Driven Architecture</h2>
 
         <div class="grid-2">
             <div class="card">
-                <h4>Events vs Commands</h4>
+                <h3 id="events-vs-commands" class="heading-sm">Events vs Commands</h3>
                 <table>
                     <thead>
                         <tr>
@@ -729,7 +796,7 @@ while True:
                 </table>
             </div>
             <div class="card">
-                <h4>Event Sourcing</h4>
+                <h3 id="event-sourcing" class="heading-sm">Event Sourcing</h3>
                 <ul>
                     <li>Store events as the source of truth (not current state)</li>
                     <li>Current state = replay all events from beginning</li>
@@ -813,10 +880,10 @@ while True:
         <!-- ============================================ -->
         <!-- 8. Kafka in Kubernetes -->
         <!-- ============================================ -->
-        <h2>8. Kafka in Kubernetes</h2>
+        <h2 id="kafka-in-kubernetes">8. Kafka in Kubernetes</h2>
 
         <div class="card card-info">
-            <h4>Strimzi Operator</h4>
+            <h3 id="strimzi-operator" class="heading-sm">Strimzi Operator</h3>
             <p>Strimzi provides a way to run Apache Kafka on Kubernetes using Operators. It manages Kafka clusters, topics, users, and connectors as Custom Resources.</p>
         </div>
 
@@ -887,7 +954,10 @@ metadata:
   namespace: kafka
 spec:
   kafka:
-    version: 4.3.1
+    version: 4.4.0
+    # Spread replicas of each partition across AZs (needs RBAC that Strimzi creates)
+    rack:
+      topologyKey: topology.kubernetes.io/zone
     listeners:
       - name: plain
         port: 9092
@@ -937,7 +1007,7 @@ spec:
         </div>
 
         <div class="card">
-            <h4>Connecting Services to Kafka in K8s</h4>
+            <h3 id="connecting-services-to-kafka-in-k8s" class="heading-sm">Connecting Services to Kafka in K8s</h3>
             <div class="code-block">
                 <div class="code-header">
                     <span class="filename">app-deployment.yaml (excerpt)</span>
@@ -959,9 +1029,89 @@ env:
         </div>
 
         <!-- ============================================ -->
-        <!-- 9. Interview Q&A -->
+        <!-- 9. Operating Queues in Production -->
         <!-- ============================================ -->
-        <h2>9. Interview Q&A</h2>
+        <h2 id="operating-queues-in-production">9. Operating Queues in Production</h2>
+
+        <h3 id="schema-registry-and-schema-evolution">Schema Registry and Schema Evolution</h3>
+        <div class="card">
+            <p>Producers and consumers are deployed separately, so a message format change must not break the side that has not upgraded yet. A schema registry (Confluent Schema Registry, Apicurio, AWS Glue Schema Registry) stores each topic's Avro, Protobuf or JSON Schema versions. The producer serializer registers or looks up the schema and puts its ID in each message; the registry refuses a new version that breaks the topic's compatibility rule.</p>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Compatibility mode</th>
+                    <th>Guarantee</th>
+                    <th>Allowed changes (Avro)</th>
+                    <th>Deploy first</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>BACKWARD (Confluent default)</td>
+                    <td>New schema reads data written with the previous one</td>
+                    <td>Delete fields; add fields with defaults</td>
+                    <td>Consumers</td>
+                </tr>
+                <tr>
+                    <td>FORWARD</td>
+                    <td>Previous schema reads data written with the new one</td>
+                    <td>Add fields; delete fields that have defaults</td>
+                    <td>Producers</td>
+                </tr>
+                <tr>
+                    <td>FULL</td>
+                    <td>Both directions</td>
+                    <td>Add or delete only fields with defaults</td>
+                    <td>Either</td>
+                </tr>
+                <tr>
+                    <td>*_TRANSITIVE</td>
+                    <td>Same rule, checked against every earlier version, not just the last</td>
+                    <td>As above</td>
+                    <td>As above; use when consumers replay old data</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>Never rename a field or change its type in place: add a new field, migrate readers, then remove the old one (expand-contract, as in database migrations).</p>
+
+        <h3 id="consumer-lag-monitoring-and-autoscaling">Consumer Lag Monitoring and Autoscaling</h3>
+        <div class="card">
+            <p><strong>Consumer lag</strong> is the gap between a partition's latest offset and the group's committed offset: how many messages are waiting. Alert on lag that keeps growing, or on estimated time to drain (lag ÷ consume rate), rather than a fixed number. Sources: the <code>LAG</code> column of <code>kafka-consumer-groups.sh</code>, Kafka Exporter (<code>kafka_consumergroup_lag</code> in Prometheus; Strimzi deploys it with <code>spec.kafkaExporter</code>), or Burrow. For SQS and RabbitMQ the equivalents are <code>ApproximateNumberOfMessagesVisible</code> / <code>ApproximateAgeOfOldestMessage</code> and the queue's ready-message count.</p>
+        </div>
+        <div class="cmd">kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group order-processor</div>
+
+        <p>KEDA scales a Deployment on lag instead of CPU, which is the right signal for consumers that wait on I/O. It can also scale to zero when the topic is idle.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">order-processor-scaledobject.yaml</span>
+                <span class="tag tag-blue">KEDA</span>
+            </div>
+<pre>
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: order-processor
+  namespace: orders
+spec:
+  scaleTargetRef:
+    name: order-processor          # the consumer Deployment
+  minReplicaCount: 1
+  maxReplicaCount: 12              # no more than the topic's partitions: extra consumers sit idle
+  triggers:
+  - type: kafka
+    metadata:
+      bootstrapServers: production-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092
+      consumerGroup: order-processor
+      topic: orders
+      lagThreshold: "100"          # target lag per replica
+</pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 10. Interview Q&A -->
+        <!-- ============================================ -->
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: When would you choose Kafka over RabbitMQ?</div>
@@ -975,12 +1125,12 @@ env:
 
         <div class="qa">
             <div class="q">Q3: How do you decide on the number of Kafka partitions?</div>
-            <div class="a"><strong>Answer:</strong> Partitions determine parallelism - max consumers in a group equals number of partitions. Factors: (1) <strong>Throughput:</strong> Target throughput / throughput per partition (typically 10-50 MB/s per partition); (2) <strong>Consumer parallelism:</strong> At least as many partitions as max expected consumers; (3) <strong>Ordering:</strong> Messages with same key go to same partition - choose a key with good cardinality; (4) <strong>Over-partitioning risks:</strong> More metadata overhead, longer leader elections, more file handles. Rule of thumb: start with 6-12 partitions per topic for most workloads, scale up if throughput demands. You can increase partitions later but CANNOT decrease. Rebalancing doesn't redistribute existing data.</div>
+            <div class="a"><strong>Answer:</strong> Partitions determine parallelism - max consumers in a group equals number of partitions. Factors: (1) <strong>Throughput:</strong> Target throughput / throughput per partition (typically 10-50 MB/s per partition); (2) <strong>Consumer parallelism:</strong> At least as many partitions as max expected consumers; (3) <strong>Ordering:</strong> Messages with same key go to same partition - choose a key with good cardinality; (4) <strong>Over-partitioning risks:</strong> More metadata overhead, longer leader elections, more file handles. Rule of thumb: start with 6-12 partitions per topic for most workloads, scale up if throughput demands. You can increase partitions later but CANNOT decrease. Adding partitions changes which partition a key hashes to, so new messages for a key can land on a different partition than its older ones and per-key ordering breaks; for keyed topics, over-provision partitions up front. Adding partitions does not move existing data.</div>
         </div>
 
         <div class="qa">
             <div class="q">Q4: Explain consumer groups in Kafka.</div>
-            <div class="a"><strong>Answer:</strong> A consumer group is a set of consumers that cooperatively consume a topic. Each partition is assigned to exactly one consumer within a group. If consumers > partitions, some consumers sit idle. If consumers < partitions, some consumers handle multiple partitions. <strong>Rebalancing</strong> occurs when consumers join/leave the group - partitions are reassigned. Multiple consumer groups can independently consume the same topic (each gets all messages). Group coordinator (a broker) manages membership and offsets. Consumer commits offset to <code>__consumer_offsets</code> topic to track progress. If a consumer fails, its partitions are reassigned to remaining consumers.</div>
+            <div class="a"><strong>Answer:</strong> A consumer group is a set of consumers that cooperatively consume a topic. Each partition is assigned to exactly one consumer within a group. If consumers > partitions, some consumers sit idle. If consumers < partitions, some consumers handle multiple partitions. <strong>Rebalancing</strong> occurs when consumers join/leave the group - partitions are reassigned. The classic protocol's eager rebalance stops every consumer; the <code>cooperative-sticky</code> assignor moves only the partitions that change. <strong>Static membership</strong> (<code>group.instance.id</code>) lets a restarted pod rejoin without a rebalance. The <strong>KIP-848 consumer protocol</strong> (<code>group.protocol=consumer</code>, GA in Kafka 4.0) moves assignment to the broker and rebalances incrementally, with no stop-the-world pause. Multiple consumer groups can independently consume the same topic (each gets all messages). Group coordinator (a broker) manages membership and offsets. Consumer commits offset to <code>__consumer_offsets</code> topic to track progress. If a consumer fails, its partitions are reassigned to remaining consumers.</div>
         </div>
 
         <div class="qa">
@@ -1004,9 +1154,9 @@ env:
         </div>
 
         <!-- ============================================ -->
-        <!-- 10. Scenarios -->
+        <!-- 11. Scenarios -->
         <!-- ============================================ -->
-        <h2>10. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">11. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1060,11 +1210,11 @@ env:
             </div>
             <div class="scenario-body">
                 <p><strong>Symptom:</strong> One of three Kafka brokers goes down. Under-replicated partitions detected. Some producers getting errors. Consumers briefly pause on affected partitions.</p>
-                <div class="scenario-step"><span class="step-num">1.</span> <strong>Assess impact:</strong> Check under-replicated partitions: <code>kafka-topics.sh --describe --under-replicated-partitions</code>. If <code>min.insync.replicas=2</code> and RF=3, one broker down is survivable.</div>
+                <div class="scenario-step"><span class="step-num">1.</span> <strong>Assess impact:</strong> Check under-replicated partitions: <code>kafka-topics.sh --bootstrap-server kafka:9092 --describe --under-replicated-partitions</code>. If <code>min.insync.replicas=2</code> and RF=3, one broker down is survivable.</div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Verify availability:</strong> Producers with <code>acks=all</code> may get errors if ISR drops below <code>min.insync.replicas</code>. Check ISR count for affected partitions. Leader election should auto-promote an ISR follower.</div>
-                <div class="scenario-step"><span class="step-num">3.</span> <strong>Consumers:</strong> No group rebalance is triggered (consumers are not tied to brokers). Expect a brief fetch pause while partition leadership moves to an ISR follower; if the dead broker was the group coordinator, a new coordinator takes over. Check consumer group state: <code>kafka-consumer-groups.sh --describe</code>.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Consumers:</strong> No group rebalance is triggered (consumers are not tied to brokers). Expect a brief fetch pause while partition leadership moves to an ISR follower; if the dead broker was the group coordinator, a new coordinator takes over. Check consumer group state: <code>kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --all-groups</code>.</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Recovery:</strong> If broker restarts, it will rejoin cluster and start catching up (fetching missed data from leaders). Monitor replication catch-up. If disk failed, broker needs fresh data (full replication from scratch).</div>
-                <div class="scenario-step"><span class="step-num">5.</span> <strong>Post-mortem:</strong> Verify RF >= 3 for all critical topics. Ensure brokers are in different failure domains (AZs in K8s: pod anti-affinity). Test broker failure regularly. Monitor ISR shrink rate as early warning.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Post-mortem:</strong> Verify RF >= 3 for all critical topics. Ensure brokers are in different failure domains (AZs in K8s: Strimzi rack awareness, <code>rack.topologyKey: topology.kubernetes.io/zone</code>, so each partition's replicas sit in different AZs, plus <code>topologySpreadConstraints</code> on the node pools to spread the pods). Test broker failure regularly. Monitor ISR shrink rate as early warning.</div>
             </div>
         </div>
 

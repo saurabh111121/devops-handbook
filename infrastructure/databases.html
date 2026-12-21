@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Databases - DevOps/SRE Reference</title>
+    <meta name="description" content="Databases for DevOps: SQL vs NoSQL, indexing, replication and failover, PostgreSQL operations (VACUUM, upgrades, PgBouncer), Redis and Valkey, with Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/databases.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Databases">
+    <meta property="og:description" content="Databases for DevOps: SQL vs NoSQL, indexing, replication and failover, PostgreSQL operations (VACUUM, upgrades, PgBouncer), Redis and Valkey, with Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/databases.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,20 +23,19 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Infrastructure</a> &gt; Databases
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Databases</span></nav>
 
         <h1>Databases</h1>
         <p class="subtitle">SQL, NoSQL, replication, sharding, caching, migrations, and production database patterns</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: PostgreSQL 19 · PgBouncer 1.26 · CloudNativePG 1.31 · Redis 8.12 · Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. SQL vs NoSQL -->
         <!-- ============================================ -->
-        <h2>1. SQL vs NoSQL</h2>
+        <h2 id="sql-vs-nosql">1. SQL vs NoSQL</h2>
 
         <div class="card card-info">
-            <h4>Comparison Overview</h4>
+            <h3 id="comparison-overview" class="heading-sm">Comparison Overview</h3>
             <table>
                 <thead>
                     <tr>
@@ -81,50 +89,50 @@
             </table>
         </div>
 
-        <h3>CAP Theorem</h3>
+        <h3 id="cap-theorem">CAP Theorem</h3>
 
         <div class="diagram">
             <div class="diagram-label">CAP Theorem - Pick Two (in presence of partition)</div>
 <pre>
-                        Consistency (C)
-                            /\
-                           /  \
-                          /    \
-                         / CA   \
-                        /________\
-                       /   CP     \
-                      / PostgreSQL  \
-                     /   MongoDB     \
-                    /   (primary)     \
-                   /                   \
-                  /                     \
- Availability   /_________AP____________\ Partition
-    (A)              Cassandra            Tolerance (P)
-                     DynamoDB
-                     CouchDB
+                         Consistency (C)
+                               /\
+                              /  \
+            CA edge          /    \          CP edge
+   (single node only:       /      \    PostgreSQL + sync replication
+    no partition to        /        \   MongoDB (majority concerns)
+    tolerate, so not      /          \  HBase, etcd, ZooKeeper
+    a distributed system)/            \
+                        /______________\
+          Availability (A)   AP edge    Partition Tolerance (P)
+                     Cassandra, DynamoDB, CouchDB
 
-  +---------------------------------------------------------+
-  | In distributed systems, network partitions WILL happen. |
-  | So the real choice is: CP or AP                         |
-  |                                                         |
-  | CP = Consistent + Partition Tolerant                    |
-  |      (blocks writes during partition)                   |
-  |      Examples: PostgreSQL, MongoDB, HBase, Redis        |
-  |                                                         |
-  | AP = Available + Partition Tolerant                     |
-  |      (allows writes, resolves conflicts later)          |
-  |      Examples: Cassandra, DynamoDB, CouchDB             |
-  +---------------------------------------------------------+
+  +-------------------------------------------------------------+
+  | In distributed systems, network partitions WILL happen.     |
+  | So the real choice is: CP or AP                             |
+  |                                                             |
+  | CP = Consistent + Partition Tolerant                        |
+  |      (refuses some requests during a partition)             |
+  |      Examples: PostgreSQL with synchronous replication,     |
+  |      MongoDB with majority write + read concerns, HBase     |
+  |                                                             |
+  | AP = Available + Partition Tolerant                         |
+  |      (allows writes, resolves conflicts later)              |
+  |      Examples: Cassandra, DynamoDB, CouchDB                 |
+  |                                                             |
+  | Not CP: Redis. Replication (and Redis Cluster) is           |
+  |      asynchronous, so a failover can lose writes the client |
+  |      already saw acknowledged.                              |
+  +-------------------------------------------------------------+
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 2. Relational Databases -->
         <!-- ============================================ -->
-        <h2>2. Relational Databases</h2>
+        <h2 id="relational-databases">2. Relational Databases</h2>
 
         <div class="card">
-            <h4>ACID Properties</h4>
+            <h3 id="acid-properties" class="heading-sm">ACID Properties</h3>
             <div class="point">
                 <span class="point-num">A</span>
                 <div class="point-content">
@@ -151,7 +159,7 @@
             </div>
         </div>
 
-        <h3>Indexes</h3>
+        <h3 id="indexes">Indexes</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -160,7 +168,7 @@
                     <li>Balanced tree structure, O(log n) lookups</li>
                     <li>Best for range queries and equality</li>
                     <li>Supports ORDER BY efficiently</li>
-                    <li>Works with: <code>&lt;</code>, <code>&gt;</code>, <code>=</code>, <code>BETWEEN</code>, <code>LIKE 'prefix%'</code></li>
+                    <li>Works with: <code>&lt;</code>, <code>&gt;</code>, <code>=</code>, <code>BETWEEN</code>, <code>LIKE 'prefix%'</code> (in PostgreSQL only with the C collation or a <code>text_pattern_ops</code> index)</li>
                 </ul>
                 <div class="cmd">CREATE INDEX idx_users_email ON users(email);</div>
             </div>
@@ -199,8 +207,8 @@
                     </tr>
                     <tr>
                         <td>GIN</td>
-                        <td>Full-text search, JSONB, arrays</td>
-                        <td><code>CREATE INDEX ON docs USING gin(content)</code></td>
+                        <td>Full-text search, JSONB, arrays (plain <code>text</code> needs <code>to_tsvector</code> or <code>pg_trgm</code>)</td>
+                        <td><code>CREATE INDEX ON docs USING gin(to_tsvector('english', content))</code><br><code>CREATE INDEX ON events USING gin(payload)</code> (jsonb)</td>
                     </tr>
                     <tr>
                         <td>GiST</td>
@@ -211,7 +219,7 @@
             </table>
         </div>
 
-        <h3>Query Optimization</h3>
+        <h3 id="query-optimization">Query Optimization</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -239,24 +247,30 @@ EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 123 AND status = 'pending';
 </pre>
         </div>
 
-        <h3>Connection Pooling</h3>
+        <h3 id="connection-pooling">Connection Pooling</h3>
 
         <div class="diagram">
             <div class="diagram-label">Connection Pooling Architecture</div>
 <pre>
-  App Instance 1 ──┐                    ┌── PostgreSQL Backend 1
-  App Instance 2 ──┼── PgBouncer/HikariCP ──┼── PostgreSQL Backend 2
-  App Instance 3 ──┤   (Pool Manager)   ├── PostgreSQL Backend 3
-  App Instance 4 ──┘                    └── ...
-       100+ app                    20-50 actual DB
-       connections                 connections
+  In-process pool (HikariCP, pgx, SQLAlchemy) inside EACH app instance:
+
+  App 1   [pool: 10] ──┐                          ┌── PostgreSQL backend 1
+  App 2   [pool: 10] ──┤    PgBouncer / RDS Proxy  ├── PostgreSQL backend 2
+  App 3   [pool: 10] ──┼──> (shared proxy pool,   ─┼── ...
+  ...                  │     one tier for all      │
+  App 100 [pool: 10] ──┘     instances)            └── PostgreSQL backend 25
+   1,000 client connections                     25-50 server connections
+
+  Without the shared proxy: 100 instances x 10 = 1,000 DB connections.
+  An in-process pool caps one instance; only a proxy shares across instances.
 
   Pool Modes (PgBouncer):
-  ┌─────────────────────────────────────────────────────┐
-  | Session    | 1:1 mapping, released on disconnect    |
-  | Transaction| Released after each transaction (best) |
-  | Statement  | Released after each statement (limited)|
-  └─────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────┐
+  | Session    | 1:1 mapping, released on disconnect             |
+  | Transaction| Released after each transaction (most common;   |
+  |            | no session state across transactions)           |
+  | Statement  | Released after each statement (no multi-stmt tx)|
+  └──────────────────────────────────────────────────────────────┘
 </pre>
         </div>
 
@@ -270,20 +284,29 @@ EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 123 AND status = 'pending';
 mydb = host=127.0.0.1 port=5432 dbname=mydb
 
 [pgbouncer]
+; Default is Unix socket only: set listen_addr for TCP clients
+listen_addr = 0.0.0.0
+listen_port = 6432
+auth_type = scram-sha-256
+; "username" "SCRAM-SHA-256$..." lines (or use auth_query)
+auth_file = /etc/pgbouncer/userlist.txt
 pool_mode = transaction
 max_client_conn = 1000
+; Server connections per user/database pair
 default_pool_size = 25
 min_pool_size = 5
 reserve_pool_size = 5
 reserve_pool_timeout = 3
 server_idle_timeout = 600
+; Protocol-level prepared statements in transaction mode (default 200)
+max_prepared_statements = 200
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 3. NoSQL Types -->
         <!-- ============================================ -->
-        <h2>3. NoSQL Types</h2>
+        <h2 id="nosql-types">3. NoSQL Types</h2>
 
         <div class="card">
             <table>
@@ -331,7 +354,7 @@ server_idle_timeout = 600
 
         <div class="grid-2">
             <div class="card card-info">
-                <h4>MongoDB (Document)</h4>
+                <h3 id="mongodb-document" class="heading-sm">MongoDB (Document)</h3>
                 <ul>
                     <li>Flexible JSON-like documents (BSON)</li>
                     <li>Rich query language with aggregation pipelines</li>
@@ -341,17 +364,18 @@ server_idle_timeout = 600
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>Redis (Key-Value)</h4>
+                <h3 id="redis-key-value" class="heading-sm">Redis (Key-Value)</h3>
                 <ul>
                     <li>In-memory, sub-millisecond latency</li>
                     <li>Rich data structures: strings, hashes, lists, sets, sorted sets, streams</li>
                     <li>Pub/Sub, Lua scripting, transactions (MULTI/EXEC)</li>
-                    <li>Redis Cluster for sharding, Sentinel for HA</li>
+                    <li>Redis Cluster for sharding, Sentinel for HA (replication is asynchronous: failover can lose acknowledged writes)</li>
                     <li>Persistence: RDB snapshots + AOF (append-only file)</li>
+                    <li>License: Redis 8 is RSALv2 / SSPLv1 / AGPLv3; Valkey is the BSD fork (see section 10)</li>
                 </ul>
             </div>
             <div class="card card-warning">
-                <h4>Cassandra (Column-Family)</h4>
+                <h3 id="cassandra-column-family" class="heading-sm">Cassandra (Column-Family)</h3>
                 <ul>
                     <li>Masterless ring architecture (no SPOF)</li>
                     <li>Tunable consistency (ONE, QUORUM, ALL)</li>
@@ -361,7 +385,7 @@ server_idle_timeout = 600
                 </ul>
             </div>
             <div class="card card-danger">
-                <h4>DynamoDB (Key-Value / Document)</h4>
+                <h3 id="dynamodb-key-value-document" class="heading-sm">DynamoDB (Key-Value / Document)</h3>
                 <ul>
                     <li>Fully managed, serverless scaling</li>
                     <li>Single-digit millisecond at any scale</li>
@@ -376,7 +400,7 @@ server_idle_timeout = 600
         <!-- ============================================ -->
         <!-- 4. Replication -->
         <!-- ============================================ -->
-        <h2>4. Replication</h2>
+        <h2 id="replication">4. Replication</h2>
 
         <div class="diagram">
             <div class="diagram-label">Primary-Replica Replication</div>
@@ -436,7 +460,7 @@ server_idle_timeout = 600
         </div>
 
         <div class="card">
-            <h4>Failover Strategies</h4>
+            <h3 id="failover-strategies" class="heading-sm">Failover Strategies</h3>
             <table>
                 <thead>
                     <tr>
@@ -460,8 +484,8 @@ server_idle_timeout = 600
                         <td>DBA promotes a read replica</td>
                     </tr>
                     <tr>
-                        <td>Patroni (K8s)</td>
-                        <td>~10 seconds</td>
+                        <td>Patroni (VMs or K8s)</td>
+                        <td>~30 seconds with defaults (<code>ttl</code> 30 s, <code>loop_wait</code> 10 s); lower <code>ttl</code> for faster</td>
                         <td>Configurable</td>
                         <td>Consensus-based leader election</td>
                     </tr>
@@ -472,10 +496,10 @@ server_idle_timeout = 600
         <!-- ============================================ -->
         <!-- 5. Sharding -->
         <!-- ============================================ -->
-        <h2>5. Sharding</h2>
+        <h2 id="sharding">5. Sharding</h2>
 
         <div class="card card-info">
-            <h4>Horizontal Partitioning</h4>
+            <h3 id="horizontal-partitioning" class="heading-sm">Horizontal Partitioning</h3>
             <p>Sharding splits data across multiple database instances (shards). Each shard holds a subset of the data, allowing horizontal scaling of both storage and throughput.</p>
         </div>
 
@@ -486,16 +510,16 @@ server_idle_timeout = 600
        │
        ▼
   ┌──────────────┐
-  │  Router /    │    Determines which shard based on shard key
-  │  Proxy       │    (e.g., user_id % num_shards)
-  └──────┬───────┘
-         │
+  │  Router /    │    Determines which shard based on shard key:
+  │  Proxy       │    HASH:  hash(user_id) % num_shards  (even spread)
+  └──────┬───────┘    RANGE: key ranges, e.g. last_name A-F, G-M ...
+         │                   (range scans stay on one shard; hot spots)
     ┌────┼────┬────────────┐
     ▼    ▼    ▼            ▼
   ┌────┐┌────┐┌────┐   ┌────┐
   │ S1 ││ S2 ││ S3 │...│ SN │
   │    ││    ││    │   │    │
-  │A-F ││G-M ││N-S │   │T-Z │
+  │A-F ││G-M ││N-S │   │T-Z │   (range example)
   └────┘└────┘└────┘   └────┘
 
   Shard Key Selection Criteria:
@@ -537,7 +561,7 @@ server_idle_timeout = 600
         </div>
 
         <div class="card">
-            <h4>Sharding Pros vs Cons</h4>
+            <h3 id="sharding-pros-vs-cons" class="heading-sm">Sharding Pros vs Cons</h3>
             <table>
                 <thead>
                     <tr>
@@ -573,7 +597,7 @@ server_idle_timeout = 600
         <!-- ============================================ -->
         <!-- 6. Backup Strategies -->
         <!-- ============================================ -->
-        <h2>6. Backup Strategies</h2>
+        <h2 id="backup-strategies">6. Backup Strategies</h2>
 
         <div class="card">
             <table>
@@ -614,10 +638,10 @@ server_idle_timeout = 600
 
         <div class="grid-2">
             <div class="card">
-                <h4>PostgreSQL Backup Tools</h4>
-                <div class="cmd">pg_dump -Fc mydb > mydb_$(date +%Y%m%d).dump</div>
-                <div class="cmd">pg_dumpall > all_databases.sql</div>
-                <div class="cmd">pg_restore -d mydb mydb_20240101.dump</div>
+                <h3 id="postgresql-backup-tools" class="heading-sm">PostgreSQL Backup Tools</h3>
+                <div class="cmd">pg_dump -Fc mydb &gt; "mydb_$(date +%Y%m%d).dump"</div>
+                <div class="cmd">pg_dumpall &gt; all_databases.sql</div>
+                <div class="cmd">pg_restore -d mydb mydb_20261221.dump</div>
                 <p><strong>Point-in-Time Recovery (PITR):</strong></p>
                 <ul>
                     <li>Enable WAL archiving: <code>archive_mode = on</code></li>
@@ -627,9 +651,9 @@ server_idle_timeout = 600
                 </ul>
             </div>
             <div class="card">
-                <h4>RDS Backup Features</h4>
+                <h3 id="rds-backup-features" class="heading-sm">RDS Backup Features</h3>
                 <ul>
-                    <li><strong>Automated backups:</strong> Daily full snapshot + transaction logs every 5 min</li>
+                    <li><strong>Automated backups:</strong> Daily storage snapshot (only the first is full; later ones are incremental) + transaction logs every 5 min</li>
                     <li><strong>Retention:</strong> 1-35 days (default 7)</li>
                     <li><strong>PITR:</strong> Restore to any second within retention</li>
                     <li><strong>Manual snapshots:</strong> Retained until deleted</li>
@@ -648,37 +672,47 @@ server_idle_timeout = 600
 <pre>
 #!/bin/bash
 # PostgreSQL backup with retention
+set -euo pipefail
+
 DB_NAME="production"
 BACKUP_DIR="/backups/postgres"
 RETENTION_DAYS=30
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+FILE="$BACKUP_DIR/${DB_NAME}_${TIMESTAMP}.dump"
 
-# Full backup with compression
-pg_dump -Fc -Z9 "$DB_NAME" > "$BACKUP_DIR/${DB_NAME}_${TIMESTAMP}.dump"
+# Any failing command (pg_dump, the check, the upload) alerts, then the script exits
+trap 'echo "ALERT: backup of ${DB_NAME} failed at line ${LINENO}" | mail -s "Backup Failure" ops@company.com' ERR
+
+# Custom-format dump, max compression; rename only after pg_dump succeeds
+pg_dump -Fc -Z9 "$DB_NAME" &gt; "$FILE.partial"
+mv "$FILE.partial" "$FILE"
+
+# Header check BEFORE upload: --list reads only the archive's table of contents.
+# It catches a truncated or non-archive file, not corrupt data inside it.
+pg_restore --list "$FILE" &gt; /dev/null
 
 # Upload to S3
-aws s3 cp "$BACKUP_DIR/${DB_NAME}_${TIMESTAMP}.dump" \
+aws s3 cp "$FILE" \
     "s3://my-backups/postgres/${DB_NAME}_${TIMESTAMP}.dump" \
     --storage-class STANDARD_IA
 
 # Clean old local backups
-find "$BACKUP_DIR" -name "*.dump" -mtime +$RETENTION_DAYS -delete
-
-# Verify backup integrity
-pg_restore --list "$BACKUP_DIR/${DB_NAME}_${TIMESTAMP}.dump" > /dev/null 2>&1
-if [ $? -ne 0 ]; then
-    echo "ALERT: Backup verification failed!" | mail -s "Backup Failure" ops@company.com
-fi
+find "$BACKUP_DIR" -name "*.dump" -mtime +"$RETENTION_DAYS" -delete
 </pre>
+        </div>
+
+        <div class="card card-warning">
+            <h3 id="a-backup-is-only-verified-by-a-restore" class="heading-sm">A backup is only verified by a restore</h3>
+            <p>Schedule a test restore (weekly, for example) into a scratch instance: <code>createdb restore_test</code>, then <code>pg_restore --exit-on-error -d restore_test latest.dump</code>, then run row-count or checksum queries against known values and alert on any failure. Track restore duration too: it is your real RTO.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 7. Database in Kubernetes -->
         <!-- ============================================ -->
-        <h2>7. Database in Kubernetes</h2>
+        <h2 id="database-in-kubernetes">7. Database in Kubernetes</h2>
 
         <div class="card card-warning">
-            <h4>Should You Run Databases in Kubernetes?</h4>
+            <h3 id="should-you-run-databases-in-kubernetes" class="heading-sm">Should You Run Databases in Kubernetes?</h3>
             <p>This is a common debate. Many organizations avoid it for production, while others embrace operators for stateful workloads.</p>
         </div>
 
@@ -715,7 +749,7 @@ fi
             </table>
         </div>
 
-        <h3>StatefulSet Approach</h3>
+        <h3 id="statefulset-approach">StatefulSet Approach</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -723,13 +757,28 @@ fi
                 <span class="tag tag-blue">Kubernetes</span>
             </div>
 <pre>
+# Headless Service: gives the pod a stable DNS name (postgres-0.postgres)
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+  - name: postgres
+    port: 5432
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres
 spec:
   serviceName: postgres
-  replicas: 3
+  # One instance only. More replicas of a plain postgres image are separate,
+  # empty primaries with no replication. HA needs an operator (CNPG, Patroni).
+  replicas: 1
   selector:
     matchLabels:
       app: postgres
@@ -740,7 +789,7 @@ spec:
     spec:
       containers:
       - name: postgres
-        image: postgres:16
+        image: postgres:19
         ports:
         - containerPort: 5432
         env:
@@ -749,7 +798,7 @@ spec:
             secretKeyRef:
               name: postgres-secret
               key: password
-        - name: PGDATA
+        - name: PGDATA                 # subdirectory: avoids the volume's lost+found
           value: /var/lib/postgresql/data/pgdata
         volumeMounts:
         - name: postgres-data
@@ -773,30 +822,31 @@ spec:
 </pre>
         </div>
 
-        <h3>Operators</h3>
+        <h3 id="operators">Operators</h3>
 
         <div class="grid-2">
             <div class="card card-info">
                 <h4>CloudNativePG</h4>
                 <ul>
-                    <li>Official CNCF PostgreSQL operator</li>
+                    <li>CNCF Incubating project</li>
                     <li>Automated failover via the Kubernetes API (no external DCS like etcd)</li>
-                    <li>Continuous backup to S3/GCS/Azure</li>
+                    <li>Continuous backup to S3/GCS/Azure via the Barman Cloud Plugin (in-tree <code>barmanObjectStore</code> is deprecated; removal planned for 1.32)</li>
                     <li>PITR built-in</li>
                     <li>Rolling updates with zero downtime</li>
                     <li>Connection pooling (PgBouncer via the Pooler resource)</li>
                 </ul>
-                <div class="cmd">kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml</div>
+                <div class="cmd">kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml</div>
             </div>
             <div class="card card-success">
                 <h4>Zalando Postgres Operator</h4>
                 <ul>
                     <li>Uses Patroni for HA (Kubernetes API as DCS by default; etcd optional)</li>
-                    <li>Logical backups and WAL-E/WAL-G shipping</li>
+                    <li>Logical backups and WAL-G shipping via Spilo (WAL-E is legacy)</li>
                     <li>Connection pooling built-in</li>
                     <li>Clone from S3 or existing cluster</li>
                     <li>Teams API integration</li>
                 </ul>
+                <div class="cmd">helm repo add postgres-operator-charts https://opensource.zalando.com/postgres-operator/charts/postgres-operator</div>
                 <div class="cmd">helm install postgres-operator postgres-operator-charts/postgres-operator</div>
             </div>
         </div>
@@ -804,9 +854,9 @@ spec:
         <!-- ============================================ -->
         <!-- 8. Migrations -->
         <!-- ============================================ -->
-        <h2>8. Migrations</h2>
+        <h2 id="migrations">8. Migrations</h2>
 
-        <h3>Zero-Downtime Migrations (Expand-Contract Pattern)</h3>
+        <h3 id="zero-downtime-migrations-expand-contract-pattern">Zero-Downtime Migrations (Expand-Contract Pattern)</h3>
 
         <div class="diagram">
             <div class="diagram-label">Expand-Contract Pattern for Column Rename</div>
@@ -824,7 +874,7 @@ spec:
   │  UPDATE users SET full_name = name             │
   │  WHERE full_name IS NULL                       │
   │  -- Do in batches to avoid long locks!         │
-  │  -- App reads from new column                  │
+  │  -- App still reads the old column             │
   └────────────────────────────────────────────────┘
               │
               ▼
@@ -840,7 +890,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Migration Tools</h3>
+        <h3 id="migration-tools">Migration Tools</h3>
 
         <div class="card">
             <table>
@@ -887,10 +937,18 @@ spec:
                 <span class="tag tag-purple">Flyway</span>
             </div>
 <pre>
--- Safe migration: CREATE INDEX CONCURRENTLY (no lock)
--- Note: Cannot run inside a transaction in PostgreSQL
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_email
+-- Safe migration: CREATE INDEX CONCURRENTLY does not block writes.
+-- It takes a SHARE UPDATE EXCLUSIVE lock and waits for transactions already running.
+-- It cannot run inside a transaction: keep it alone in its own migration file.
+-- Flyway: set flyway.postgresql.transactional.lock=false, or the build waits on
+-- Flyway's own lock transaction.
+CREATE INDEX CONCURRENTLY idx_users_email
     ON users (email);
+
+-- If the build fails it leaves an INVALID index (and IF NOT EXISTS would then
+-- silently skip the rebuild). Find and drop it before retrying:
+--   SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;
+--   DROP INDEX CONCURRENTLY IF EXISTS idx_users_email;
 
 -- Unsafe alternative (holds SHARE lock):
 -- CREATE INDEX idx_users_email ON users (email);
@@ -911,7 +969,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_email
         <!-- ============================================ -->
         <!-- 9. Caching -->
         <!-- ============================================ -->
-        <h2>9. Caching</h2>
+        <h2 id="caching">9. Caching</h2>
 
         <div class="diagram">
             <div class="diagram-label">Cache-Aside Pattern (Lazy Loading)</div>
@@ -952,7 +1010,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_email
 
         <div class="grid-2">
             <div class="card">
-                <h4>Redis Caching Example</h4>
+                <h3 id="redis-caching-example" class="heading-sm">Redis Caching Example</h3>
                 <div class="code-block">
                     <div class="code-header">
                         <span class="filename">cache.py</span>
@@ -995,7 +1053,7 @@ def update_user(user_id, data):
                 </div>
             </div>
             <div class="card">
-                <h4>Cache Invalidation Strategies</h4>
+                <h3 id="cache-invalidation-strategies" class="heading-sm">Cache Invalidation Strategies</h3>
                 <div class="point">
                     <span class="point-num">1</span>
                     <div class="point-content">
@@ -1024,7 +1082,7 @@ def update_user(user_id, data):
         </div>
 
         <div class="card">
-            <h4>Redis vs Memcached</h4>
+            <h3 id="redis-vs-memcached" class="heading-sm">Redis vs Memcached</h3>
             <table>
                 <thead>
                     <tr>
@@ -1069,9 +1127,178 @@ def update_user(user_id, data):
         </div>
 
         <!-- ============================================ -->
-        <!-- 10. Interview Q&A -->
+        <!-- 10. Database Operations -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="database-operations">10. Database Operations</h2>
+
+        <h3 id="vacuum-autovacuum-and-bloat">VACUUM, Autovacuum and Bloat</h3>
+        <div class="card">
+            <p>PostgreSQL uses MVCC: an <code>UPDATE</code> or <code>DELETE</code> leaves the old row version (a dead tuple) in place until no transaction can see it. <code>VACUUM</code> marks that space reusable but does not give it back to the OS. <code>VACUUM FULL</code> rewrites the table and returns space, but holds an ACCESS EXCLUSIVE lock (no reads or writes) for the whole run; use <code>pg_repack</code> for an online rewrite. Autovacuum vacuums a table once dead tuples exceed <code>autovacuum_vacuum_threshold</code> (50) + <code>autovacuum_vacuum_scale_factor</code> (0.2) × rows, so a 100M-row table waits for 20M dead rows: lower the factor per table. Anything holding an old snapshot blocks cleanup everywhere: long transactions, <code>idle in transaction</code> sessions, stale replication slots, <code>hot_standby_feedback</code>.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Vacuum health checks</span>
+                <span class="tag tag-blue">PostgreSQL</span>
+            </div>
+<pre>
+-- Tables with the most dead tuples, and when autovacuum last ran
+SELECT relname, n_live_tup, n_dead_tup, last_autovacuum, last_autoanalyze
+FROM pg_stat_user_tables
+ORDER BY n_dead_tup DESC
+LIMIT 10;
+
+-- Large, busy table: vacuum after 1% of rows change instead of 20%
+ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.01);
+
+-- Transaction ID age per database (wraparound limit is about 2.1 billion)
+SELECT datname, age(datfrozenxid) AS xid_age
+FROM pg_database
+ORDER BY xid_age DESC;
+
+-- What holds back cleanup: oldest snapshots and replication slots
+SELECT pid, state, xact_start, age(backend_xmin) AS xmin_age
+FROM pg_stat_activity
+WHERE backend_xmin IS NOT NULL
+ORDER BY xmin_age DESC
+LIMIT 5;
+
+SELECT slot_name, active, age(xmin) AS xmin_age, age(catalog_xmin) AS catalog_xmin_age
+FROM pg_replication_slots;
+</pre>
+        </div>
+
+        <div class="card card-danger">
+            <h4>Transaction ID wraparound</h4>
+            <p>Transaction IDs are 32-bit, so a row can be at most about 2.1 billion transactions older than the newest one. VACUUM "freezes" old rows to remove the limit. Once a table's <code>age(relfrozenxid)</code> passes <code>autovacuum_freeze_max_age</code> (default 200 million), autovacuum forces an anti-wraparound vacuum, even when autovacuum is turned off. If freezing still falls behind, the server warns when fewer than 100 million IDs remain and, below 3 million, stops assigning new IDs: "database is not accepting commands that assign new transaction IDs to avoid wraparound data loss". Writes stop until a VACUUM finishes. Recovery: end old transactions, roll back old prepared transactions, drop stale replication slots, then run a plain <code>VACUUM</code> (not <code>VACUUM FULL</code>). Alert on <code>age(datfrozenxid)</code> well before the forced point, for example at 1 billion.</p>
+        </div>
+
+        <h3 id="major-version-upgrades">Major-Version Upgrades</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Method</th>
+                    <th>Downtime</th>
+                    <th>How it works</th>
+                    <th>Watch out for</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>pg_dump</code> / <code>pg_restore</code></td>
+                    <td>Hours for large databases</td>
+                    <td>Dump the old cluster, restore into the new major</td>
+                    <td>Simple and safe, but only practical for small databases</td>
+                </tr>
+                <tr>
+                    <td><code>pg_upgrade --link</code></td>
+                    <td>Minutes, almost independent of size</td>
+                    <td>Rewrites the system catalogs and hard-links the data files into the new cluster</td>
+                    <td>Run with <code>--check</code> first; extensions must exist for the new version; once the new cluster starts, the old one cannot be used; streaming replicas must be rebuilt; before PostgreSQL 18, run <code>vacuumdb --all --analyze-in-stages</code> afterwards (planner statistics are not carried over)</td>
+                </tr>
+                <tr>
+                    <td>Logical replication</td>
+                    <td>Seconds (the cutover)</td>
+                    <td>New-major cluster subscribes to a publication on the old one, catches up, then the app switches</td>
+                    <td>DDL, sequence values and large objects are not replicated; tables need a primary key or <code>REPLICA IDENTITY</code> for UPDATE/DELETE; copy sequences with <code>setval</code> at cutover</td>
+                </tr>
+                <tr>
+                    <td>RDS Blue/Green deployment</td>
+                    <td>Usually under a minute (switchover)</td>
+                    <td>RDS builds a green copy, upgrades it and keeps it in sync, then swaps endpoints</td>
+                    <td>For a PostgreSQL major upgrade it syncs with logical replication, so the same limits apply</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">pg_upgrade (example paths, 18 to 19)</span>
+                <span class="tag tag-blue">PostgreSQL</span>
+            </div>
+<pre>
+# Dry run: checks compatibility and changes nothing. Drop --check to upgrade.
+/usr/lib/postgresql/19/bin/pg_upgrade \
+  --old-bindir=/usr/lib/postgresql/18/bin \
+  --new-bindir=/usr/lib/postgresql/19/bin \
+  --old-datadir=/pgdata/18 \
+  --new-datadir=/pgdata/19 \
+  --link --check
+</pre>
+        </div>
+
+        <h3 id="pgbouncer-pool-modes-in-practice">PgBouncer Pool Modes in Practice</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Mode</th>
+                    <th>Server connection returns to the pool</th>
+                    <th>What breaks</th>
+                    <th>Use for</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>session</td>
+                    <td>When the client disconnects</td>
+                    <td>Nothing</td>
+                    <td>Apps that need session state; only caps connection count</td>
+                </tr>
+                <tr>
+                    <td>transaction</td>
+                    <td>At <code>COMMIT</code> / <code>ROLLBACK</code></td>
+                    <td>Session state across transactions: <code>SET</code> (use <code>SET LOCAL</code>), session advisory locks, <code>LISTEN</code>, temp tables, <code>WITH HOLD</code> cursors. Protocol-level prepared statements work since 1.21 with <code>max_prepared_statements</code>; SQL <code>PREPARE</code> does not</td>
+                    <td>Most web and API workloads</td>
+                </tr>
+                <tr>
+                    <td>statement</td>
+                    <td>After each statement</td>
+                    <td>Multi-statement transactions are refused</td>
+                    <td>Autocommit-only workloads</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>Server connections add up as user/database pairs × <code>default_pool_size</code>; keep that total below <code>max_connections</code>. One PgBouncer process uses one CPU core, so at high throughput run several on the same port with <code>so_reuseport = 1</code>. Watch <code>cl_waiting</code> in <code>SHOW POOLS;</code> on the admin console: clients waiting means the pool is too small or transactions are too long.</p>
+        <div class="cmd">psql -h 127.0.0.1 -p 6432 -U pgbouncer pgbouncer -c 'SHOW POOLS;'</div>
+
+        <h3 id="redis-vs-valkey-licensing">Redis vs Valkey: Licensing</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Release</th>
+                    <th>License</th>
+                    <th>What it means</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Redis 7.2 and earlier</td>
+                    <td>BSD 3-Clause</td>
+                    <td>Open source, no conditions on hosting</td>
+                </tr>
+                <tr>
+                    <td>Redis 7.4 (March 2024 change)</td>
+                    <td>RSALv2 or SSPLv1</td>
+                    <td>Source-available, not OSI open source; restricts offering Redis as a managed service</td>
+                </tr>
+                <tr>
+                    <td>Redis 8.0 and later</td>
+                    <td>RSALv2, SSPLv1 or AGPLv3 (your choice)</td>
+                    <td>AGPLv3 is OSI open source, but if you modify Redis and offer it over a network you must publish your changes</td>
+                </tr>
+                <tr>
+                    <td>Valkey</td>
+                    <td>BSD 3-Clause</td>
+                    <td>Linux Foundation fork of the BSD-licensed Redis 7.2 code; the engine behind Amazon ElastiCache and MemoryDB for Valkey</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>Valkey stays compatible with Redis 7.2 clients, commands and data files. Features added after the fork differ between the two projects (Redis 8 builds in JSON, Bloom filters, time series and the query engine; Valkey ships its own modules), so test before switching a workload that uses them.</p>
+
+        <!-- ============================================ -->
+        <!-- 11. Interview Q&A -->
+        <!-- ============================================ -->
+        <h2 id="interview-q-a">11. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: How do you choose between SQL and NoSQL for a new project?</div>
@@ -1085,7 +1312,7 @@ def update_user(user_id, data):
 
         <div class="qa">
             <div class="q">Q3: What are the differences between synchronous and asynchronous replication?</div>
-            <div class="a"><strong>Answer:</strong> <strong>Synchronous:</strong> Primary waits for at least one replica to confirm the write before acknowledging to the client. Guarantees zero data loss but adds latency (network round-trip to replica). Used for: financial systems, RDS Multi-AZ. <strong>Asynchronous:</strong> Primary acknowledges immediately and streams changes in background. Lower write latency but risks data loss if primary fails before replica catches up (replication lag). Used for: read replicas, cross-region replication. <strong>Semi-synchronous:</strong> Middle ground - waits for one replica, others are async. PostgreSQL supports this with <code>synchronous_commit</code> settings.</div>
+            <div class="a"><strong>Answer:</strong> <strong>Synchronous:</strong> Primary waits for at least one replica to confirm the write before acknowledging to the client. Guarantees zero data loss but adds latency (network round-trip to replica). Used for: financial systems, RDS Multi-AZ. <strong>Asynchronous:</strong> Primary acknowledges immediately and streams changes in background. Lower write latency but risks data loss if primary fails before replica catches up (replication lag). Used for: read replicas, cross-region replication. <strong>Semi-synchronous</strong> (a MySQL term): middle ground - waits for one replica, others are async. PostgreSQL gets the same effect with quorum sync, <code>synchronous_standby_names = 'ANY 1 (replica1, replica2)'</code>; <code>synchronous_commit</code> then sets how far (flush, apply) the standby must get before the commit returns.</div>
         </div>
 
         <div class="qa">
@@ -1100,7 +1327,7 @@ def update_user(user_id, data):
 
         <div class="qa">
             <div class="q">Q6: Why is connection pooling important and how does it work?</div>
-            <div class="a"><strong>Answer:</strong> Each database connection consumes ~10MB RAM (PostgreSQL) and spawns a backend process. With microservices, hundreds of instances each opening connections can exhaust the DB. <strong>Connection pooling</strong> (PgBouncer, HikariCP) maintains a pool of reusable connections. 100 app instances sharing a pool of 25 actual DB connections. PgBouncer's <code>transaction</code> mode releases connections after each transaction, maximizing reuse. Key settings: <code>max_client_conn</code> (how many apps can connect to pooler), <code>default_pool_size</code> (actual DB connections per database), <code>reserve_pool_size</code> (burst capacity).</div>
+            <div class="a"><strong>Answer:</strong> Each database connection consumes ~10MB RAM (PostgreSQL) and spawns a backend process. With microservices, hundreds of instances each opening connections can exhaust the DB. <strong>Connection pooling</strong> maintains a pool of reusable connections. An in-process pool (HikariCP, pgx) caps one instance only: 100 instances × 10 connections is still 1,000 DB connections. A shared proxy (PgBouncer, RDS Proxy) lets those 100 instances share 25 actual DB connections. PgBouncer's <code>transaction</code> mode releases connections after each transaction, maximizing reuse. Key settings: <code>max_client_conn</code> (how many apps can connect to pooler), <code>default_pool_size</code> (actual DB connections per user/database pair), <code>reserve_pool_size</code> (burst capacity).</div>
         </div>
 
         <div class="qa">
@@ -1110,7 +1337,7 @@ def update_user(user_id, data):
 
         <div class="qa">
             <div class="q">Q8: What are common Redis use cases beyond simple caching?</div>
-            <div class="a"><strong>Answer:</strong> (1) <strong>Session store:</strong> Fast reads, TTL for expiry; (2) <strong>Rate limiting:</strong> INCR + EXPIRE (fixed window) or ZADD/ZREMRANGEBYSCORE (sliding window); (3) <strong>Leaderboards:</strong> Sorted sets with ZADD/ZRANGE; (4) <strong>Pub/Sub:</strong> Real-time notifications, chat; (5) <strong>Distributed locks:</strong> SET key value NX PX 30000 (Redlock algorithm); (6) <strong>Queue:</strong> Lists with LPUSH/BRPOP for simple job queues; (7) <strong>Geospatial:</strong> GEOADD/GEOSEARCH for location-based queries; (8) <strong>Streams:</strong> Event log with consumer groups (like mini-Kafka); (9) <strong>Bloom filters:</strong> Probabilistic membership testing (RedisBloom module).</div>
+            <div class="a"><strong>Answer:</strong> (1) <strong>Session store:</strong> Fast reads, TTL for expiry; (2) <strong>Rate limiting:</strong> INCR + EXPIRE (fixed window) or ZADD/ZREMRANGEBYSCORE (sliding window); (3) <strong>Leaderboards:</strong> Sorted sets with ZADD/ZRANGE; (4) <strong>Pub/Sub:</strong> Real-time notifications, chat; (5) <strong>Distributed locks:</strong> single-node lock with <code>SET key value NX PX 30000</code> plus fencing tokens (Redlock is the separate, contested algorithm that takes a majority of N independent nodes); (6) <strong>Queue:</strong> Lists with LPUSH/BRPOP for simple job queues; (7) <strong>Geospatial:</strong> GEOADD/GEOSEARCH for location-based queries; (8) <strong>Streams:</strong> Event log with consumer groups (like mini-Kafka); (9) <strong>Bloom filters:</strong> Probabilistic membership testing (built into Redis 8; the RedisBloom module in 7.x and earlier).</div>
         </div>
 
         <div class="qa">
@@ -1124,9 +1351,9 @@ def update_user(user_id, data):
         </div>
 
         <!-- ============================================ -->
-        <!-- 11. Scenarios -->
+        <!-- 12. Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">12. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1135,10 +1362,10 @@ def update_user(user_id, data):
             </div>
             <div class="scenario-body">
                 <p><strong>Symptom:</strong> Application throwing "too many connections" errors. New requests failing. <code>pg_stat_activity</code> shows max_connections reached.</p>
-                <div class="scenario-step"><span class="step-num">1.</span> <strong>Immediate:</strong> Identify and terminate idle connections: <code>SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle' AND query_start < now() - interval '10 min'</code></div>
+                <div class="scenario-step"><span class="step-num">1.</span> <strong>Immediate:</strong> Identify and terminate idle connections: <code>SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state IN ('idle', 'idle in transaction') AND state_change &lt; now() - interval '10 min' AND pid &lt;&gt; pg_backend_pid()</code> (<code>state_change</code> is when the session went idle; <code>idle in transaction</code> sessions are the ones holding locks)</div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Investigate:</strong> Check for connection leaks: <code>SELECT client_addr, count(*) FROM pg_stat_activity GROUP BY client_addr ORDER BY count DESC</code></div>
                 <div class="scenario-step"><span class="step-num">3.</span> <strong>Root cause:</strong> Common causes: missing connection pool, pool misconfigured (too large), connection leaks in app code (connections not returned to pool), long-running transactions holding connections.</div>
-                <div class="scenario-step"><span class="step-num">4.</span> <strong>Fix:</strong> Deploy PgBouncer in transaction mode. Set <code>default_pool_size</code> to ~25 per database. Configure app connection timeout and idle timeout. Add connection leak detection to app framework.</div>
+                <div class="scenario-step"><span class="step-num">4.</span> <strong>Fix:</strong> Deploy PgBouncer in transaction mode. Set <code>default_pool_size</code> to ~25 per user/database pair. Configure app connection timeout and idle timeout. Add connection leak detection to app framework.</div>
                 <div class="scenario-step"><span class="step-num">5.</span> <strong>Prevention:</strong> Alert on <code>pg_stat_activity</code> count approaching max_connections (80% threshold). Monitor connection pool utilization metrics.</div>
             </div>
         </div>
@@ -1152,7 +1379,7 @@ def update_user(user_id, data):
                 <p><strong>Symptom:</strong> Read replicas returning stale data. Users see inconsistent reads. <code>pg_stat_replication</code> shows increasing <code>replay_lag</code>.</p>
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Measure:</strong> Check lag: <code>SELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn, replay_lag FROM pg_stat_replication</code></div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Identify cause:</strong> (a) Heavy write load on primary; (b) Replica under-resourced (CPU/IO); (c) Long-running queries on replica blocking replay; (d) Network bottleneck between primary and replica.</div>
-                <div class="scenario-step"><span class="step-num">3.</span> <strong>Mitigate:</strong> Kill long queries on replica (<code>hot_standby_feedback = on</code> to prevent conflicts). Scale up replica instance. Check network throughput.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Mitigate:</strong> Kill long queries on replica. <code>hot_standby_feedback = on</code> stops replay conflicts from cancelling replica queries, but it does not reduce lag and it makes the primary keep dead rows (bloat). Scale up replica instance. Check network throughput.</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Application fix:</strong> Route critical reads (read-your-writes) to primary. Use session affinity for recently-written data. Set <code>max_standby_streaming_delay</code> appropriately.</div>
                 <div class="scenario-step"><span class="step-num">5.</span> <strong>Long-term:</strong> If lag is persistent, add more replicas to distribute read load, or consider synchronous replication for critical replicas.</div>
             </div>
@@ -1167,9 +1394,9 @@ def update_user(user_id, data):
                 <p><strong>Symptom:</strong> After network partition heals, two nodes both believe they are primary. Conflicting writes detected. Data divergence.</p>
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Detection:</strong> Monitor for multiple nodes reporting as primary. Patroni/etcd leader check. Fencing alerts.</div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Immediate:</strong> Fence (STONITH) the old primary - shut it down forcefully to prevent further writes. This is why fencing mechanisms exist.</div>
-                <div class="scenario-step"><span class="step-num">3.</span> <strong>Assess damage:</strong> Compare WAL positions of both nodes. Identify divergent transactions using <code>pg_rewind</code> or WAL analysis.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Assess damage:</strong> Compare WAL positions of both nodes. Extract the divergent changes from the old primary first (<code>pg_waldump</code> on its WAL after the fork point, or logical decoding), because <code>pg_rewind</code> discards them without showing what they were.</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Recovery:</strong> Use <code>pg_rewind</code> to rewind old primary to the fork point, then replay as replica. Or restore old primary from backup and resync. Manually reconcile conflicting writes if needed.</div>
-                <div class="scenario-step"><span class="step-num">5.</span> <strong>Prevention:</strong> Use consensus-based failover (Patroni + etcd with 3+ nodes). Configure fencing (STONITH). Set <code>synchronous_commit = on</code> to prevent unacknowledged writes from being lost.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Prevention:</strong> Use consensus-based failover (Patroni + etcd with 3+ nodes). Configure fencing (STONITH). Configure <code>synchronous_standby_names</code> (Patroni <code>synchronous_mode</code>) so every acknowledged write already exists on a standby. <code>synchronous_commit = on</code> alone waits only for the local disk flush.</div>
             </div>
         </div>
 

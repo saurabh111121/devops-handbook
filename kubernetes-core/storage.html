@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Storage | K8s/DevOps/SRE</title>
+    <title>Kubernetes Storage - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes storage for 1.37: volumes, PV/PVC, StorageClasses, VolumeAttributesClass, ConfigMaps, Secrets, CSI, snapshots, Velero and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/storage.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Storage">
+    <meta property="og:description" content="Kubernetes storage for 1.37: volumes, PV/PVC, StorageClasses, VolumeAttributesClass, ConfigMaps, Secrets, CSI, snapshots, Velero and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/storage.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,22 +21,21 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Storage
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Storage</span></nav>
 
     <h1>Kubernetes Storage</h1>
     <p class="subtitle">Comprehensive guide to Kubernetes storage: volumes, PersistentVolumes, StorageClasses, ConfigMaps, Secrets, and CSI -- from fundamentals to production patterns.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · PostgreSQL 19 · Velero 1.19</p>
 
     <!-- ============================================================ -->
     <!-- VOLUME TYPES -->
     <!-- ============================================================ -->
 
-    <h2>Volume Types</h2>
+    <h2 id="volume-types">Volume Types</h2>
 
     <p>Kubernetes volumes solve the ephemeral nature of container filesystems. When a container crashes and restarts, its filesystem is reset. Volumes provide persistent (or shared) storage that outlives individual container restarts.</p>
 
-    <h3>emptyDir</h3>
+    <h3 id="emptydir">emptyDir</h3>
 
     <div class="point">
         <div class="point-num">1</div>
@@ -60,7 +68,7 @@
         </div>
     </div>
 
-    <h3>hostPath</h3>
+    <h3 id="hostpath">hostPath</h3>
 
     <div class="point">
         <div class="point-num green">1</div>
@@ -71,7 +79,7 @@
     <div class="point">
         <div class="point-num green">2</div>
         <div class="point-content">
-            <span class="point-title">Security Risk:</span> hostPath is inherently dangerous -- it grants pods access to the node filesystem. A compromised container could access sensitive host files, escalate privileges, or interfere with other pods. Restricted by Pod Security Standards (Restricted profile blocks it entirely).
+            <span class="point-title">Security Risk:</span> hostPath is inherently dangerous -- it grants pods access to the node filesystem. A compromised container could access sensitive host files, escalate privileges, or interfere with other pods. Forbidden by Pod Security Standards: both the Baseline and Restricted profiles reject hostPath volumes.
         </div>
     </div>
     <div class="point">
@@ -93,7 +101,7 @@
         </div>
     </div>
 
-    <h3>projected</h3>
+    <h3 id="projected">projected</h3>
 
     <div class="point">
         <div class="point-num purple">1</div>
@@ -164,7 +172,7 @@
     <!-- PV & PVC -->
     <!-- ============================================================ -->
 
-    <h2>PersistentVolumes and PersistentVolumeClaims</h2>
+    <h2 id="persistentvolumes-and-persistentvolumeclaims">PersistentVolumes and PersistentVolumeClaims</h2>
 
     <p>PV/PVC decouple storage provisioning from consumption. Administrators create PersistentVolumes (the actual storage), and developers request storage via PersistentVolumeClaims without knowing infrastructure details.</p>
 
@@ -183,7 +191,7 @@
     <div class="point">
         <div class="point-num">3</div>
         <div class="point-content">
-            <span class="point-title">Access Modes:</span> <code>ReadWriteOnce (RWO)</code> -- mounted read-write by one node. <code>ReadOnlyMany (ROX)</code> -- mounted read-only by many nodes. <code>ReadWriteMany (RWX)</code> -- mounted read-write by many nodes. <code>ReadWriteOncePod (RWOP)</code> -- mounted read-write by exactly one pod (K8s 1.27+).
+            <span class="point-title">Access Modes:</span> <code>ReadWriteOnce (RWO)</code> -- mounted read-write by one node. <code>ReadOnlyMany (ROX)</code> -- mounted read-only by many nodes. <code>ReadWriteMany (RWX)</code> -- mounted read-write by many nodes. <code>ReadWriteOncePod (RWOP)</code> -- mounted read-write by exactly one pod (GA in K8s 1.29; CSI volumes only).
         </div>
     </div>
     <div class="point">
@@ -313,7 +321,9 @@ spec:
   resources:
     requests:
       storage: 200Gi            # Requested size (PV must be >= this)
-  # Optional: select specific PV by labels
+  # Optional: select specific PV by labels (static binding only).
+  # A PVC with a selector cannot be dynamically provisioned: if no
+  # existing PV matches, it stays Pending.
   selector:
     matchLabels:
       type: ebs
@@ -331,6 +341,10 @@ spec:
         <pre>
 # Pod mounting a PersistentVolumeClaim
 # The PVC must be in the same namespace as the pod
+# Prerequisites in the same namespace: the database-storage PVC above,
+#   kubectl create secret generic postgres-credentials -n production --from-literal=password='change-me'
+#   kubectl create configmap postgres-config -n production --from-file=postgresql.conf
+# (postgresql.conf needs at least listen_addresses = '*' for other pods to connect)
 apiVersion: v1
 kind: Pod
 metadata:
@@ -342,18 +356,28 @@ metadata:
 spec:
   containers:
     - name: postgres
-      image: postgres:16-alpine
+      image: postgres:19-alpine
       ports:
         - containerPort: 5432
           name: postgres
+      # The image ignores /etc/postgresql/postgresql.conf unless told to load it
+      args: ["-c", "config_file=/etc/postgresql/postgresql.conf"]
       env:
         - name: POSTGRES_DB
           value: "appdb"
-        - name: PGDATA
-          value: "/var/lib/postgresql/data/pgdata"  # Subdirectory to avoid lost+found
+        - name: POSTGRES_PASSWORD      # Required: the entrypoint refuses to initialise without it
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: password
       volumeMounts:
+        # PostgreSQL 18+ images keep data in /var/lib/postgresql/&lt;major&gt;/docker,
+        # so mount the volume at /var/lib/postgresql, as the image docs say
+        # (/var/lib/postgresql/data is the 17-and-older layout). The versioned
+        # subdirectory also avoids the lost+found folder that made older
+        # examples set PGDATA to a subdirectory.
         - name: postgres-data
-          mountPath: /var/lib/postgresql/data
+          mountPath: /var/lib/postgresql
         - name: postgres-config
           mountPath: /etc/postgresql/postgresql.conf
           subPath: postgresql.conf    # Mount single file, not entire directory
@@ -371,16 +395,8 @@ spec:
     - name: postgres-config
       configMap:
         name: postgres-config
-  # Ensure pod schedules to zone where EBS volume exists
-  affinity:
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-          - matchExpressions:
-              - key: topology.kubernetes.io/zone
-                operator: In
-                values:
-                  - us-east-1a
+  # No zone affinity needed here: the scheduler reads the bound PV's
+  # nodeAffinity and only places the pod in the EBS volume's zone.
         </pre>
     </div>
 
@@ -388,45 +404,45 @@ spec:
         <div class="diagram-label">PV/PVC Binding Lifecycle</div>
         <pre>
 ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
-│                           PV / PVC LIFECYCLE STATE MACHINE                                    │
+│                               PV / PVC LIFECYCLE STATE MACHINE                              │
 │                                                                                             │
-│  PersistentVolume States:                                                                   │
-│  ─────────────────────────                                                                  │
+│  PersistentVolume phases (Available, Bound, Released, Failed):                              │
+│  ─────────────────────────────────────────────────────────────                              │
 │                                                                                             │
 │  ┌───────────┐    PVC binds    ┌───────────┐    PVC deleted    ┌────────────┐               │
 │  │           │ ──────────────▶ │           │ ────────────────▶ │            │               │
 │  │ Available │                 │   Bound   │                   │  Released  │               │
-│  │           │ ◀────────────── │           │                   │            │               │
-│  └───────────┘  (recycle only) └───────────┘                   └─────┬──────┘               │
-│       │                              │                               │                      │
-│       │                              │ Pod mounts volume             │ Reclaim Policy:      │
-│       │                              ▼                               │                      │
-│       │                        ┌───────────┐                         ├─▶ Retain: stays      │
-│       │                        │  In Use   │                         │   Released (manual)   │
-│       │                        │  by Pod   │                         │                      │
-│       │                        └───────────┘                         ├─▶ Delete: PV and     │
-│       │                                                              │   storage removed    │
-│       │                                                              │                      │
-│       │    Provisioning error                                        └─▶ Recycle: scrubbed  │
-│       └──────────────────────▶ ┌───────────┐                             then Available     │
-│                                │  Failed   │                                                │
-│                                └───────────┘                                                │
+│  │           │                 │           │                   │            │               │
+│  └───────────┘                 └───────────┘                   └─────┬──────┘               │
+│        ▲                                                             │                      │
+│        │                                      Reclaim Policy:        │                      │
+│        │                                      ┌──────────────────────┘                      │
+│        │                                      ├─▶ Retain: stays Released                    │
+│        │                                      │   (admin cleans up manually)                │
+│        │                                      ├─▶ Delete: PV and storage removed            │
+│        └─── Recycle (deprecated): scrubbed ◀──┤                                             │
+│                                               └─▶ Reclamation fails ──▶ Failed              │
 │                                                                                             │
-│  PersistentVolumeClaim States:                                                              │
-│  ────────────────────────────                                                               │
+│  A pod mounting the volume does not change the phase: the PV stays Bound.                   │
 │                                                                                             │
-│  ┌───────────┐    PV found     ┌───────────┐    Used by pod    ┌────────────┐              │
-│  │           │ ──────────────▶ │           │ ────────────────▶ │            │              │
-│  │  Pending  │                 │   Bound   │                   │   Active   │              │
-│  │           │                 │           │                   │  (in use)  │              │
-│  └───────────┘                 └───────────┘                   └────────────┘              │
+│  PersistentVolumeClaim phases (Pending, Bound, Lost):                                       │
+│  ────────────────────────────────────────────────────                                       │
+│                                                                                             │
+│  ┌───────────┐  bound to a PV  ┌───────────┐  bound PV deleted ┌────────────┐               │
+│  │           │ ──────────────▶ │           │ ────────────────▶ │            │               │
+│  │  Pending  │                 │   Bound   │                   │    Lost    │               │
+│  │           │                 │           │                   │            │               │
+│  └───────────┘                 └───────────┘                   └────────────┘               │
 │       │                                                                                     │
-│       │ Common reasons for stuck Pending:                                                   │
+│       │ Common reasons for stuck Pending (a provisioning error also leaves                  │
+│       │ the PVC Pending with no PV; the error shows up as a PVC event):                     │
 │       │  • No PV with sufficient capacity                                                   │
 │       │  • StorageClass does not exist or has no provisioner                                │
+│       │  • Provisioner error (quota, permissions, invalid parameters)                       │
 │       │  • Access mode mismatch                                                             │
 │       │  • Label selector doesn't match any PV                                              │
 │       │  • Volume is zone-restricted and no nodes in that zone                              │
+│                                                                                             │
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
         </pre>
     </div>
@@ -435,7 +451,7 @@ spec:
     <!-- STORAGE CLASSES -->
     <!-- ============================================================ -->
 
-    <h2>StorageClasses</h2>
+    <h2 id="storageclasses">StorageClasses</h2>
 
     <p>StorageClasses enable dynamic provisioning -- when a PVC references a StorageClass, Kubernetes automatically creates the PV and underlying storage. No manual PV creation needed.</p>
 
@@ -448,7 +464,7 @@ spec:
     <div class="point">
         <div class="point-num">2</div>
         <div class="point-content">
-            <span class="point-title">Provisioner:</span> The component that creates the actual storage. Examples: <code>ebs.csi.aws.com</code> (AWS EBS), <code>pd.csi.storage.gke.io</code> (GCP PD), <code>disk.csi.azure.com</code> (Azure), <code>kubernetes.io/aws-ebs</code> (legacy in-tree). Each provisioner supports different parameters.
+            <span class="point-title">Provisioner:</span> The component that creates the actual storage. Examples: <code>ebs.csi.aws.com</code> (AWS EBS), <code>pd.csi.storage.gke.io</code> (GCP PD), <code>disk.csi.azure.com</code> (Azure), <code>kubernetes.io/aws-ebs</code> (legacy in-tree name: the in-tree plugin was removed in 1.27, and CSI migration translates old objects to <code>ebs.csi.aws.com</code>). Each provisioner supports different parameters.
         </div>
     </div>
     <div class="point">
@@ -466,7 +482,7 @@ spec:
     <div class="point">
         <div class="point-num">5</div>
         <div class="point-content">
-            <span class="point-title">Default StorageClass:</span> One StorageClass can be marked as default (annotation <code>storageclass.kubernetes.io/is-default-class: "true"</code>). PVCs that do not specify a storageClassName use the default class. If no default exists and no class is specified, the PVC remains Pending.
+            <span class="point-title">Default StorageClass:</span> One StorageClass can be marked as default (annotation <code>storageclass.kubernetes.io/is-default-class: "true"</code>). PVCs that do not specify a storageClassName use the default class. If no default exists and no class is specified, the PVC can still bind to a static PV that has no class; otherwise it stays Pending. Since Kubernetes 1.28 (retroactive default StorageClass assignment, GA), such a Pending PVC is updated to use the default class as soon as one is created.
         </div>
     </div>
     <div class="point">
@@ -501,7 +517,7 @@ parameters:
   throughput: "125"                  # Throughput in MiB/s (gp3 supports up to 2,000)
   encrypted: "true"                  # Enable encryption at rest
   kmsKeyId: "arn:aws:kms:us-east-1:123456789:key/abc-def-123"  # Custom KMS key
-  fsType: ext4                       # Filesystem type (ext4, xfs)
+  csi.storage.k8s.io/fstype: ext4    # Filesystem type (ext4, xfs); plain "fsType" is deprecated
 # Reclaim policy for dynamically provisioned PVs
 reclaimPolicy: Delete                # Delete EBS volume when PVC is deleted
 # Wait for pod scheduling before provisioning (zone-aware)
@@ -523,11 +539,106 @@ mountOptions:
         </pre>
     </div>
 
+    <h3 id="expanding-a-volume-and-the-pvc-protection-finalizer">Expanding a Volume and the PVC Protection Finalizer</h3>
+
+    <p>If the StorageClass has <code>allowVolumeExpansion: true</code>, you grow a volume by raising the PVC's storage request. Shrinking is not supported.</p>
+
+    <div class="point">
+        <div class="point-num">1</div>
+        <div class="point-content">
+            <span class="point-title">How Expansion Works:</span> The external-resizer sidecar sees the larger request and asks the CSI driver to grow the disk (controller expansion). The kubelet then grows the filesystem on the node (node expansion). Most CSI drivers, EBS included, do both while the pod keeps running. The PVC's <code>status.conditions</code> show <code>Resizing</code> and then <code>FileSystemResizePending</code>; it is done when <code>status.capacity</code> matches the request.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num">2</div>
+        <div class="point-content">
+            <span class="point-title">Cloud Limits:</span> The provider's rules still apply. On AWS, each EBS modification must reach <code>completed</code> before the next one starts, and a volume can be modified at most four times in a rolling 24-hour period, so plan size jumps generously rather than in small steps.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num">3</div>
+        <div class="point-content">
+            <span class="point-title">PVC Stuck in Terminating:</span> Every PVC carries the <code>kubernetes.io/pvc-protection</code> finalizer (and every bound PV <code>kubernetes.io/pv-protection</code>). Deleting a PVC that a pod still mounts only marks it for deletion; it stays Terminating until no pod uses it, so data is never pulled from under a running pod. Fix it by deleting or scaling down the pods that use it. Removing the finalizer by hand while a pod still mounts the volume defeats that protection.
+        </div>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">pvc-expand-and-terminating.sh</span>
+            <span class="tag tag-yellow">Operations</span>
+        </div>
+        <pre>
+# Grow the PVC from 200Gi to 300Gi (the StorageClass must allow expansion)
+kubectl patch pvc database-storage -n production \
+  -p '{"spec":{"resources":{"requests":{"storage":"300Gi"}}}}'
+
+# Watch progress: Resizing, then FileSystemResizePending, then no condition
+kubectl get pvc database-storage -n production -o jsonpath='{.status.conditions}'
+kubectl get pvc database-storage -n production -o jsonpath='{.status.capacity.storage}'
+
+# PVC stuck in Terminating: confirm the finalizer, then find who still uses it
+kubectl get pvc database-storage -n production -o jsonpath='{.metadata.finalizers}'
+kubectl describe pvc database-storage -n production | grep -A3 'Used By'
+        </pre>
+    </div>
+
+    <h3 id="volumeattributesclass-changing-performance-online">VolumeAttributesClass: Changing Performance Online</h3>
+
+    <p>StorageClass parameters are fixed when the volume is created. A VolumeAttributesClass (<code>storage.k8s.io/v1</code>, GA in 1.34 and always on from 1.36) holds the settings you may want to change later, such as IOPS and throughput, and you switch a PVC between classes by changing one field. The CSI driver then modifies the existing volume in place. The class's own parameters are immutable; you change a volume by pointing its PVC at another class.</p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">volumeattributesclass-gp3.yaml</span>
+            <span class="tag tag-orange">VolumeAttributesClass</span>
+        </div>
+        <pre>
+# Two performance tiers for EBS gp3 volumes. The EBS CSI driver accepts
+# type, iops, throughput and trimOnAttach here.
+apiVersion: storage.k8s.io/v1
+kind: VolumeAttributesClass
+metadata:
+  name: gp3-standard
+driverName: ebs.csi.aws.com
+parameters:
+  type: gp3
+  iops: "3000"
+  throughput: "125"
+---
+apiVersion: storage.k8s.io/v1
+kind: VolumeAttributesClass
+metadata:
+  name: gp3-fast
+driverName: ebs.csi.aws.com
+parameters:
+  type: gp3
+  iops: "12000"
+  throughput: "500"
+---
+# PVC that starts on the standard tier. To move it to the fast tier, change
+# volumeAttributesClassName to gp3-fast and apply: no pod restart needed.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-db-data
+  namespace: production
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3-encrypted
+  volumeAttributesClassName: gp3-standard
+  resources:
+    requests:
+      storage: 100Gi
+        </pre>
+    </div>
+
+    <p>The same cloud limits apply as for expansion (on AWS, at most four modifications per volume in a rolling 24 hours, each finishing before the next). The PVC's <code>status.currentVolumeAttributesClassName</code> shows which class is actually in effect, and <code>kubectl describe pvc</code> shows the driver's events if a change fails.</p>
+
     <!-- ============================================================ -->
     <!-- CONFIGMAPS -->
     <!-- ============================================================ -->
 
-    <h2>ConfigMaps</h2>
+    <h2 id="configmaps">ConfigMaps</h2>
 
     <p>ConfigMaps decouple configuration from container images, allowing you to change application behavior without rebuilding images. They store non-confidential key-value pairs that can be consumed as environment variables, command-line arguments, or configuration files.</p>
 
@@ -540,7 +651,7 @@ mountOptions:
     <div class="point">
         <div class="point-num">2</div>
         <div class="point-content">
-            <span class="point-title">Size Limit:</span> Maximum 1 MiB per ConfigMap (enforced by etcd's per-object size limit). For larger configuration, use a volume mount from a PVC or package config into the container image.
+            <span class="point-title">Size Limit:</span> Maximum 1 MiB of data per ConfigMap (enforced by API server validation; etcd's own request size limit, about 1.5 MiB by default, sits above it). For larger configuration, use a volume mount from a PVC or package config into the container image.
         </div>
     </div>
     <div class="point">
@@ -734,7 +845,7 @@ metadata:
 spec:
   containers:
     - name: nginx
-      image: nginx:1.25-alpine
+      image: nginx:1.30-alpine
       ports:
         - containerPort: 8080
       volumeMounts:
@@ -772,16 +883,18 @@ spec:
     <!-- SECRETS -->
     <!-- ============================================================ -->
 
-    <h2>Secrets</h2>
+    <h2 id="secrets">Secrets</h2>
 
     <p>Secrets hold sensitive data (passwords, tokens, keys, certificates). They are similar to ConfigMaps but with additional protections: base64-encoded (NOT encrypted by default), RBAC-restricted, and optionally encrypted at rest in etcd.</p>
 
+    <p>This section covers the built-in Secret object. For storing secrets outside the cluster (Vault, External Secrets Operator, SOPS, Sealed Secrets) and rotating them, see <a href="../devops/secrets-management.html">Secrets Management</a>.</p>
+
     <div class="card card-danger">
-        <h4>Critical Security Note</h4>
+        <h3 id="critical-security-note" class="heading-sm">Critical Security Note</h3>
         <p><strong>Base64 is NOT encryption.</strong> By default, Secrets are stored in etcd as base64-encoded plaintext. Anyone with etcd access or API read permissions can decode them trivially. You MUST enable encryption at rest (EncryptionConfiguration) and restrict RBAC access to Secret resources for actual security.</p>
     </div>
 
-    <h3>Secret Types</h3>
+    <h3 id="secret-types">Secret Types</h3>
 
     <div class="point">
         <div class="point-num">1</div>
@@ -810,7 +923,7 @@ spec:
     <div class="point">
         <div class="point-num">5</div>
         <div class="point-content">
-            <span class="point-title">kubernetes.io/ssh-auth:</span> Stores an SSH private key in the <code>ssh-privatekey</code> field. Used for git-based workflows (Flux, ArgoCD) that need to authenticate to private repositories.
+            <span class="point-title">kubernetes.io/ssh-auth:</span> Stores an SSH private key in the <code>ssh-privatekey</code> field. Used by your own workloads that clone or push over SSH (for example a CI job or a git-sync sidecar). GitOps tools use their own formats instead: Argo CD reads a labelled repository Secret with an <code>sshPrivateKey</code> key, and Flux reads an <code>identity</code> key.
         </div>
     </div>
     <div class="point">
@@ -820,7 +933,7 @@ spec:
         </div>
     </div>
 
-    <h3>Creating and Using Secrets</h3>
+    <h3 id="creating-and-using-secrets">Creating and Using Secrets</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -888,7 +1001,9 @@ spec:
     - name: secrets-volume
       secret:
         secretName: app-credentials
-        defaultMode: 0400         # Restrictive permissions (owner read-only)
+        defaultMode: 0400         # Owner read-only. The owner is root, so a non-root
+                                  # container cannot read this; for non-root apps set the
+                                  # pod's securityContext.fsGroup and use 0440 (group-readable)
         items:
           - key: JWT_SIGNING_KEY
             path: jwt-key         # Mounted as /etc/secrets/jwt-key
@@ -937,28 +1052,28 @@ spec:
         </pre>
     </div>
 
-    <h3>Encryption at Rest</h3>
+    <h3 id="encryption-at-rest">Encryption at Rest</h3>
 
     <div class="point">
         <div class="point-num">1</div>
         <div class="point-content">
-            <span class="point-title">EncryptionConfiguration:</span> Enable via kube-apiserver flag <code>--encryption-provider-config</code>. Defines which resources to encrypt and which provider to use (aescbc, aesgcm, secretbox, or a KMS provider). Secrets are encrypted before being written to etcd.
+            <span class="point-title">EncryptionConfiguration:</span> Enable via kube-apiserver flag <code>--encryption-provider-config</code>. Defines which resources to encrypt and which provider to use (<code>kms</code> v2, <code>secretbox</code>, <code>aesgcm</code>, <code>aescbc</code>, or <code>identity</code> for no encryption). Secrets are encrypted before being written to etcd. Of the local-key providers, <code>secretbox</code> is the strongest; <code>aescbc</code> is not recommended (vulnerable to padding-oracle attacks), and <code>aesgcm</code> needs a key rotated at least every 200,000 writes.
         </div>
     </div>
     <div class="point">
         <div class="point-num">2</div>
         <div class="point-content">
-            <span class="point-title">KMS Provider (Recommended):</span> Integrates with external Key Management Services (AWS KMS, GCP KMS, Azure Key Vault, HashiCorp Vault). The encryption key is managed externally, providing better key rotation and audit trails. Supports envelope encryption.
+            <span class="point-title">KMS v2 Provider (Recommended):</span> Integrates with external Key Management Services (AWS KMS, GCP KMS, Azure Key Vault, HashiCorp Vault) through a KMS plugin. The key-encryption key never leaves the external KMS, providing better key rotation and audit trails, with envelope encryption (a local data-encryption key per write, wrapped by the KMS key). Use KMS v2 (GA since Kubernetes 1.29): KMS v1 is deprecated since 1.28 and disabled by default since 1.29.
         </div>
     </div>
     <div class="point">
         <div class="point-num">3</div>
         <div class="point-content">
-            <span class="point-title">Key Rotation:</span> When rotating encryption keys, add the new key as the first provider (used for writes) and keep the old key as a fallback (for reading existing data). Then run <code>kubectl get secrets --all-namespaces -o json | kubectl replace -f -</code> to re-encrypt all secrets with the new key.
+            <span class="point-title">Key Rotation:</span> Rotating a key takes several steps, and in an HA control plane you must restart every kube-apiserver after each config change so all servers agree: (1) add the new key as the second key of the provider and restart all API servers (now every server can read it); (2) move the new key to the first position (used for writes) and restart all API servers again; (3) run <code>kubectl get secrets --all-namespaces -o json | kubectl replace -f -</code> to re-encrypt all secrets with the new key; (4) remove the old key and restart all API servers once more.
         </div>
     </div>
 
-    <h3>External Secrets Operator</h3>
+    <h3 id="external-secrets-operator">External Secrets Operator</h3>
 
     <div class="point">
         <div class="point-num orange">1</div>
@@ -978,12 +1093,18 @@ spec:
             <span class="point-title">Benefits:</span> Secrets never stored in git. Centralized rotation (update in Vault, K8s Secret auto-updates). Audit trails via the external provider. Multi-cluster consistency (same source, multiple clusters). Separation of duties (security team manages secrets, dev team references them).
         </div>
     </div>
+    <div class="point">
+        <div class="point-num orange">4</div>
+        <div class="point-content">
+            <span class="point-title">API Version:</span> ESO 3.0 (the current major as of December 2026) serves only <code>external-secrets.io/v1</code> for ExternalSecret and SecretStore; manifests still on <code>v1beta1</code> must be migrated before upgrading. For ESO examples, the Secrets Store CSI Driver alternative (secrets mounted as files, no Kubernetes Secret), Vault and rotation, see <a href="../devops/secrets-management.html">Secrets Management</a>.
+        </div>
+    </div>
 
     <!-- ============================================================ -->
     <!-- CSI -->
     <!-- ============================================================ -->
 
-    <h2>Container Storage Interface (CSI)</h2>
+    <h2 id="container-storage-interface-csi">Container Storage Interface (CSI)</h2>
 
     <p>CSI is the standard interface between Kubernetes and storage systems. It replaced in-tree volume plugins, allowing storage vendors to develop and release drivers independently of the Kubernetes release cycle.</p>
 
@@ -1002,7 +1123,7 @@ spec:
     <div class="point">
         <div class="point-num">3</div>
         <div class="point-content">
-            <span class="point-title">Architecture:</span> A CSI driver consists of: (1) A Controller plugin (Deployment) that handles volume create/delete/attach/detach/snapshot. (2) A Node plugin (DaemonSet) that handles volume mount/unmount/format on each node. (3) Sidecar containers (external-provisioner, external-attacher, external-snapshotter) that bridge Kubernetes API objects to CSI gRPC calls.
+            <span class="point-title">Architecture:</span> A CSI driver consists of: (1) A Controller plugin (Deployment) that handles volume create/delete/attach/detach/snapshot. (2) A Node plugin (DaemonSet) that handles volume mount/unmount/format on each node. (3) Sidecar containers that bridge Kubernetes API objects to CSI gRPC calls: on the controller, external-provisioner, external-attacher, external-resizer and external-snapshotter; on each node, node-driver-registrar (registers the driver with the kubelet); plus livenessprobe on both to expose driver health.
         </div>
     </div>
     <div class="point">
@@ -1018,7 +1139,7 @@ spec:
         </div>
     </div>
 
-    <h3>VolumeSnapshots</h3>
+    <h3 id="volumesnapshots">VolumeSnapshots</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1077,7 +1198,46 @@ spec:
         </pre>
     </div>
 
-    <h3>Ephemeral Volumes (CSI)</h3>
+    <p>VolumeSnapshot, VolumeSnapshotContent and VolumeSnapshotClass are CRDs, not core API objects: the cluster needs the snapshot CRDs and snapshot controller (from the kubernetes-csi external-snapshotter project, usually installed by the distribution or an add-on) plus a CSI driver that supports snapshots.</p>
+
+    <h3 id="backup-and-restore-with-velero">Backup and Restore with Velero</h3>
+
+    <p>A VolumeSnapshot is not a full backup: it lives in the same cloud account and region as the disk, it does not include the Kubernetes objects that use the volume, and with <code>deletionPolicy: Delete</code> it disappears when its VolumeSnapshot object is deleted. Velero backs up the namespace's objects to object storage (S3, GCS, Azure Blob) and the volume data either as CSI snapshots or, with data movement, copied into the object store.</p>
+
+    <div class="card card-warning">
+        <p><strong>Velero 1.19 has no Restic.</strong> Kopia is the only file-system backup uploader, and restores of backups taken with Restic fail validation. Before upgrading, re-take important backups with Kopia or keep an older Velero for those restores. The project now lives at <code>velero-io/velero</code>.</p>
+    </div>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">velero-backup-restore.sh</span>
+            <span class="tag tag-green">Velero</span>
+        </div>
+        <pre>
+# Needs Velero's CSI support and a VolumeSnapshotClass labelled
+# velero.io/csi-volumesnapshot-class: "true" (see the class above)
+
+# Back up one namespace: objects to object storage, volumes as CSI snapshots
+velero backup create prod-20261221 --include-namespaces production
+
+# Also copy the snapshot data into the object store (Kopia data mover), so
+# the backup survives losing the cloud snapshots or the whole account
+velero backup create prod-20261221-moved --include-namespaces production --snapshot-move-data
+
+# Daily at 02:00, kept for 30 days
+velero schedule create prod-daily --schedule="0 2 * * *" --include-namespaces production --ttl 720h0m0s
+
+# Check what was captured, volumes included
+velero backup describe prod-20261221 --details
+
+# Test a restore into a separate namespace instead of over production
+velero restore create --from-backup prod-20261221 --namespace-mappings production:production-restore
+        </pre>
+    </div>
+
+    <p><strong>Consistent snapshots of several volumes.</strong> Separate VolumeSnapshots are taken one at a time, so an application that spreads its data over several PVCs (for example data and write-ahead log on different volumes) can be captured at slightly different moments. VolumeGroupSnapshot (API group <code>groupsnapshot.storage.k8s.io</code>, beta since Kubernetes 1.32) snapshots every PVC that matches a label selector at the same point in time. It needs external-snapshotter 8.2 or later and a CSI driver that supports group snapshots. For database workloads, the database's own backup tool (for example <code>pg_basebackup</code> with WAL archiving, or an operator that does it for you) still gives the strongest guarantee. See also <a href="../infrastructure/disaster-recovery.html">Disaster Recovery</a>.</p>
+
+    <h3 id="ephemeral-volumes-csi">Ephemeral Volumes (CSI)</h3>
 
     <div class="point">
         <div class="point-num green">1</div>
@@ -1102,61 +1262,61 @@ spec:
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>Interview Questions and Answers</h2>
+    <h2 id="interview-questions-and-answers">Interview Questions and Answers</h2>
 
     <div class="qa">
         <div class="q">Q1: What is the difference between a PersistentVolume and a PersistentVolumeClaim?</div>
         <div class="a">
-            <strong>PV is the storage resource, PVC is the request for storage.</strong> A PersistentVolume (PV) is a cluster-wide resource representing actual provisioned storage (an EBS volume, NFS export, etc.) -- think of it as the "supply." A PersistentVolumeClaim (PVC) is a namespaced resource representing a developer's request for storage with specific characteristics (size, access mode) -- think of it as the "demand." The PV controller binds matching PVs to PVCs. This separation allows administrators to manage storage infrastructure independently from developers who consume it.
+            <p><strong>PV is the storage resource, PVC is the request for storage.</strong> A PersistentVolume (PV) is a cluster-wide resource representing actual provisioned storage (an EBS volume, NFS export, etc.) -- think of it as the "supply." A PersistentVolumeClaim (PVC) is a namespaced resource representing a developer's request for storage with specific characteristics (size, access mode) -- think of it as the "demand." The PV controller binds matching PVs to PVCs. This separation allows administrators to manage storage infrastructure independently from developers who consume it.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q2: Are Kubernetes Secrets actually secure? How would you properly secure them?</div>
         <div class="a">
-            <strong>Not by default -- base64 encoding is trivially reversible.</strong> To properly secure Secrets: (1) Enable encryption at rest via EncryptionConfiguration with a KMS provider (AWS KMS, Vault). (2) Restrict RBAC -- only pods/service accounts that need a Secret should have access. Avoid granting "get secrets" at the namespace level. (3) Use External Secrets Operator to sync from Vault/AWS Secrets Manager (secrets never in git). (4) Enable audit logging to track who accesses secrets. (5) Use short-lived tokens with projected volumes instead of static secrets. (6) Consider Sealed Secrets for GitOps (encrypted in git, decrypted in-cluster). (7) Limit etcd access to only the API server with mutual TLS.
+            <p><strong>Not by default -- base64 encoding is trivially reversible.</strong> To properly secure Secrets: (1) Enable encryption at rest via EncryptionConfiguration with a KMS v2 provider (AWS KMS, Vault). (2) Restrict RBAC -- only pods/service accounts that need a Secret should have access. Avoid granting "get secrets" at the namespace level. (3) Use External Secrets Operator to sync from Vault/AWS Secrets Manager (secrets never in git). (4) Enable audit logging to track who accesses secrets. (5) Use short-lived tokens with projected volumes instead of static secrets. (6) Consider Sealed Secrets for GitOps (encrypted in git, decrypted in-cluster). (7) Limit etcd access to only the API server with mutual TLS.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q3: Explain dynamic provisioning and why WaitForFirstConsumer volume binding mode is important.</div>
         <div class="a">
-            <strong>Dynamic provisioning auto-creates storage; WaitForFirstConsumer ensures it is in the right zone.</strong> With dynamic provisioning, you only define a StorageClass and PVCs. The CSI driver automatically creates the underlying storage (e.g., AWS EBS volume) when a PVC is created. The problem with <code>Immediate</code> binding: the volume might be created in zone us-east-1a, but the pod gets scheduled to us-east-1b (where the volume is unreachable). <code>WaitForFirstConsumer</code> delays provisioning until a pod using the PVC is scheduled, so the volume is created in the same zone as the pod. This is critical for zone-restricted storage like EBS.
+            <p><strong>Dynamic provisioning auto-creates storage; WaitForFirstConsumer ensures it is in the right zone.</strong> With dynamic provisioning, you only define a StorageClass and PVCs. The CSI driver automatically creates the underlying storage (e.g., AWS EBS volume) when a PVC is created. The problem with <code>Immediate</code> binding: the volume might be created in zone us-east-1a, but the pod gets scheduled to us-east-1b (where the volume is unreachable). <code>WaitForFirstConsumer</code> delays provisioning until a pod using the PVC is scheduled, so the volume is created in the same zone as the pod. This is critical for zone-restricted storage like EBS.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q4: What are the PV access modes and which storage types support which modes?</div>
         <div class="a">
-            <strong>RWO, ROX, RWX, and RWOP -- support depends on the underlying storage technology.</strong> <code>ReadWriteOnce (RWO)</code>: mounted read-write by pods on a single node. Supported by: EBS, GCP PD, Azure Disk, iSCSI, most block storage. <code>ReadOnlyMany (ROX)</code>: mounted read-only by pods on many nodes. Supported by: NFS, CephFS, AzureFile. <code>ReadWriteMany (RWX)</code>: mounted read-write by pods on many nodes. Supported by: NFS, EFS, CephFS, GlusterFS, AzureFile. <code>ReadWriteOncePod (RWOP)</code>: K8s 1.27+, exactly one pod can mount it. Provides stronger guarantees than RWO (which is per-node, not per-pod). Note: access mode is a constraint, not enforcement -- it determines scheduling eligibility.
+            <p><strong>RWO, ROX, RWX, and RWOP -- support depends on the underlying storage technology.</strong> <code>ReadWriteOnce (RWO)</code>: mounted read-write by pods on a single node. Supported by: EBS, GCP PD, Azure Disk, iSCSI, most block storage. <code>ReadOnlyMany (ROX)</code>: mounted read-only by pods on many nodes. Supported by: NFS, CephFS, AzureFile. <code>ReadWriteMany (RWX)</code>: mounted read-write by pods on many nodes. Supported by: NFS, EFS, CephFS, GlusterFS, AzureFile. <code>ReadWriteOncePod (RWOP)</code>: GA in K8s 1.29, CSI volumes only; exactly one pod can mount it. Provides stronger guarantees than RWO (which is per-node, not per-pod). Note: access modes are enforced at different levels -- RWOP is enforced per pod (a second pod using the PVC is not scheduled), RWO is enforced per node when the volume is attached (several pods on the same node can still share it), and for ROX/RWX the backend storage must actually support multi-node access.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q5: What is the difference between ConfigMaps and Secrets? When would you use each?</div>
         <div class="a">
-            <strong>ConfigMaps for non-sensitive config, Secrets for sensitive data -- with different handling by the system.</strong> Similarities: both store key-value pairs, both can be consumed as env vars or volume mounts, both are namespace-scoped. Differences: Secrets are base64-encoded (not plaintext), can be encrypted at rest, have size limits (1MB vs 1MB), get special RBAC treatment (can restrict access separately), are stored in tmpfs when mounted (never written to node disk), and the kubelet limits which pods can access which secrets. Use ConfigMaps for: application settings, feature flags, connection strings (non-secret), config files. Use Secrets for: passwords, API keys, TLS certificates, SSH keys, OAuth tokens.
+            <p><strong>ConfigMaps for non-sensitive config, Secrets for sensitive data -- with different handling by the system.</strong> Similarities: both store key-value pairs, both can be consumed as env vars or volume mounts, both are namespace-scoped. Differences: Secret values are base64-encoded (an encoding, not protection -- anyone who can read the object can decode it), can be encrypted at rest, get special RBAC treatment (can restrict access separately), are stored in tmpfs when mounted (never written to node disk), and the kubelet limits which pods can access which secrets. Both have the same 1 MiB size limit. Use ConfigMaps for: application settings, feature flags, connection strings (non-secret), config files. Use Secrets for: passwords, API keys, TLS certificates, SSH keys, OAuth tokens.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q6: How does a ConfigMap hot-reload work and what are its limitations?</div>
         <div class="a">
-            <strong>Kubelet periodically syncs volume-mounted ConfigMaps via atomic symlink swaps, but with notable caveats.</strong> Process: Kubelet watches for ConfigMap changes (sync period ~60s). When updated, it writes new content to a timestamped directory, then atomically swaps the symlink (..data → new directory). Applications see the update within the kubelet sync period + cache propagation (total ~60-90s). Limitations: (1) Env vars from ConfigMaps are NEVER updated without pod restart. (2) subPath mounts are never updated (snapshot at mount time). (3) Applications must actively watch for file changes (inotify/fsnotify) to react. (4) The update is not truly instant -- there is a window where different pods see different versions. (5) Immutable ConfigMaps disable this entirely.
+            <p><strong>Kubelet periodically syncs volume-mounted ConfigMaps via atomic symlink swaps, but with notable caveats.</strong> Process: Kubelet watches for ConfigMap changes (sync period ~60s). When updated, it writes new content to a timestamped directory, then atomically swaps the symlink (..data → new directory). Applications see the update within the kubelet sync period + cache propagation (total ~60-90s). Limitations: (1) Env vars from ConfigMaps are NEVER updated without pod restart. (2) subPath mounts are never updated (snapshot at mount time). (3) Applications must actively watch for file changes (inotify/fsnotify) to react. (4) The update is not truly instant -- there is a window where different pods see different versions. (5) Immutable ConfigMaps disable this entirely.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q7: What happens to data when a PVC is deleted? How do reclaim policies work?</div>
         <div class="a">
-            <strong>The reclaim policy determines whether data is kept, deleted, or recycled.</strong> When a PVC is deleted: (1) <code>Retain</code>: The PV moves to "Released" state. The underlying storage (EBS volume, NFS export) is preserved with all data intact. An admin must manually clean up the PV and storage (or rebind it). Used for critical data that cannot be lost. (2) <code>Delete</code>: The PV and its underlying storage are automatically destroyed. The EBS volume is terminated, the GCP PD is deleted. Used for ephemeral data where storage cost matters. (3) <code>Recycle</code> (deprecated): A basic <code>rm -rf /volume/*</code> is performed, then the PV becomes Available again. Replaced by dynamic provisioning. Best practice: Use Retain for production databases, Delete for development/testing, and VolumeSnapshots as backup before any deletion.
+            <p><strong>The reclaim policy determines whether data is kept, deleted, or recycled.</strong> When a PVC is deleted: (1) <code>Retain</code>: The PV moves to "Released" state. The underlying storage (EBS volume, NFS export) is preserved with all data intact. An admin must manually clean up the PV and storage (or rebind it). Used for critical data that cannot be lost. (2) <code>Delete</code>: The PV and its underlying storage are automatically destroyed. The EBS volume is terminated, the GCP PD is deleted. Used for ephemeral data where storage cost matters. (3) <code>Recycle</code> (deprecated): A basic <code>rm -rf /volume/*</code> is performed, then the PV becomes Available again. Replaced by dynamic provisioning. Best practice: Use Retain for production databases, Delete for development/testing, and VolumeSnapshots as backup before any deletion. A PVC that a pod still uses is not removed at once: the <code>kubernetes.io/pvc-protection</code> finalizer keeps it in Terminating until no pod mounts it.</p>
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q8: How would you handle storage for a StatefulSet that needs both high IOPS and data durability?</div>
         <div class="a">
-            <strong>Use volumeClaimTemplates with a StorageClass configured for high-performance storage, combined with snapshots for durability.</strong> Setup: (1) Create a StorageClass with provisioner-specific params (gp3 with 16000 IOPS, io2 for consistent performance, or local NVMe with a topology constraint). (2) Define volumeClaimTemplates in the StatefulSet -- each replica gets its own PVC (database-0, database-1, etc.) that persists across pod rescheduling. (3) Set <code>volumeBindingMode: WaitForFirstConsumer</code> for zone-aware placement. (4) For durability: schedule periodic VolumeSnapshots via a CronJob or Velero, replicate at the application level (database replication), and use <code>reclaimPolicy: Retain</code> to prevent accidental deletion. (5) Monitor with CSI driver metrics for IOPS throttling and latency.
+            <p><strong>Use volumeClaimTemplates with a StorageClass configured for high-performance storage, combined with snapshots for durability.</strong> Setup: (1) Create a StorageClass with provisioner-specific params (gp3 with 16000 IOPS, io2 for consistent performance, or local NVMe with a topology constraint). (2) Define volumeClaimTemplates in the StatefulSet -- each replica gets its own PVC named <code>&lt;template&gt;-&lt;statefulset&gt;-&lt;ordinal&gt;</code> (for a template called <code>data</code> in StatefulSet <code>database</code>: data-database-0, data-database-1, etc.) that persists across pod rescheduling. (3) Set <code>volumeBindingMode: WaitForFirstConsumer</code> for zone-aware placement. (4) For durability: schedule periodic VolumeSnapshots via a CronJob or Velero, replicate at the application level (database replication), and use <code>reclaimPolicy: Retain</code> to prevent accidental deletion. (5) Monitor with CSI driver metrics for IOPS throttling and latency. To change IOPS or throughput later without recreating volumes, point the PVCs at a different VolumeAttributesClass (GA in 1.34).</p>
         </div>
     </div>
 
@@ -1164,7 +1324,7 @@ spec:
     <!-- TROUBLESHOOTING SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>Troubleshooting Scenarios</h2>
+    <h2 id="troubleshooting-scenarios">Troubleshooting Scenarios</h2>
 
     <div class="scenario">
         <div class="scenario-header">
@@ -1211,7 +1371,7 @@ spec:
             <p><strong>Root Causes and Diagnostics:</strong></p>
             <div class="scenario-step">
                 <span class="step-num">1.</span>
-                <span>Check SecurityContext fsGroup: <code>kubectl get pod -o yaml | grep -A5 securityContext</code>. When a volume is mounted, the owning group is set to <code>fsGroup</code>. If your container runs as a non-root user (e.g., UID 1000), set <code>fsGroup: 1000</code> in the pod's securityContext to ensure group write access.</span>
+                <span>Check SecurityContext fsGroup: <code>kubectl get pod -o yaml | grep -A5 securityContext</code>. For volume types that support ownership management (most block-based CSI volumes, emptyDir, Secrets, ConfigMaps), the kubelet sets the volume's group to <code>fsGroup</code> when it mounts it. If your container runs as a non-root user (e.g., UID 1000), set <code>fsGroup: 1000</code> in the pod's securityContext to ensure group write access. fsGroup has no effect on NFS and hostPath volumes. On large volumes, add <code>fsGroupChangePolicy: OnRootMismatch</code> so the recursive ownership change is skipped when the root directory already matches (it can otherwise delay pod start by minutes).</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">2.</span>
@@ -1219,7 +1379,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Init container for permissions: Use an init container running as root to fix permissions: <code>initContainers: [{name: fix-perms, image: busybox, command: ["sh", "-c", "chown -R 1000:1000 /data"], volumeMounts: [...]}]</code>.</span>
+                <span>Init container for permissions (last resort, for volumes fsGroup cannot manage such as NFS or hostPath): an init container running as root can fix ownership: <code>initContainers: [{name: fix-perms, image: busybox:1.38, securityContext: {runAsUser: 0}, command: ["sh", "-c", "chown -R 1000:1000 /data"], volumeMounts: [...]}]</code>. A root init container violates the Restricted Pod Security Standard, so it is rejected in namespaces that enforce Restricted; prefer fsGroup, or fix ownership on the storage side.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
@@ -1254,7 +1414,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
-                <span>Application not watching for changes: Even after the file is updated, the application must detect and reload it. Many apps read config once at startup. Solutions: implement file watching (fsnotify), use a sidecar (configmap-reload by jimmidyson), or use rolling restart (<code>kubectl rollout restart deployment</code>).</span>
+                <span>Application not watching for changes: Even after the file is updated, the application must detect and reload it. Many apps read config once at startup. Solutions: implement file watching (fsnotify), use a reload sidecar that signals the app when the mounted files change, run a controller such as Stakater Reloader that triggers a rolling restart when a referenced ConfigMap or Secret changes, or restart manually (<code>kubectl rollout restart deployment</code>).</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
@@ -1281,7 +1441,7 @@ spec:
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Remove from git history: Simply deleting the file in a new commit is NOT enough -- the secret remains in git history. Use <code>git filter-branch</code> or BFG Repo-Cleaner to purge from all branches/history. Force-push the cleaned history.</span>
+                <span>Remove from git history: Simply deleting the file in a new commit is NOT enough -- the secret remains in git history. Use <code>git filter-repo</code> (git's own documentation warns against <code>git filter-branch</code>) or BFG Repo-Cleaner to purge from all branches/history. Force-push the cleaned history.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>

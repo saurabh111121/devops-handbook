@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Disaster Recovery - DevOps/SRE Reference</title>
+    <meta name="description" content="Disaster recovery on AWS and Kubernetes: RPO/RTO tiers, backups and Vault Lock, Velero, etcd, Aurora and RDS failover, multi-region and chaos drills.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/disaster-recovery.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Disaster Recovery">
+    <meta property="og:description" content="Disaster recovery on AWS and Kubernetes: RPO/RTO tiers, backups and Vault Lock, Velero, etcd, Aurora and RDS failover, multi-region and chaos drills.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/disaster-recovery.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,16 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">Infrastructure</a> &gt; Disaster Recovery
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Disaster Recovery</span></nav>
 
         <h1>Disaster Recovery</h1>
         <p class="subtitle">RPO/RTO, DR strategies, backups, Velero, multi-region architecture, chaos engineering, and runbooks</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Velero 1.19 · Terraform 1.17 · AWS provider 6.x · LitmusChaos 3.33</p>
 
         <!-- ============================================ -->
         <!-- 1. DR Fundamentals -->
         <!-- ============================================ -->
-        <h2>1. DR Fundamentals</h2>
+        <h2 id="dr-fundamentals">1. DR Fundamentals</h2>
 
         <div class="diagram">
             <div class="diagram-label">RPO vs RTO</div>
@@ -51,16 +59,16 @@
 
   RTO = How long can you afford to be DOWN?
   ┌──────────────────────────────────────────────────────────────────┐
-  │  RTO = 0       : No downtime (multi-active)                      │
-  │  RTO = minutes : Warm standby, automated failover                │
-  │  RTO = hours   : Pilot light, some provisioning needed           │
-  │  RTO = days    : Backup/restore from scratch                     │
+  │  RTO ~ seconds : Multi-site active/active (near-zero, not zero)  │
+  │  RTO = minutes : Warm standby, scale up and fail over            │
+  │  RTO = 10-30 m : Pilot light, start compute and promote replica  │
+  │  RTO = hours   : Backup/restore (up to about 24h)                │
   └──────────────────────────────────────────────────────────────────┘
 </pre>
         </div>
 
         <div class="card card-info">
-            <h4>Business Impact Analysis (BIA)</h4>
+            <h3 id="business-impact-analysis-bia" class="heading-sm">Business Impact Analysis (BIA)</h3>
             <p>Before defining DR strategy, understand the business impact:</p>
             <div class="point">
                 <span class="point-num">1</span>
@@ -77,7 +85,7 @@
             <div class="point">
                 <span class="point-num purple">3</span>
                 <div class="point-content">
-                    <span class="point-title">Cost-Benefit Analysis</span> - Lower RPO/RTO = higher cost. A payment system may justify multi-active ($$$), but an internal wiki may only need daily backups ($).
+                    <span class="point-title">Cost-Benefit Analysis</span> - Lower RPO/RTO = higher cost. A payment system may justify multi-site active/active ($$$), but an internal wiki may only need daily backups ($).
                 </div>
             </div>
             <div class="point">
@@ -91,7 +99,7 @@
         <!-- ============================================ -->
         <!-- 2. DR Strategies -->
         <!-- ============================================ -->
-        <h2>2. DR Strategies</h2>
+        <h2 id="dr-strategies">2. DR Strategies</h2>
 
         <div class="card">
             <table>
@@ -106,32 +114,32 @@
                 </thead>
                 <tbody>
                     <tr>
-                        <td><strong>Backup & Restore</strong></td>
-                        <td>Hours</td>
+                        <td><strong>Backup &amp; Restore</strong></td>
+                        <td>Hours (up to about 24h)</td>
                         <td>Hours</td>
                         <td>$ (lowest)</td>
                         <td>Restore from backups in new region. Provision infrastructure from scratch.</td>
                     </tr>
                     <tr>
                         <td><strong>Pilot Light</strong></td>
-                        <td>10-30 minutes</td>
+                        <td>Tens of minutes (about 10-30)</td>
                         <td>Minutes</td>
                         <td>$$</td>
                         <td>Core infrastructure running (DB replicas), compute scaled to zero. Scale up on failover.</td>
                     </tr>
                     <tr>
                         <td><strong>Warm Standby</strong></td>
-                        <td>Seconds-Minutes</td>
+                        <td>Minutes</td>
                         <td>Seconds</td>
                         <td>$$$</td>
                         <td>Scaled-down copy running in DR region. Scale up to full on failover.</td>
                     </tr>
                     <tr>
-                        <td><strong>Multi-Active</strong></td>
-                        <td>Near-zero</td>
-                        <td>Near-zero</td>
+                        <td><strong>Multi-site active/active</strong></td>
+                        <td>Near-zero (seconds)</td>
+                        <td>Near-zero (seconds; async replication)</td>
                         <td>$$$$ (highest)</td>
-                        <td>Full deployment in multiple regions. Traffic served from all. No failover needed.</td>
+                        <td>Full deployment in multiple regions. Traffic served from all; a failed region is drained, not failed over. True zero RPO needs synchronous replication and its latency cost.</td>
                     </tr>
                 </tbody>
             </table>
@@ -143,14 +151,14 @@
   Recovery Speed (RTO)
   ^
   │
-  │  Multi-Active     ****
+  │  Active/Active    ****
   │  (near-zero)          *
   │                        *
   │  Warm Standby          *****
-  │  (seconds)                  *
+  │  (minutes)                  *
   │                              *
   │  Pilot Light                  *****
-  │  (minutes)                         *
+  │  (tens of minutes)                 *
   │                                     *
   │  Backup/Restore                      *********
   │  (hours)
@@ -162,7 +170,7 @@
   ┌─────────────────────────────────────────────────────────────┐
   │ Business criticality  x  Downtime cost per hour  =  Budget │
   │                                                             │
-  │ If downtime costs $100K/hour -> Multi-Active justified      │
+  │ If downtime costs $100K/hour -> Active/Active justified     │
   │ If downtime costs $1K/hour   -> Pilot Light sufficient      │
   │ If downtime costs $0/hour    -> Backup/Restore is fine      │
   └─────────────────────────────────────────────────────────────┘
@@ -171,7 +179,7 @@
 
         <div class="grid-2">
             <div class="card">
-                <h4>Pilot Light Details</h4>
+                <h3 id="pilot-light-details" class="heading-sm">Pilot Light Details</h3>
                 <ul>
                     <li>Database replicas continuously syncing to DR region</li>
                     <li>AMIs/container images pre-built and available</li>
@@ -182,11 +190,11 @@
                 </ul>
             </div>
             <div class="card">
-                <h4>Warm Standby Details</h4>
+                <h3 id="warm-standby-details" class="heading-sm">Warm Standby Details</h3>
                 <ul>
                     <li>Full application stack running at reduced capacity</li>
-                    <li>Handles a fraction of production traffic (canary)</li>
-                    <li>Database in sync (multi-AZ or cross-region replica)</li>
+                    <li>May serve a reduced share of production traffic (or none until failover)</li>
+                    <li>Database kept in sync by a cross-region replica (Multi-AZ alone stays in one region and does not help regional DR)</li>
                     <li>Auto-scaling configured to scale up rapidly</li>
                     <li>Health checks and monitoring active</li>
                     <li><strong>Failover:</strong> Scale up compute, promote DB, shift DNS/LB</li>
@@ -197,10 +205,10 @@
         <!-- ============================================ -->
         <!-- 3. Backup Best Practices -->
         <!-- ============================================ -->
-        <h2>3. Backup Best Practices</h2>
+        <h2 id="backup-best-practices">3. Backup Best Practices</h2>
 
         <div class="card card-info">
-            <h4>The 3-2-1 Rule</h4>
+            <h3 id="the-3-2-1-rule" class="heading-sm">The 3-2-1 Rule</h3>
             <div class="diagram">
 <pre>
   ┌─────────────────────────────────────────────────────────────┐
@@ -220,11 +228,11 @@
         </div>
 
         <div class="card">
-            <h4>Backup Principles</h4>
+            <h3 id="backup-principles" class="heading-sm">Backup Principles</h3>
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
-                    <span class="point-title">Immutable Backups</span> - Use S3 Object Lock (WORM) or Veeam immutability. Prevents ransomware from encrypting/deleting backups. Configure retention lock (governance or compliance mode).
+                    <span class="point-title">Immutable Backups</span> - Use S3 Object Lock (WORM), AWS Backup Vault Lock or Veeam immutability. Prevents ransomware from encrypting/deleting backups. Use compliance mode for ransomware protection: in governance mode anyone with <code>s3:BypassGovernanceRetention</code> can still delete.
                 </div>
             </div>
             <div class="point">
@@ -254,7 +262,8 @@
             </div>
 <pre>
 resource "aws_s3_bucket" "backups" {
-  bucket = "company-db-backups-${var.environment}"
+  bucket              = "company-db-backups-${var.environment}"
+  object_lock_enabled = true           # Object Lock needs this (and versioning)
 }
 
 # Enable versioning for additional protection
@@ -285,7 +294,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup_lifecycle" {
     }
 
     expiration {
-      days = 365                       # Delete after 1 year
+      days = 365                       # Current version: adds a delete marker
+    }
+
+    # On a versioned bucket old versions stay (and cost money) until this runs
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }
@@ -295,14 +313,17 @@ resource "aws_s3_bucket_object_lock_configuration" "immutable" {
 
   rule {
     default_retention {
-      mode = "GOVERNANCE"
-      days = 30                        # Cannot delete for 30 days
+      mode = "COMPLIANCE"              # Nobody (not even root) can delete for 30 days
+      days = 30                        # GOVERNANCE can be bypassed with
+                                       # s3:BypassGovernanceRetention
     }
   }
 }
 
-# Cross-region replication
+# Cross-region replication (the destination bucket must be versioned too)
 resource "aws_s3_bucket_replication_configuration" "dr_replication" {
+  depends_on = [aws_s3_bucket_versioning.backups]
+
   bucket = aws_s3_bucket.backups.id
   role   = aws_iam_role.replication.arn
 
@@ -319,18 +340,71 @@ resource "aws_s3_bucket_replication_configuration" "dr_replication" {
 </pre>
         </div>
 
+        <h3 id="aws-backup-vault-lock-and-air-gapped-copies">AWS Backup: Vault Lock and Air-Gapped Copies</h3>
+
+        <p>AWS Backup centralises backup plans for EBS, RDS and Aurora, DynamoDB, EFS, S3 and more. For ransomware and account-compromise protection, the copy you rely on must sit where the attacker's credentials cannot delete it.</p>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Vault Lock</h4>
+                <ul>
+                    <li><strong>Governance mode:</strong> users with enough IAM permissions can remove the lock. Good against mistakes, not attackers</li>
+                    <li><strong>Compliance mode:</strong> after a grace time you choose (at least 3 days), nobody, not even AWS or the root user, can remove the lock or delete recovery points before their retention ends</li>
+                    <li><strong>Retention guard:</strong> min and max retention days; backup or copy jobs outside that range fail</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Logically Air-Gapped Vault</h4>
+                <ul>
+                    <li>Stores backups in an AWS-owned account, always locked in compliance mode</li>
+                    <li>Share it with a separate recovery account (by account ID, through AWS RAM) and restore from there, even if the production account is compromised</li>
+                    <li>Encrypted with an AWS-owned key by default; a customer key must come from another account to be worth it</li>
+                    <li>Multi-party approval can restore access if the owning account is lost</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">aws-backup-vault-lock.sh</span>
+                <span class="tag tag-orange">AWS CLI</span>
+            </div>
+<pre>
+# Lock a vault in COMPLIANCE mode: --changeable-for-days is the grace time
+# (minimum 3). After it ends the lock is permanent. Omit it for governance mode.
+aws backup put-backup-vault-lock-configuration \
+  --backup-vault-name prod-backups \
+  --min-retention-days 7 \
+  --max-retention-days 365 \
+  --changeable-for-days 3
+
+# Air-gapped vault (always compliance-locked), then share it with the
+# recovery account through AWS RAM and add a copy rule to the backup plan
+aws backup create-logically-air-gapped-backup-vault \
+  --backup-vault-name prod-airgapped \
+  --min-retention-days 7 \
+  --max-retention-days 365
+</pre>
+        </div>
+
+        <div class="card card-success">
+            <h4>Recommended Layout</h4>
+            <p>Production account backs up to a local vault (fast restores), and a backup plan copy rule sends each recovery point to a compliance-locked vault in another Region and, for critical data, to an air-gapped vault shared with a recovery account that has its own users and no trust from production. Test restores from the recovery account, not only from production.</p>
+        </div>
+
         <!-- ============================================ -->
         <!-- 4. Kubernetes DR -->
         <!-- ============================================ -->
-        <h2>4. Kubernetes DR</h2>
+        <h2 id="kubernetes-dr">4. Kubernetes DR</h2>
 
-        <h3>Velero (Backup & Restore)</h3>
+        <h3 id="velero-backup-restore">Velero (Backup & Restore)</h3>
 
         <div class="card card-info">
             <h4>What Velero Backs Up</h4>
             <ul>
                 <li>Kubernetes resources (Deployments, Services, ConfigMaps, Secrets, etc.)</li>
-                <li>Persistent Volume data (via snapshots or Restic/Kopia file-level backup)</li>
+                <li>Persistent Volume data (via CSI or cloud snapshots, or Kopia file-level backup; Velero 1.19 removed Restic, and restores of Restic backups fail)</li>
+                <li>CSI snapshot data mover (<code>--snapshot-move-data</code>): copies snapshot data into the object store, so the backup survives losing the region or the storage system</li>
                 <li>Cluster-scoped resources (Namespaces, CRDs, ClusterRoles)</li>
                 <li>Supports include/exclude by namespace, resource type, or label</li>
             </ul>
@@ -343,10 +417,12 @@ resource "aws_s3_bucket_replication_configuration" "dr_replication" {
             </div>
 <pre>
 # Install Velero with AWS provider
-# (match plugin to Velero version: plugin v1.14.x = Velero 1.18.x)
+# (match plugin to Velero version: plugin v1.15.x = Velero 1.19.x,
+#  v1.14.x = 1.18.x)
 velero install \
   --provider aws \
-  --plugins velero/velero-plugin-for-aws:v1.14.4 \
+  --plugins velero/velero-plugin-for-aws:v1.15.0 \
+  --features=EnableCSI \
   --bucket my-velero-backups \
   --backup-location-config region=us-east-1 \
   --snapshot-location-config region=us-east-1 \
@@ -369,10 +445,10 @@ velero backup-location get
 # Create a backup of entire cluster
 velero backup create full-cluster-backup --wait
 
-# Backup specific namespace
+# Backup specific namespace (every resource kind in it, plus the PVs it uses;
+# an --include-resources list easily misses ServiceAccounts, RBAC, Ingresses)
 velero backup create prod-backup \
   --include-namespaces production \
-  --include-resources deployments,services,configmaps,secrets,persistentvolumeclaims,persistentvolumes,pods \
   --wait
 
 # Backup with label selector
@@ -419,7 +495,7 @@ spec:
     includedNamespaces:
     - production
     - monitoring
-    - ingress-nginx
+    - gateway-system
     includedResources:
     - '*'
     excludedResources:
@@ -437,7 +513,51 @@ spec:
 </pre>
         </div>
 
-        <h3>etcd Backup & Restore</h3>
+        <h3 id="csi-snapshot-data-mover-and-backup-verification">CSI Snapshot Data Mover and Backup Verification</h3>
+
+        <p>A CSI or EBS snapshot lives in the same Region and storage system as the volume. If you lose the Region, the account or the storage backend, the snapshot goes with it. The data mover copies the snapshot's contents into the backup bucket with Kopia, so the backup can be restored anywhere.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Velero data mover and restore test</span>
+                <span class="tag tag-green">Commands</span>
+            </div>
+<pre>
+# Needs: velero install ... --features=EnableCSI --use-node-agent
+# and a VolumeSnapshotClass labelled velero.io/csi-volumesnapshot-class="true"
+velero backup create prod-moved \
+  --include-namespaces production \
+  --snapshot-move-data \
+  --wait
+
+# Verify: a backup is only proven by a restore. Restore into a scratch
+# namespace (or a DR cluster that points at the same bucket), then check.
+velero restore create verify-prod-moved \
+  --from-backup prod-moved \
+  --namespace-mappings production:restore-test \
+  --wait
+velero restore describe verify-prod-moved --details
+kubectl get pods,pvc -n restore-test
+
+# Clean up the test namespace afterwards
+kubectl delete namespace restore-test
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <h4>What to Check Automatically</h4>
+            <ul>
+                <li><strong>Backup health:</strong> alert on Velero metrics <code>velero_backup_failure_total</code> and <code>velero_backup_last_successful_timestamp</code> (no success in 25 hours for a daily schedule means RPO is already broken)</li>
+                <li><strong>Restore test:</strong> a weekly job that restores the newest backup into a scratch namespace, runs a smoke test or row counts against the restored data, and records how long it took (your measured RTO)</li>
+                <li><strong>Off-site:</strong> the backup bucket replicates to another Region, and the DR cluster can list it: <code>velero backup get</code> from there</li>
+            </ul>
+        </div>
+
+        <h3 id="etcd-backup-restore">etcd Backup &amp; Restore</h3>
+
+        <div class="card card-warning">
+            <p><strong>Self-managed clusters only.</strong> On EKS, GKE and AKS the provider runs etcd and you cannot snapshot it. There, DR means Velero backups plus rebuilding the cluster and its add-ons from Git with Terraform and a GitOps tool such as Argo CD (see Q6). See also <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a> for etcd backup and restore during upgrades.</p>
+        </div>
 
         <div class="code-block">
             <div class="code-header">
@@ -467,8 +587,8 @@ sudo mv /etc/kubernetes/manifests/etcd.yaml /tmp/
 # 2. Restore snapshot to new data directory
 etcdutl snapshot restore "$SNAP" \
   --data-dir=/var/lib/etcd-restored \
-  --name=master-1 \
-  --initial-cluster=master-1=https://10.0.1.10:2380 \
+  --name=cp-1 \
+  --initial-cluster=cp-1=https://10.0.1.10:2380 \
   --initial-advertise-peer-urls=https://10.0.1.10:2380
 
 # 3. Update etcd manifest to use new data-dir
@@ -485,7 +605,7 @@ kubectl get pods --all-namespaces
         <!-- ============================================ -->
         <!-- 5. Database DR -->
         <!-- ============================================ -->
-        <h2>5. Database DR</h2>
+        <h2 id="database-dr">5. Database DR</h2>
 
         <div class="diagram">
             <div class="diagram-label">RDS Multi-AZ and Cross-Region DR</div>
@@ -517,12 +637,13 @@ kubectl get pods --all-namespaces
   Failover options:
   1. Multi-AZ (auto):  ~60-120s, same region, zero data loss
   2. Read Replica (manual): Promote cross-region replica, minutes, some data loss
-  3. Aurora Global DB: < 1 min failover, ~1s RPO, managed by Aurora
+  3. Aurora Global DB: you start it; ~1-2 min end to end, RPO seconds
+     (planned switchover: RPO 0, often under 30 s)
 </pre>
         </div>
 
         <div class="card">
-            <h4>RDS DR Features</h4>
+            <h3 id="rds-dr-features" class="heading-sm">RDS DR Features</h3>
             <table>
                 <thead>
                     <tr>
@@ -557,10 +678,10 @@ kubectl get pods --all-namespaces
                     </tr>
                     <tr>
                         <td><strong>Aurora Global Database</strong></td>
-                        <td>~1 second</td>
-                        <td>&lt; 1 minute</td>
+                        <td>Seconds (failover, async lag); 0 (planned switchover)</td>
+                        <td>About 1-2 minutes end to end (AWS: "within a few minutes")</td>
                         <td>Cross-region</td>
-                        <td>Managed failover</td>
+                        <td>No: you start a managed failover (<code>failover-global-cluster --allow-data-loss</code>) or switchover; Aurora then rebuilds the topology</td>
                     </tr>
                     <tr>
                         <td><strong>Automated Backups</strong></td>
@@ -592,12 +713,26 @@ aws rds create-db-instance-read-replica \
   --source-db-instance-identifier arn:aws:rds:us-east-1:123456789:db:mydb-primary \
   --region us-west-2 \
   --db-instance-class db.r6g.xlarge \
-  --kms-key-id alias/rds-dr-key
+  --kms-key-id alias/rds-dr-key \
+  --source-region us-east-1    # encrypted cross-region: CLI presigns the request
 
-# Check replication lag
+# Replication state and errors (not lag)
 aws rds describe-db-instances \
   --db-instance-identifier mydb-dr-replica \
+  --region us-west-2 \
   --query 'DBInstances[0].StatusInfos'
+
+# Replication lag in seconds: the ReplicaLag CloudWatch metric
+# (GNU date; on macOS use: date -u -v-1H +%Y-%m-%dT%H:%M:%SZ)
+aws cloudwatch get-metric-statistics \
+  --region us-west-2 \
+  --namespace AWS/RDS \
+  --metric-name ReplicaLag \
+  --dimensions Name=DBInstanceIdentifier,Value=mydb-dr-replica \
+  --start-time "$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" \
+  --end-time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --period 60 \
+  --statistics Maximum
 
 # Promote replica to standalone (DR failover)
 aws rds promote-read-replica \
@@ -609,14 +744,15 @@ aws rds copy-db-snapshot \
   --source-db-snapshot-identifier arn:aws:rds:us-east-1:123456789:snapshot:mydb-daily \
   --target-db-snapshot-identifier mydb-daily-dr-copy \
   --region us-west-2 \
-  --kms-key-id alias/rds-dr-key
+  --kms-key-id alias/rds-dr-key \
+  --source-region us-east-1
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 6. Multi-Region Architecture -->
         <!-- ============================================ -->
-        <h2>6. Multi-Region Architecture</h2>
+        <h2 id="multi-region-architecture">6. Multi-Region Architecture</h2>
 
         <div class="diagram">
             <div class="diagram-label">Active-Passive Architecture</div>
@@ -646,7 +782,8 @@ aws rds copy-db-snapshot \
 
   Failover trigger: Route 53 health check fails on primary
   Failover action: DNS points to secondary, promote DB replica
-  TTL: Set low (60s) for faster DNS propagation
+  TTL: alias records use the target's TTL (ALB: 60s); set low (60s)
+       on non-alias records. Clients that cache DNS longer fail over late
 </pre>
         </div>
 
@@ -677,7 +814,8 @@ aws rds copy-db-snapshot \
   Challenges:
   ┌─────────────────────────────────────────────────────────────┐
   │ 1. Write conflicts (same record updated in both regions)    │
-  │    - Last-writer-wins (LWW) with vector clocks              │
+  │    - Last-writer-wins (LWW, timestamps): drops one write    │
+  │    - Vector clocks: detect concurrent writes, then merge    │
   │    - CRDTs (Conflict-free Replicated Data Types)            │
   │    - Application-level conflict resolution                   │
   │                                                             │
@@ -691,7 +829,7 @@ aws rds copy-db-snapshot \
         </div>
 
         <div class="card">
-            <h4>DNS Failover with Route 53</h4>
+            <h3 id="dns-failover-with-route-53" class="heading-sm">DNS Failover with Route 53</h3>
             <div class="code-block">
                 <div class="code-header">
                     <span class="filename">route53-failover.tf</span>
@@ -699,7 +837,7 @@ aws rds copy-db-snapshot \
                 </div>
 <pre>
 resource "aws_route53_health_check" "primary" {
-  fqdn              = "primary-alb.us-east-1.elb.amazonaws.com"
+  fqdn              = aws_lb.primary.dns_name
   port              = 443
   type              = "HTTPS"
   resource_path     = "/health"
@@ -749,13 +887,47 @@ resource "aws_route53_record" "secondary" {
             </div>
         </div>
 
+        <h3 id="static-stability-and-data-plane-failover">Static Stability and Data-Plane Failover</h3>
+
+        <p>A regional failover must not depend on the region that is failing. AWS splits services into a <strong>control plane</strong> (APIs that create or change resources: launch instances, edit DNS records, change auto scaling groups) and a <strong>data plane</strong> (the parts that serve traffic: answering DNS queries, routing packets). Data planes are built to be more available. A <strong>statically stable</strong> design survives an impairment without making control-plane changes during it.</p>
+
+        <div class="grid-2">
+            <div class="card card-success">
+                <h4>Do</h4>
+                <ul>
+                    <li>Pre-provision capacity in the DR region (warm standby) instead of launching it during the event</li>
+                    <li>Fail over by flipping a health check or routing control (data plane), not by editing Route 53 records or calling the console in the failed region</li>
+                    <li>Keep failover credentials, runbooks and tooling usable from the DR region</li>
+                    <li>Use Route 53 health checks with failover records already in place (as above)</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h4>Avoid in the failover path</h4>
+                <ul>
+                    <li>Changing DNS records, scaling ASGs or creating resources in the impaired region</li>
+                    <li>IAM or SSO sign-in that only works through the impaired region</li>
+                    <li>Scripts that read state from the primary region before acting</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card card-info">
+            <h4>Amazon Application Recovery Controller (ARC)</h4>
+            <ul>
+                <li><strong>Routing controls:</strong> on/off switches that drive Route 53 health checks. The switches live in a cluster of endpoints across five Regions, so you can flip them even when one Region is down. Safety rules stop you turning every cell off at once</li>
+                <li><strong>Readiness checks:</strong> report whether the standby has matching capacity, quotas and configuration. Use them to prepare, never as a failover trigger</li>
+                <li><strong>Zonal shift and zonal autoshift:</strong> move load balancer traffic away from one impaired AZ (manually, or automatically by AWS)</li>
+                <li><strong>Region switch:</strong> runs a pre-defined multi-step plan (routing, database promotion, scaling) to move an application to another Region</li>
+            </ul>
+        </div>
+
         <!-- ============================================ -->
         <!-- 7. Runbooks -->
         <!-- ============================================ -->
-        <h2>7. DR Runbooks</h2>
+        <h2 id="dr-runbooks">7. DR Runbooks</h2>
 
         <div class="card card-warning">
-            <h4>DR Runbook Template</h4>
+            <h3 id="dr-runbook-template" class="heading-sm">DR Runbook Template</h3>
             <p>Every DR runbook should include these sections:</p>
         </div>
 
@@ -769,7 +941,7 @@ resource "aws_route53_record" "secondary" {
 
 ## Trigger Criteria
 - When to activate this runbook
-- Example: "Primary region health check failing for > 5 minutes"
+- Example: "Primary region health check failing for &gt; 5 minutes"
 - Example: "RDS Multi-AZ failover failed, manual intervention needed"
 
 ## Prerequisites
@@ -824,7 +996,7 @@ resource "aws_route53_record" "secondary" {
         </div>
 
         <div class="card">
-            <h4>Regular DR Drills</h4>
+            <h3 id="regular-dr-drills" class="heading-sm">Regular DR Drills</h3>
             <div class="point">
                 <span class="point-num">1</span>
                 <div class="point-content">
@@ -846,7 +1018,7 @@ resource "aws_route53_record" "secondary" {
             <div class="point">
                 <span class="point-num orange">4</span>
                 <div class="point-content">
-                    <span class="point-title">Game Day (Annually)</span> - Unannounced DR test during business hours. Tests team readiness and runbook accuracy. Closest to real disaster conditions.
+                    <span class="point-title">Game Day (Annually)</span> - Planned and announced large-scale exercise during business hours (see Game Day Planning below). Tests team readiness and runbook accuracy under realistic conditions. Teams that are mature may add a separate no-notice drill for on-call response, approved by leadership in advance.
                 </div>
             </div>
         </div>
@@ -854,10 +1026,10 @@ resource "aws_route53_record" "secondary" {
         <!-- ============================================ -->
         <!-- 8. Chaos Engineering -->
         <!-- ============================================ -->
-        <h2>8. Chaos Engineering for DR</h2>
+        <h2 id="chaos-engineering-for-dr">8. Chaos Engineering for DR</h2>
 
         <div class="card card-info">
-            <h4>Chaos Engineering Principles</h4>
+            <h3 id="chaos-engineering-principles" class="heading-sm">Chaos Engineering Principles</h3>
             <ul>
                 <li><strong>Hypothesis:</strong> Define expected behavior under failure conditions</li>
                 <li><strong>Steady state:</strong> Measure normal system behavior first</li>
@@ -868,7 +1040,7 @@ resource "aws_route53_record" "secondary" {
             </ul>
         </div>
 
-        <h3>Game Day Planning</h3>
+        <h3 id="game-day-planning">Game Day Planning</h3>
 
         <div class="card">
             <table>
@@ -909,7 +1081,7 @@ resource "aws_route53_record" "secondary" {
             </table>
         </div>
 
-        <h3>Litmus Chaos Experiments</h3>
+        <h3 id="litmus-chaos-experiments">Litmus Chaos Experiments</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -984,15 +1156,16 @@ spec:
         env:
         - name: TOTAL_CHAOS_DURATION
           value: "120"
-        - name: APP_NODE
-          value: ""                    # Auto-detect node
+        - name: TARGET_NODE            # Mandatory: the node to drain
+          value: "ip-10-0-1-23.ec2.internal"
+        # or NODE_LABEL (e.g. "node-role/chaos=true") instead of TARGET_NODE
         nodeSelector:
           kubernetes.io/os: linux
       probe:
       - name: "check-pod-rescheduled"
         type: cmdProbe
         cmdProbe/inputs:
-          command: "kubectl get pods -n production -l app=web-frontend --field-selector=status.phase=Running | wc -l"
+          command: "kubectl get pods -n production -l app=web-frontend --field-selector=status.phase=Running --no-headers | wc -l"
           comparator:
             type: "int"
             criteria: ">="
@@ -1001,6 +1174,7 @@ spec:
         runProperties:
           probeTimeout: 30s
           interval: 10s
+          retry: 1                     # Mandatory with probeTimeout and interval
 </pre>
         </div>
 
@@ -1035,52 +1209,52 @@ spec:
         <!-- ============================================ -->
         <!-- 9. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>9. Interview Q&A</h2>
+        <h2 id="interview-q-a">9. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What is the difference between RPO and RTO?</div>
-            <div class="a"><strong>Answer:</strong> <strong>RPO (Recovery Point Objective)</strong> is the maximum acceptable data loss measured in time - "how much data can we afford to lose?" An RPO of 1 hour means we can lose up to 1 hour of transactions. <strong>RTO (Recovery Time Objective)</strong> is the maximum acceptable downtime - "how long can we be down?" An RTO of 15 minutes means the system must be restored within 15 minutes. They are independent: you might have RPO=0 (no data loss) but RTO=1 hour (can be down for an hour while restoring). The cost increases exponentially as both approach zero. RPO drives backup frequency, RTO drives infrastructure readiness.</div>
+            <div class="a"><p><strong>RPO (Recovery Point Objective)</strong> is the maximum acceptable data loss measured in time - "how much data can we afford to lose?" An RPO of 1 hour means we can lose up to 1 hour of transactions. <strong>RTO (Recovery Time Objective)</strong> is the maximum acceptable downtime - "how long can we be down?" An RTO of 15 minutes means the system must be restored within 15 minutes. They are independent: you might have RPO=0 (no data loss) but RTO=1 hour (can be down for an hour while restoring). The cost increases exponentially as both approach zero. RPO drives backup frequency, RTO drives infrastructure readiness.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q2: Compare the four DR strategies and when to use each.</div>
-            <div class="a"><strong>Answer:</strong> (1) <strong>Backup/Restore</strong> (RTO: hours, cost: $): Store backups off-site, rebuild from scratch. Use for non-critical systems, dev environments. (2) <strong>Pilot Light</strong> (RTO: 10-30 min, cost: $$): Keep data replicated, infrastructure as code ready, minimal compute running. Scale up on failover. Use for important but not mission-critical systems. (3) <strong>Warm Standby</strong> (RTO: seconds-minutes, cost: $$$): Scaled-down replica always running. Scale up on failover. Use for business-critical applications. (4) <strong>Multi-Active</strong> (RTO: near-zero, cost: $$$$): Full deployment in multiple regions, traffic split across all. Use for mission-critical, revenue-generating systems where any downtime is unacceptable. Choice depends on: cost of downtime vs cost of DR infrastructure.</div>
+            <div class="a"><p>(1) <strong>Backup/Restore</strong> (RTO: hours, up to about 24h; RPO: hours; cost: $): Store backups off-site, rebuild from scratch. Use for non-critical systems, dev environments. (2) <strong>Pilot Light</strong> (RTO: tens of minutes, about 10-30; RPO: minutes; cost: $$): Keep data replicated, infrastructure as code ready, minimal compute running. Scale up on failover. Use for important but not mission-critical systems. (3) <strong>Warm Standby</strong> (RTO: minutes; RPO: seconds; cost: $$$): Scaled-down replica always running. Scale up on failover. Use for business-critical applications. (4) <strong>Multi-site active/active</strong> (RTO and RPO: near-zero, seconds, because replication is asynchronous; cost: $$$$): Full deployment in multiple regions, traffic split across all. Use for mission-critical, revenue-generating systems where any downtime is unacceptable. True zero RPO needs synchronous replication and its latency cost. Choice depends on: cost of downtime vs cost of DR infrastructure.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q3: Describe the Velero backup and restore workflow.</div>
-            <div class="a"><strong>Answer:</strong> <strong>Backup workflow:</strong> (1) Velero calls Kubernetes API to get resources matching the backup spec (namespace, labels, resource types); (2) For PVs, it either takes CSI snapshots or uses file-level backup (Kopia/Restic) to copy data; (3) Resources are serialized to JSON and stored in object storage (S3/GCS); (4) Metadata (backup status, contents) tracked as Kubernetes CRDs. <strong>Restore workflow:</strong> (1) Velero reads backup from object storage; (2) Creates resources in target cluster (can remap namespaces); (3) Restores PV data from snapshots or file backups; (4) Handles resource conflicts (skip, patch, or overwrite). <strong>Key features:</strong> Scheduled backups via cron, TTL-based retention, hooks (pre/post backup commands), resource filtering.</div>
+            <div class="a"><p><strong>Backup workflow:</strong> (1) Velero calls Kubernetes API to get resources matching the backup spec (namespace, labels, resource types); (2) For PVs, it either takes CSI or cloud snapshots, moves snapshot data to object storage with the data mover (<code>--snapshot-move-data</code>), or uses file-level backup with Kopia (Restic was removed in Velero 1.19); (3) Resources are serialized to JSON and stored in object storage (S3/GCS); (4) Metadata (backup status, contents) tracked as Kubernetes CRDs. <strong>Restore workflow:</strong> (1) Velero reads backup from object storage; (2) Creates resources in target cluster (can remap namespaces); (3) Restores PV data from snapshots or file backups; (4) Resources that already exist are skipped by default; <code>--existing-resource-policy=update</code> patches them instead. <strong>Key features:</strong> Scheduled backups via cron, TTL-based retention, hooks (pre/post backup commands), resource filtering.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q4: What are the trade-offs of multi-region architecture?</div>
-            <div class="a"><strong>Answer:</strong> <strong>Benefits:</strong> Near-zero RTO, improved latency (users hit closest region), isolation from regional failures, compliance (data sovereignty). <strong>Trade-offs:</strong> (1) <strong>Cost:</strong> 2x+ infrastructure, data transfer costs between regions; (2) <strong>Complexity:</strong> Data replication, conflict resolution, global state management; (3) <strong>Consistency:</strong> Cross-region replication is async (eventual consistency) or sync (high latency); (4) <strong>Operations:</strong> Deployments must coordinate across regions, monitoring is more complex; (5) <strong>Data conflicts:</strong> Active-active requires conflict resolution (LWW, CRDTs, or application logic); (6) <strong>Testing:</strong> Must test failover regularly, difficult to simulate real regional failures.</div>
+            <div class="a"><p><strong>Benefits:</strong> Near-zero RTO, improved latency (users hit closest region), isolation from regional failures, compliance (data sovereignty). <strong>Trade-offs:</strong> (1) <strong>Cost:</strong> 2x+ infrastructure, data transfer costs between regions; (2) <strong>Complexity:</strong> Data replication, conflict resolution, global state management; (3) <strong>Consistency:</strong> Cross-region replication is async (eventual consistency) or sync (high latency); (4) <strong>Operations:</strong> Deployments must coordinate across regions, monitoring is more complex; (5) <strong>Data conflicts:</strong> Active-active requires conflict resolution (last-writer-wins by timestamp, which drops one write; vector clocks to detect conflicts and merge; CRDTs; or application logic); (6) <strong>Testing:</strong> Must test failover regularly, difficult to simulate real regional failures.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q5: How do you test a DR plan effectively?</div>
-            <div class="a"><strong>Answer:</strong> Progressive testing approach: (1) <strong>Tabletop exercises</strong> (monthly): Walk through runbooks verbally, identify gaps; (2) <strong>Component tests</strong> (quarterly): Failover individual services, measure actual RTO; (3) <strong>Full DR tests</strong> (semi-annually): Complete region failover, run full test suite; (4) <strong>Game days</strong> (annually): Unannounced tests during business hours. Key principles: document everything, measure actual RTO/RPO vs targets, treat test failures as learning opportunities, update runbooks after every test. Common mistakes: only testing during maintenance windows, not testing data integrity after restore, not involving application teams, not testing failback.</div>
+            <div class="a"><p>Progressive testing approach: (1) <strong>Tabletop exercises</strong> (monthly): Walk through runbooks verbally, identify gaps; (2) <strong>Component tests</strong> (quarterly): Failover individual services, measure actual RTO; (3) <strong>Full DR tests</strong> (semi-annually): Complete region failover, run full test suite; (4) <strong>Game days</strong> (annually): planned, announced large-scale exercises during business hours (a separate no-notice drill can test on-call response). Key principles: document everything, measure actual RTO/RPO vs targets, treat test failures as learning opportunities, update runbooks after every test. Common mistakes: only testing during maintenance windows, not testing data integrity after restore, not involving application teams, not testing failback.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q6: What should you backup in a Kubernetes cluster?</div>
-            <div class="a"><strong>Answer:</strong> Critical backups: (1) <strong>etcd</strong> - Contains all cluster state (the most critical); (2) <strong>Kubernetes resources</strong> - Deployments, Services, ConfigMaps, Secrets, RBAC, CRDs (use Velero); (3) <strong>Persistent Volumes</strong> - Application data in PVCs (CSI snapshots or file-level); (4) <strong>Certificates and PKI</strong> - /etc/kubernetes/pki/ (CA certs, service account keys); (5) <strong>Infrastructure as Code</strong> - Terraform/Helm charts (in git, but verify); (6) <strong>External state</strong> - External DNS records, load balancer configs, IAM roles. What NOT to backup: pod logs (use log aggregation), metrics (use time-series DB), node state (immutable, rebuild from image). Strategy: etcd snapshot for cluster recovery, Velero for application-level recovery.</div>
+            <div class="a"><p>Critical backups: (1) <strong>etcd</strong> - Contains all cluster state (the most critical on self-managed clusters; on EKS, GKE and AKS you cannot back up etcd, so you rely on Velero plus rebuilding the cluster from Terraform and GitOps); (2) <strong>Kubernetes resources</strong> - Deployments, Services, ConfigMaps, Secrets, RBAC, CRDs (use Velero); (3) <strong>Persistent Volumes</strong> - Application data in PVCs (CSI snapshots or file-level); (4) <strong>Certificates and PKI</strong> - /etc/kubernetes/pki/ (CA certs, service account keys); (5) <strong>Infrastructure as Code</strong> - Terraform/Helm charts (in git, but verify); (6) <strong>External state</strong> - External DNS records, load balancer configs, IAM roles. What NOT to backup: pod logs (use log aggregation), metrics (use time-series DB), node state (immutable, rebuild from image). Strategy: etcd snapshot for cluster recovery (self-managed), Velero for application-level recovery, Git as the source of truth for rebuilding.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q7: Explain the RDS failover process.</div>
-            <div class="a"><strong>Answer:</strong> <strong>Multi-AZ failover:</strong> (1) AWS detects failure (instance crash, AZ outage, storage failure); (2) Standby in other AZ is promoted to primary (sync replicated, no data loss); (3) DNS endpoint (CNAME) is updated to point to new primary; (4) Process takes 60-120 seconds; (5) Application reconnects automatically via same endpoint. <strong>What triggers failover:</strong> AZ outage, primary instance failure, instance type change, software patching, manual reboot with failover. <strong>Application considerations:</strong> Connection strings use the cluster endpoint (not instance endpoint). Applications should handle brief disconnection (retry logic). Some connections may need to be re-established. Open transactions are lost and must be retried.</div>
+            <div class="a"><p><strong>Multi-AZ failover:</strong> (1) AWS detects failure (instance crash, AZ outage, storage failure); (2) Standby in other AZ is promoted to primary (sync replicated, no data loss); (3) DNS endpoint (CNAME) is updated to point to new primary; (4) Process takes 60-120 seconds; (5) Application reconnects automatically via same endpoint. <strong>What triggers failover:</strong> AZ outage, primary instance failure, instance type change, software patching, manual reboot with failover. <strong>Application considerations:</strong> Connect through the DNS endpoint, never an IP: for a Multi-AZ DB instance that is the instance endpoint, whose CNAME flips on failover; Aurora and Multi-AZ DB clusters have a cluster (writer) endpoint. Keep DNS caching short (the JVM can cache DNS indefinitely: set <code>networkaddress.cache.ttl</code> to a few seconds). RDS Proxy keeps client connections open and shortens failover. Applications should handle brief disconnection (retry logic). Open transactions are lost and must be retried.</p></div>
         </div>
 
         <div class="qa">
             <div class="q">Q8: How does chaos engineering improve DR readiness?</div>
-            <div class="a"><strong>Answer:</strong> Chaos engineering proactively finds weaknesses before real disasters expose them. <strong>For DR specifically:</strong> (1) Validates that failover mechanisms actually work under realistic conditions; (2) Reveals hidden dependencies not documented in runbooks; (3) Tests monitoring and alerting (do alarms fire correctly?); (4) Validates team response (do people know what to do?); (5) Measures actual RTO/RPO under failure (vs theoretical). <strong>Approach:</strong> Start with hypothesis ("system tolerates one pod failure"), inject failure (kill pod), observe (does service stay available?), learn (fix gaps found). Progress from dev to staging to production. Always have a kill switch to stop the experiment. Key insight: DR plans are theory until tested under realistic failure conditions.</div>
+            <div class="a"><p>Chaos engineering proactively finds weaknesses before real disasters expose them. <strong>For DR specifically:</strong> (1) Validates that failover mechanisms actually work under realistic conditions; (2) Reveals hidden dependencies not documented in runbooks; (3) Tests monitoring and alerting (do alarms fire correctly?); (4) Validates team response (do people know what to do?); (5) Measures actual RTO/RPO under failure (vs theoretical). <strong>Approach:</strong> Start with hypothesis ("system tolerates one pod failure"), inject failure (kill pod), observe (does service stay available?), learn (fix gaps found). Progress from dev to staging to production. Always have a kill switch to stop the experiment. Key insight: DR plans are theory until tested under realistic failure conditions.</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 10. Scenarios -->
         <!-- ============================================ -->
-        <h2>10. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">10. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1120,10 +1294,10 @@ spec:
             <div class="scenario-body">
                 <p><strong>Symptom:</strong> Someone ran <code>kubectl delete namespace production</code>. All deployments, services, configmaps, secrets, PVCs in the namespace are gone. Application completely down.</p>
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Confirm the damage:</strong> <code>kubectl get namespace production</code> returns NotFound. Check if any PVs have <code>Retain</code> reclaim policy (data may still exist on disk). Check Velero backups: <code>velero backup get</code>.</div>
-                <div class="scenario-step"><span class="step-num">2.</span> <strong>Find the right backup:</strong> <code>velero backup describe daily-production-backup-YYYYMMDD --details</code>. Verify it contains the production namespace. Check backup timestamp vs deletion time.</div>
-                <div class="scenario-step"><span class="step-num">3.</span> <strong>Restore namespace:</strong> <code>velero restore create emergency-restore --from-backup daily-production-backup-20240615 --include-namespaces production --wait</code>. This recreates the namespace and all resources.</div>
+                <div class="scenario-step"><span class="step-num">2.</span> <strong>Find the right backup:</strong> <code>velero backup describe daily-production-backup-YYYYMMDDHHMMSS --details</code> (scheduled backups are named <code>&lt;schedule&gt;-&lt;timestamp&gt;</code>; copy the exact name from <code>velero backup get</code>). Verify it contains the production namespace. Check backup timestamp vs deletion time.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Restore namespace:</strong> <code>velero restore create emergency-restore --from-backup daily-production-backup-20261215020000 --include-namespaces production --wait</code>. This recreates the namespace and all resources.</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Restore PV data:</strong> If PVs had <code>Delete</code> reclaim policy, data is lost. Velero's file-level backup (Kopia) can restore PV contents. Check: <code>velero restore describe emergency-restore --details</code> for PV restore status.</div>
-                <div class="scenario-step"><span class="step-num">5.</span> <strong>Validate and prevent:</strong> Verify all pods running, services accessible, data intact. <strong>Prevention:</strong> RBAC (restrict namespace deletion), ResourceQuota with finalizers, Velero scheduled backups, <code>kubectl-safe</code> plugin that confirms destructive commands, admission webhook that blocks namespace deletion in production.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Validate and prevent:</strong> Verify all pods running, services accessible, data intact. <strong>Prevention:</strong> RBAC (restrict namespace deletion), a ValidatingAdmissionPolicy (GA in 1.30) or Kyverno rule that denies DELETE on production namespaces, Velero scheduled backups, <code>kubectl-safe</code> plugin that confirms destructive commands, deletion protection in GitOps tools (for example Argo CD's <code>Prune=false</code> on the namespace).</div>
             </div>
         </div>
 
@@ -1138,7 +1312,7 @@ spec:
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Application recovery:</strong> Connection pools may be holding stale connections to old primary. Restart application pods or trigger connection pool refresh. Verify application can connect to RDS endpoint (DNS should have updated).</div>
                 <div class="scenario-step"><span class="step-num">3.</span> <strong>Data integrity:</strong> Check for in-flight transactions that were lost during failover. Multi-AZ is synchronous so committed transactions are safe. Any uncommitted transactions on old primary are lost. Check application logs for transaction errors.</div>
                 <div class="scenario-step"><span class="step-num">4.</span> <strong>Deployment state:</strong> Check if the instance modification completed successfully after failover. If instance class change was the trigger, verify the new instance class is active. Determine if deployment pipeline needs to be re-run or if it can continue.</div>
-                <div class="scenario-step"><span class="step-num">5.</span> <strong>Prevention:</strong> Schedule RDS modifications during maintenance windows. Use <code>apply-immediately=false</code> for non-urgent changes. Ensure application has connection retry logic with exponential backoff. Set connection timeout and validation query in connection pool. Test failover behavior before production deployments.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Prevention:</strong> Schedule RDS modifications during maintenance windows. Use <code>--no-apply-immediately</code> (the default) for non-urgent changes so they wait for the maintenance window. Ensure application has connection retry logic with exponential backoff. Set connection timeout and validation query in connection pool. Test failover behavior before production deployments.</div>
             </div>
         </div>
 

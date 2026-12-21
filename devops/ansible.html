@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ansible - DevOps/SRE Reference</title>
+    <meta name="description" content="Ansible guide for ansible-core 2.22: inventory, playbooks, roles, Vault, variable precedence, rolling deploys, 2.19/2.20 changes, interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/ansible.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Ansible">
+    <meta property="og:description" content="Ansible guide for ansible-core 2.22: inventory, playbooks, roles, Vault, variable precedence, rolling deploys, 2.19/2.20 changes, interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/ansible.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,22 +23,21 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">DevOps</a> &gt; Ansible
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Ansible</span></nav>
 
         <h1>Ansible</h1>
         <p class="subtitle">Agentless automation - configuration management, application deployment, and orchestration</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: ansible-core 2.22 · ansible package 15.1 · Python 3.13</p>
 
         <!-- ============================================ -->
         <!-- 1. What is Ansible -->
         <!-- ============================================ -->
-        <h2>1. What is Ansible</h2>
+        <h2 id="what-is-ansible">1. What is Ansible</h2>
 
         <div class="card card-info">
-            <h4>Core Characteristics</h4>
+            <h3 id="core-characteristics" class="heading-sm">Core Characteristics</h3>
             <ul>
-                <li><strong>Agentless:</strong> No software to install on managed nodes. Uses SSH (Linux) or WinRM (Windows).</li>
+                <li><strong>Agentless:</strong> No software to install on managed nodes. Uses SSH for Linux, and WinRM or SSH for Windows (SSH to Windows is officially supported since ansible-core 2.18; set <code>ansible_connection: ssh</code> and <code>ansible_shell_type: powershell</code>).</li>
                 <li><strong>Push-Based:</strong> Control node pushes configuration to managed nodes (vs. pull-based like Puppet/Chef).</li>
                 <li><strong>Idempotent:</strong> Running the same playbook multiple times produces the same result without side effects.</li>
                 <li><strong>Declarative modules, procedural playbooks:</strong> Modules are declarative (you describe the desired state), but playbooks execute procedurally, task by task in order.</li>
@@ -37,7 +45,7 @@
             </ul>
         </div>
 
-        <h3>Architecture</h3>
+        <h3 id="architecture">Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">Ansible Architecture</div>
@@ -79,8 +87,8 @@ Flow:
             <div class="card">
                 <h4>Control Node Requirements</h4>
                 <ul>
-                    <li>Python 3.11+ (ansible-core 2.18/2.19) or 3.12+ (ansible-core 2.20+) installed</li>
-                    <li>Ansible package installed (<code>pip install ansible</code>)</li>
+                    <li>Python 3.13+ for ansible-core 2.22 (GA November 2026), or 3.12+ for 2.20 and 2.21. 2.18 and 2.19 are end of life as of December 2026.</li>
+                    <li>Ansible package installed (<code>pipx install --include-deps ansible</code>, or <code>pip install ansible</code> in a virtualenv)</li>
                     <li>SSH access to managed nodes</li>
                     <li>Can be your laptop, a CI server, or a dedicated Ansible controller</li>
                 </ul>
@@ -88,7 +96,7 @@ Flow:
             <div class="card">
                 <h4>Managed Node Requirements</h4>
                 <ul>
-                    <li>Python 3.8+ (3.9+ for ansible-core 2.20+); the <code>raw</code> module works without Python</li>
+                    <li>Python 3.9+ (every supported ansible-core); the <code>raw</code> module works without Python. Windows nodes need PowerShell 5.1 (PowerShell 7 LTS also supported from 2.21)</li>
                     <li>SSH server running (sshd)</li>
                     <li>No Ansible installation needed</li>
                     <li>User with appropriate privileges (sudo)</li>
@@ -99,14 +107,14 @@ Flow:
         <!-- ============================================ -->
         <!-- 2. Inventory -->
         <!-- ============================================ -->
-        <h2>2. Inventory</h2>
+        <h2 id="inventory">2. Inventory</h2>
 
         <div class="card">
-            <h4>What is Inventory?</h4>
+            <h3 id="what-is-inventory" class="heading-sm">What is Inventory?</h3>
             <p>The inventory defines <strong>which hosts</strong> Ansible manages. It can be a static file (INI or YAML) or dynamically generated from cloud providers, CMDBs, or scripts.</p>
         </div>
 
-        <h3>Static Inventory (INI Format)</h3>
+        <h3 id="static-inventory-ini-format">Static Inventory (INI Format)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -136,7 +144,7 @@ ansible_python_interpreter=/usr/bin/python3
 </pre>
         </div>
 
-        <h3>Static Inventory (YAML Format)</h3>
+        <h3 id="static-inventory-yaml-format">Static Inventory (YAML Format)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -155,7 +163,7 @@ all:
           ansible_host: 10.0.1.11
           http_port: 8080
       vars:
-        nginx_version: "1.24"
+        nginx_version: "1.30"
     dbservers:
       hosts:
         db1.example.com:
@@ -177,7 +185,7 @@ all:
 </pre>
         </div>
 
-        <h3>Dynamic Inventory</h3>
+        <h3 id="dynamic-inventory">Dynamic Inventory</h3>
 
         <div class="card">
             <h4>AWS Dynamic Inventory</h4>
@@ -212,7 +220,7 @@ compose:
 </pre>
         </div>
 
-        <h3>Host Variables & Group Variables</h3>
+        <h3 id="host-variables-group-variables">Host Variables & Group Variables</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -250,10 +258,10 @@ custom_vhosts:
         <!-- ============================================ -->
         <!-- 3. Playbooks -->
         <!-- ============================================ -->
-        <h2>3. Playbooks</h2>
+        <h2 id="playbooks">3. Playbooks</h2>
 
         <div class="card">
-            <h4>Playbook Structure</h4>
+            <h3 id="playbook-structure" class="heading-sm">Playbook Structure</h3>
             <p>A playbook is a YAML file containing one or more <strong>plays</strong>. Each play targets a group of hosts and defines a list of <strong>tasks</strong> to execute in order.</p>
         </div>
 
@@ -281,7 +289,7 @@ Playbook (YAML file)
 </pre>
         </div>
 
-        <h3>Complete Playbook Example</h3>
+        <h3 id="complete-playbook-example">Complete Playbook Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -297,7 +305,14 @@ Playbook (YAML file)
     nginx_port: 80
     nginx_server_name: "{{ inventory_hostname }}"
     app_root: /var/www/app
-    nginx_worker_processes: "{{ ansible_processor_vcpus }}"
+    # Every variable templates/nginx.conf.j2 uses is defined here
+    nginx_root: "{{ app_root }}"
+    nginx_worker_processes: "{{ ansible_facts['processor_vcpus'] }}"
+    nginx_worker_connections: 1024
+    nginx_access_log: /var/log/nginx/access.log
+    nginx_error_log: /var/log/nginx/error.log
+    nginx_ssl_enabled: false
+    nginx_vhosts: []
 
   tasks:
     - name: Update apt cache
@@ -328,13 +343,16 @@ Playbook (YAML file)
         group: www-data
         mode: '0755'
 
+    # nginx.conf.j2 is a full main config (events {} and http {}),
+    # so it replaces /etc/nginx/nginx.conf, not a file in sites-available
     - name: Deploy Nginx configuration
       ansible.builtin.template:
         src: templates/nginx.conf.j2
-        dest: /etc/nginx/sites-available/default
+        dest: /etc/nginx/nginx.conf
         owner: root
         group: root
         mode: '0644'
+        validate: nginx -t -c %s   # test the rendered file before replacing the live one
       notify: Reload Nginx
       when: nginx_port is defined
 
@@ -363,7 +381,7 @@ Playbook (YAML file)
         rule: allow
         port: "{{ nginx_port }}"
         proto: tcp
-      when: ansible_os_family == "Debian"
+      when: ansible_facts['os_family'] == "Debian"
 
     - name: Verify Nginx is responding
       ansible.builtin.uri:
@@ -392,7 +410,7 @@ Playbook (YAML file)
 </pre>
         </div>
 
-        <h3>Variables, Conditionals & Loops</h3>
+        <h3 id="variables-conditionals-loops">Variables, Conditionals & Loops</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -444,21 +462,21 @@ Playbook (YAML file)
         - git
         - curl
         - wget
-      when: ansible_os_family in ['Debian', 'RedHat']
+      when: ansible_facts['os_family'] in ['Debian', 'RedHat']
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 4. Roles -->
         <!-- ============================================ -->
-        <h2>4. Roles</h2>
+        <h2 id="roles">4. Roles</h2>
 
         <div class="card">
-            <h4>What are Roles?</h4>
+            <h3 id="what-are-roles" class="heading-sm">What are Roles?</h3>
             <p>Roles are a way to organize playbooks into reusable, shareable components. They provide a standardized directory structure that automatically loads vars, tasks, handlers, templates, and files.</p>
         </div>
 
-        <h3>Role Directory Structure</h3>
+        <h3 id="role-directory-structure">Role Directory Structure</h3>
 
         <div class="diagram">
             <div class="diagram-label">Standard Role Layout</div>
@@ -492,7 +510,7 @@ roles/
 </pre>
         </div>
 
-        <h3>Example Role</h3>
+        <h3 id="example-role">Example Role</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -511,6 +529,7 @@ nginx_error_log: /var/log/nginx/error.log
 nginx_ssl_enabled: false
 nginx_ssl_certificate: ""
 nginx_ssl_certificate_key: ""
+nginx_vhosts: []   # list of {server_name, port, root, ssl, locations}
 </pre>
         </div>
 
@@ -522,7 +541,7 @@ nginx_ssl_certificate_key: ""
 <pre>
 ---
 - name: Include OS-specific variables
-  ansible.builtin.include_vars: "{{ ansible_os_family }}.yml"
+  ansible.builtin.include_vars: "{{ ansible_facts['os_family'] }}.yml"
 
 - name: Install Nginx
   ansible.builtin.include_tasks: install.yml
@@ -551,12 +570,12 @@ galaxy_info:
   author: DevOps Team
   description: Install and configure Nginx
   license: MIT
-  min_ansible_version: "2.14"
+  min_ansible_version: "2.20"
   platforms:
     - name: Ubuntu
-      versions: [focal, jammy]
+      versions: [jammy, noble, resolute]   # 22.04, 24.04, 26.04
     - name: Debian
-      versions: [bullseye, bookworm]
+      versions: [bookworm, trixie]         # 12, 13
 
 dependencies:
   - role: common
@@ -567,7 +586,7 @@ dependencies:
 </pre>
         </div>
 
-        <h3>Using Roles in a Playbook</h3>
+        <h3 id="using-roles-in-a-playbook">Using Roles in a Playbook</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -601,88 +620,88 @@ dependencies:
         <!-- ============================================ -->
         <!-- 5. Modules -->
         <!-- ============================================ -->
-        <h2>5. Modules</h2>
+        <h2 id="modules">5. Modules</h2>
 
         <div class="card">
-            <h4>What are Modules?</h4>
-            <p>Modules are the units of work in Ansible. Each module handles a specific task (install a package, copy a file, manage a service). Ansible ships with thousands of modules organized into collections.</p>
+            <h3 id="what-are-modules" class="heading-sm">What are Modules?</h3>
+            <p>Modules are the units of work in Ansible. Each module handles a specific task (install a package, copy a file, manage a service). <code>ansible-core</code> ships the <code>ansible.builtin</code> modules; thousands more come in collections (the <code>ansible</code> package bundles the popular ones, or install them with <code>ansible-galaxy collection install</code>). Use the fully qualified collection name (FQCN) so the right module runs.</p>
         </div>
 
         <table>
             <tr>
-                <th>Module</th>
+                <th>Module (FQCN)</th>
                 <th>Purpose</th>
                 <th>Example Usage</th>
             </tr>
             <tr>
-                <td><code>apt</code></td>
+                <td><code>ansible.builtin.apt</code></td>
                 <td>Manage Debian/Ubuntu packages</td>
-                <td><code>apt: name=nginx state=present</code></td>
+                <td><code>ansible.builtin.apt: {name: nginx, state: present}</code></td>
             </tr>
             <tr>
-                <td><code>yum</code> / <code>dnf</code></td>
-                <td>Manage RHEL/CentOS packages</td>
-                <td><code>dnf: name=httpd state=latest</code></td>
+                <td><code>ansible.builtin.dnf</code></td>
+                <td>Manage RHEL/Fedora/Rocky/Alma packages (the <code>yum</code> module was removed in ansible-core 2.17; the name now redirects to <code>dnf</code>)</td>
+                <td><code>ansible.builtin.dnf: {name: httpd, state: latest}</code></td>
             </tr>
             <tr>
-                <td><code>copy</code></td>
+                <td><code>ansible.builtin.copy</code></td>
                 <td>Copy files to remote hosts</td>
-                <td><code>copy: src=app.conf dest=/etc/app/</code></td>
+                <td><code>ansible.builtin.copy: {src: app.conf, dest: /etc/app/}</code></td>
             </tr>
             <tr>
-                <td><code>template</code></td>
+                <td><code>ansible.builtin.template</code></td>
                 <td>Render Jinja2 templates to remote</td>
-                <td><code>template: src=nginx.conf.j2 dest=/etc/nginx/nginx.conf</code></td>
+                <td><code>ansible.builtin.template: {src: nginx.conf.j2, dest: /etc/nginx/nginx.conf}</code></td>
             </tr>
             <tr>
-                <td><code>service</code></td>
+                <td><code>ansible.builtin.service</code></td>
                 <td>Manage system services</td>
-                <td><code>service: name=nginx state=restarted</code></td>
+                <td><code>ansible.builtin.service: {name: nginx, state: restarted}</code></td>
             </tr>
             <tr>
-                <td><code>file</code></td>
+                <td><code>ansible.builtin.file</code></td>
                 <td>Manage files, directories, symlinks</td>
-                <td><code>file: path=/opt/app state=directory mode='0755'</code></td>
+                <td><code>ansible.builtin.file: {path: /opt/app, state: directory, mode: '0755'}</code></td>
             </tr>
             <tr>
-                <td><code>user</code></td>
+                <td><code>ansible.builtin.user</code></td>
                 <td>Manage user accounts</td>
-                <td><code>user: name=deploy groups=sudo</code></td>
+                <td><code>ansible.builtin.user: {name: deploy, groups: [sudo], append: true}</code></td>
             </tr>
             <tr>
-                <td><code>shell</code></td>
+                <td><code>ansible.builtin.shell</code></td>
                 <td>Run shell commands (not idempotent)</td>
-                <td><code>shell: /opt/app/migrate.sh</code></td>
+                <td><code>ansible.builtin.shell: /opt/app/migrate.sh</code></td>
             </tr>
             <tr>
-                <td><code>command</code></td>
+                <td><code>ansible.builtin.command</code></td>
                 <td>Run commands (no shell features)</td>
-                <td><code>command: /usr/bin/make install</code></td>
+                <td><code>ansible.builtin.command: {cmd: make install, chdir: /opt/app/src}</code></td>
             </tr>
             <tr>
-                <td><code>lineinfile</code></td>
+                <td><code>ansible.builtin.lineinfile</code></td>
                 <td>Ensure a line in a file</td>
-                <td><code>lineinfile: path=/etc/hosts line="10.0.0.1 app"</code></td>
+                <td><code>ansible.builtin.lineinfile: {path: /etc/hosts, line: "10.0.0.1 app"}</code></td>
             </tr>
             <tr>
-                <td><code>docker_container</code></td>
-                <td>Manage Docker containers</td>
-                <td><code>docker_container: name=app image=myapp:latest</code></td>
+                <td><code>community.docker.docker_container</code></td>
+                <td>Manage Docker containers (collection <code>community.docker</code>)</td>
+                <td><code>community.docker.docker_container: {name: app, image: "myapp:1.4.2"}</code></td>
             </tr>
             <tr>
-                <td><code>k8s</code></td>
-                <td>Manage Kubernetes resources</td>
-                <td><code>k8s: state=present src=deployment.yml</code></td>
+                <td><code>kubernetes.core.k8s</code></td>
+                <td>Manage Kubernetes resources (collection <code>kubernetes.core</code>)</td>
+                <td><code>kubernetes.core.k8s: {state: present, src: deployment.yml}</code></td>
             </tr>
         </table>
 
         <!-- ============================================ -->
         <!-- 6. Templates -->
         <!-- ============================================ -->
-        <h2>6. Templates (Jinja2)</h2>
+        <h2 id="templates-jinja2">6. Templates (Jinja2)</h2>
 
         <div class="card">
-            <h4>Jinja2 Basics</h4>
+            <h3 id="jinja2-basics" class="heading-sm">Jinja2 Basics</h3>
             <ul>
                 <li><code>{{ variable }}</code> - Output a variable value</li>
                 <li><code>{% for item in list %}</code> - Loop construct</li>
@@ -777,14 +796,14 @@ http {
         <!-- ============================================ -->
         <!-- 7. Ansible Vault -->
         <!-- ============================================ -->
-        <h2>7. Ansible Vault</h2>
+        <h2 id="ansible-vault">7. Ansible Vault</h2>
 
         <div class="card card-danger">
-            <h4>Never commit plain-text secrets!</h4>
+            <h3 id="never-commit-plain-text-secrets" class="heading-sm">Never commit plain-text secrets!</h3>
             <p>Ansible Vault encrypts sensitive data (passwords, API keys, certificates) so they can be safely stored in version control alongside your playbooks.</p>
         </div>
 
-        <h3>Vault Commands</h3>
+        <h3 id="vault-commands">Vault Commands</h3>
 
         <div class="card">
             <div class="cmd">ansible-vault create secrets.yml</div>
@@ -799,7 +818,7 @@ http {
             <p>View encrypted file contents without decrypting on disk.</p>
         </div>
 
-        <h3>encrypt_string (Inline Encryption)</h3>
+        <h3 id="encrypt-string-inline-encryption">encrypt_string (Inline Encryption)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -807,8 +826,10 @@ http {
                 <span class="tag tag-green">Shell</span>
             </div>
 <pre>
-# Encrypt a string for use in a YAML file
-ansible-vault encrypt_string 'SuperSecretPassword123' --name 'db_password'
+# Encrypt a string for use in a YAML file. --stdin-name reads the value
+# from stdin, so it never lands in shell history or the process list.
+# Type the secret, then press Ctrl-D (twice if there is no newline).
+ansible-vault encrypt_string --stdin-name 'db_password'
 
 # Output (paste into your vars file):
 db_password: !vault |
@@ -818,7 +839,7 @@ db_password: !vault |
 </pre>
         </div>
 
-        <h3>Using Vault in Playbooks</h3>
+        <h3 id="using-vault-in-playbooks">Using Vault in Playbooks</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -873,7 +894,7 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
         <!-- ============================================ -->
         <!-- 8. Ansible vs Terraform -->
         <!-- ============================================ -->
-        <h2>8. Ansible vs Terraform</h2>
+        <h2 id="ansible-vs-terraform">8. Ansible vs Terraform</h2>
 
         <table>
             <tr>
@@ -892,9 +913,9 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
                 <td>Declarative (desired state, dependency graph)</td>
             </tr>
             <tr>
-                <td><strong>Infrastructure Type</strong></td>
-                <td>Mutable (modify in place)</td>
-                <td>Immutable (destroy and recreate)</td>
+                <td><strong>Change model</strong></td>
+                <td>Mutable (modifies servers in place)</td>
+                <td>Updates in place where the API allows; replaces a resource when a force-new attribute changes (or with <code>-replace</code> / <code>replace_triggered_by</code>). Well suited to immutable patterns.</td>
             </tr>
             <tr>
                 <td><strong>State Management</strong></td>
@@ -928,18 +949,18 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
         </table>
 
         <div class="card card-info">
-            <h4>Common Pattern: Terraform + Ansible Together</h4>
+            <h3 id="common-pattern-terraform-ansible-together" class="heading-sm">Common Pattern: Terraform + Ansible Together</h3>
             <p>Use Terraform to provision VMs/networking/cloud resources, then use Ansible to configure the OS, deploy applications, and manage ongoing configuration. Terraform outputs (IP addresses, DNS names) feed into Ansible's dynamic inventory.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 9. Best Practices -->
         <!-- ============================================ -->
-        <h2>9. Best Practices</h2>
+        <h2 id="best-practices">9. Best Practices</h2>
 
         <div class="grid-2">
             <div class="card card-success">
-                <h4>Idempotency</h4>
+                <h3 id="idempotency" class="heading-sm">Idempotency</h3>
                 <ul>
                     <li>Use modules instead of <code>shell</code>/<code>command</code></li>
                     <li>Add <code>creates:</code> or <code>removes:</code> to shell tasks</li>
@@ -948,7 +969,7 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>Tags & Organization</h4>
+                <h3 id="tags-organization" class="heading-sm">Tags & Organization</h3>
                 <ul>
                     <li>Tag tasks for selective execution</li>
                     <li>Use <code>ansible-playbook site.yml --tags deploy</code></li>
@@ -960,16 +981,16 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
 
         <div class="grid-2">
             <div class="card card-success">
-                <h4>Handlers</h4>
+                <h3 id="handlers" class="heading-sm">Handlers</h3>
                 <ul>
                     <li>Use handlers for service restarts (only trigger on change)</li>
-                    <li>Handlers run at end of play (or on <code>flush_handlers</code>)</li>
+                    <li>Handlers run after each play section (pre_tasks, roles + tasks, post_tasks) or on <code>meta: flush_handlers</code></li>
                     <li>Name handlers clearly: "Restart Nginx"</li>
                     <li>Use <code>listen</code> for multiple triggers on one handler</li>
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>Testing with Molecule</h4>
+                <h3 id="testing-with-molecule" class="heading-sm">Testing with Molecule</h3>
                 <ul>
                     <li>Use Molecule for role testing</li>
                     <li>Test against multiple OS versions</li>
@@ -979,7 +1000,7 @@ ssl_private_key: "{{ vault_ssl_private_key }}"
             </div>
         </div>
 
-        <h3>Recommended Directory Structure</h3>
+        <h3 id="recommended-directory-structure">Recommended Directory Structure</h3>
 
         <div class="diagram">
             <div class="diagram-label">Production Ansible Project Layout</div>
@@ -1018,9 +1039,181 @@ ansible-project/
         </div>
 
         <!-- ============================================ -->
-        <!-- 10. Interview Q&A -->
+        <!-- 10. Variable Precedence -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="variable-precedence">10. Variable Precedence</h2>
+
+        <p>When the same variable is set in several places, Ansible uses the one with the highest precedence. The official list has 22 levels; these are the ones you meet in practice, from lowest to highest. The rule of thumb from the docs: the more recently, actively and specifically a value is set, the more it wins.</p>
+
+        <table>
+            <tr><th>#</th><th>Where the value is set</th><th>Typical use</th></tr>
+            <tr><td>1 (lowest)</td><td>Role defaults: <code>roles/x/defaults/main.yml</code></td><td>Tunables a role user is expected to override</td></tr>
+            <tr><td>2</td><td>Inventory group vars: <code>group_vars/all</code>, then <code>group_vars/&lt;group&gt;</code> (playbook-level <code>group_vars/</code> beats the inventory's)</td><td>Per-environment or per-tier settings</td></tr>
+            <tr><td>3</td><td>Inventory host vars: <code>host_vars/&lt;host&gt;</code> (playbook-level beats inventory-level)</td><td>One-host exceptions</td></tr>
+            <tr><td>4</td><td>Host facts and cached <code>set_fact</code> (<code>cacheable: true</code>)</td><td>Discovered data</td></tr>
+            <tr><td>5</td><td>Play <code>vars</code>, <code>vars_prompt</code>, <code>vars_files</code></td><td>Playbook-wide values</td></tr>
+            <tr><td>6</td><td>Role vars: <code>roles/x/vars/main.yml</code></td><td>Constants the role relies on (hard to override on purpose)</td></tr>
+            <tr><td>7</td><td>Block vars, then task vars</td><td>Values for one block or task</td></tr>
+            <tr><td>8</td><td><code>include_vars</code></td><td>Loading OS- or env-specific files</td></tr>
+            <tr><td>9</td><td><code>set_fact</code> and <code>register</code></td><td>Values computed during the run</td></tr>
+            <tr><td>10</td><td>Role params and <code>include_role</code>/<code>include_tasks</code> params</td><td><code>- role: nginx</code> with <code>vars:</code> in <code>roles:</code></td></tr>
+            <tr><td>11 (highest)</td><td>Extra vars: <code>-e</code> / <code>--extra-vars</code></td><td>Always win: one-off overrides, CI inputs</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Where nginx_port ends up</span>
+                <span class="tag tag-blue">Example</span>
+            </div>
+<pre>
+roles/nginx/defaults/main.yml            nginx_port: 80     # lowest
+inventory/group_vars/webservers.yml      nginx_port: 8080   # beats the default
+inventory/host_vars/web1.example.com.yml nginx_port: 8443   # beats the group, for web1 only
+ansible-playbook site.yml -e nginx_port=9000                # beats everything
+
+# See what a host really gets:
+ansible-inventory -i inventory/ --host web1.example.com     # inventory vars only
+ansible web1.example.com -i inventory/ -m ansible.builtin.debug -a var=nginx_port
+</pre>
+        </div>
+
+        <div class="card card-warning">
+            <h3 id="common-traps" class="heading-sm">Common Traps</h3>
+            <ul>
+                <li><strong>Tunables in <code>vars/</code>:</strong> role vars beat inventory, so a value in <code>roles/x/vars/main.yml</code> silently ignores your <code>group_vars</code>. Put anything users may change in <code>defaults/</code>.</li>
+                <li><strong>Sibling groups:</strong> a host in two groups at the same depth gets the value from the group loaded last (alphabetical by default). Set <code>ansible_group_priority</code> on a group to decide explicitly. A child group always beats its parent.</li>
+                <li><strong>Dictionaries replace, not merge:</strong> with the default <code>hash_behaviour = replace</code>, a dict in host vars replaces the whole dict from group vars. Merge on purpose with <code>{{ defaults_dict | combine(overrides) }}</code>.</li>
+                <li><strong><code>set_fact</code> sticks:</strong> it lasts for the rest of the run on that host and beats play, role and task vars, but it cannot override <code>-e</code>.</li>
+                <li><strong>Extra vars are strings unless typed:</strong> <code>-e debug=false</code> passes the string <code>"false"</code>. Use JSON for types: <code>-e '{"debug": false}'</code>.</li>
+                <li><strong>Connection settings:</strong> a variable such as <code>ansible_user</code> beats the <code>remote_user</code> keyword, <code>-u</code> and <code>ansible.cfg</code>.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 11. Rolling Deployments at Scale -->
+        <!-- ============================================ -->
+        <h2 id="rolling-deployments-at-scale">11. Rolling Deployments at Scale</h2>
+
+        <p>By default Ansible runs each task on every host (5 at a time, the default <code>forks</code>) before moving to the next task. For a production rollout you want batches, a canary, a stop rule, and a load-balancer drain around each host.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">playbooks/rolling-deploy.yml</span>
+                <span class="tag tag-blue">YAML</span>
+            </div>
+<pre>
+---
+- name: Rolling deploy of the web tier
+  hosts: webservers
+  become: true
+  serial:
+    - 1          # canary: one host first
+    - "25%"
+    - "50%"      # then the rest in batches of half the group
+  max_fail_percentage: 10   # abort when more than 10% of a batch fails
+  order: sorted
+
+  pre_tasks:
+    - name: Drain this host on every load balancer
+      community.general.haproxy:
+        state: disabled
+        drain: true      # wait for active connections to finish
+        host: "{{ inventory_hostname }}"
+        backend: web
+        socket: /run/haproxy/admin.sock
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['loadbalancers'] }}"
+
+  roles:
+    - app
+
+  post_tasks:
+    - name: Wait until the app is healthy
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host | default(inventory_hostname) }}:8080/health"
+        status_code: 200
+      register: health
+      retries: 10
+      delay: 6
+      until: health.status == 200
+      delegate_to: localhost
+      become: false
+
+    - name: Put this host back on every load balancer
+      community.general.haproxy:
+        state: enabled
+        host: "{{ inventory_hostname }}"
+        backend: web
+        socket: /run/haproxy/admin.sock
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['loadbalancers'] }}"
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Setting</th><th>What it does</th></tr>
+            <tr><td><code>forks</code> (default 5)</td><td>How many hosts run a task in parallel. Raise it in <code>ansible.cfg</code> or with <code>-f 30</code> for large fleets.</td></tr>
+            <tr><td><code>serial</code></td><td>Runs the whole play on one batch before the next: a number, a percentage, or a list that ramps up. Failures are judged per batch.</td></tr>
+            <tr><td><code>max_fail_percentage</code></td><td>Stops the play when more than this share of the current batch fails.</td></tr>
+            <tr><td><code>any_errors_fatal: true</code></td><td>Any failure on any host ends the play for all hosts.</td></tr>
+            <tr><td><code>throttle</code></td><td>Limits one task or block to fewer workers (for a rate-limited API); it can only lower <code>forks</code>/<code>serial</code>.</td></tr>
+            <tr><td><code>run_once</code></td><td>Runs a task on the first host of each batch (so once per batch with <code>serial</code>), for example a database migration.</td></tr>
+            <tr><td><code>strategy</code></td><td><code>linear</code> (default) keeps hosts in step per task; <code>free</code> lets each host run ahead.</td></tr>
+            <tr><td><code>async</code> / <code>poll</code></td><td>Starts a long task in the background (<code>poll: 0</code>) and checks it later with <code>ansible.builtin.async_status</code>, so SSH timeouts do not kill it.</td></tr>
+            <tr><td><code>pipelining = True</code></td><td>In <code>[ssh_connection]</code> of <code>ansible.cfg</code>: fewer SSH round trips per task. Needs sudo without <code>requiretty</code>.</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 12. ansible-core 2.19 and 2.20 Changes -->
+        <!-- ============================================ -->
+        <h2 id="ansible-core-2-19-and-2-20-changes">12. ansible-core 2.19 and 2.20 Changes</h2>
+
+        <p>Two recent releases break playbooks that ran for years. Expect these when you upgrade from 2.18 or older.</p>
+
+        <div class="grid-2">
+            <div class="card card-warning">
+                <h3 id="july-2025-templating-overhaul" class="heading-sm">2.19 (July 2025): templating overhaul</h3>
+                <ul>
+                    <li><strong>Conditionals must return a boolean.</strong> <code>when: my_list</code> now fails with "Conditionals must have a boolean result". Write <code>when: my_list | length &gt; 0</code>. <code>ALLOW_BROKEN_CONDITIONALS</code> turns the error into a warning while you migrate.</li>
+                    <li><strong>No templates inside expressions:</strong> <code>when: "{{ x }} == 1"</code> is a syntax error; write <code>when: x == 1</code>.</li>
+                    <li><strong>Trust model inverted:</strong> only strings from trusted sources (playbooks, roles, vars files) are rendered as templates. A <code>{{ }}</code> inside module output or other untrusted data stays literal text.</li>
+                    <li>A template that evaluates to <code>None</code> stays <code>None</code> (it used to become an empty string), and a <code>become</code> timeout is now an unreachable error (use <code>ignore_unreachable</code>).</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h3 id="november-2025-facts-and-python" class="heading-sm">2.20 (November 2025): facts and Python</h3>
+                <ul>
+                    <li><strong>Top-level fact variables are deprecated</strong> (<code>ansible_os_family</code>, <code>ansible_processor_vcpus</code>) and print warnings. <code>INJECT_FACTS_AS_VARS</code> defaults to <code>False</code> from 2.24, when they stop working. Use <code>ansible_facts['os_family']</code>: inside <code>ansible_facts</code> the <code>ansible_</code> prefix is dropped.</li>
+                    <li>Controller needs Python 3.12+ and managed nodes 3.9+.</li>
+                    <li><code>ansible-galaxy</code> no longer supports the v2 Galaxy API.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Before and after</span>
+                <span class="tag tag-blue">YAML</span>
+            </div>
+<pre>
+# Fails on 2.19+ (non-boolean conditional) and warns on 2.20+ (injected fact)
+- name: Old style
+  ansible.builtin.debug:
+    msg: "{{ ansible_os_family }} host with extra packages"
+  when: extra_packages
+
+# Works on every supported ansible-core
+- name: New style
+  ansible.builtin.debug:
+    msg: "{{ ansible_facts['os_family'] }} host with extra packages"
+  when: extra_packages | length &gt; 0
+</pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 13. Interview Q&A -->
+        <!-- ============================================ -->
+        <h2 id="interview-q-a">13. Interview Q&amp;A</h2>
 
         <div class="qa">
             <div class="q">Q1: What is Ansible and how does it differ from other configuration management tools?</div>
@@ -1032,7 +1225,7 @@ ansible-project/
         <div class="qa">
             <div class="q">Q2: What does idempotency mean in the context of Ansible?</div>
             <div class="a">
-                <p>Idempotency means running a playbook multiple times produces the same end state without side effects. For example, <code>apt: name=nginx state=present</code> will install Nginx on the first run but do nothing on subsequent runs if it's already installed. This is critical for <strong>safe re-runs</strong> - you can run a playbook after a failure without worrying about duplicate actions. Non-idempotent modules like <code>shell</code> require guards (<code>creates:</code>, <code>when:</code>) to achieve idempotency.</p>
+                <p>Idempotency means running a playbook multiple times produces the same end state without side effects. For example, <code>ansible.builtin.apt</code> with <code>name: nginx</code> and <code>state: present</code> will install Nginx on the first run but do nothing on subsequent runs if it's already installed. This is critical for <strong>safe re-runs</strong> - you can run a playbook after a failure without worrying about duplicate actions. Non-idempotent modules like <code>shell</code> require guards (<code>creates:</code>, <code>when:</code>) to achieve idempotency.</p>
             </div>
         </div>
 
@@ -1046,7 +1239,7 @@ ansible-project/
         <div class="qa">
             <div class="q">Q4: How does Ansible compare to Terraform?</div>
             <div class="a">
-                <p>They serve different but complementary purposes. <strong>Terraform</strong> excels at provisioning cloud infrastructure (VMs, networks, databases) using a declarative approach with state tracking. <strong>Ansible</strong> excels at configuring those resources (installing software, deploying apps, managing configs). In practice, teams use both: Terraform creates the infrastructure, then Ansible configures it. Terraform is immutable (destroy/recreate); Ansible is mutable (modify in place).</p>
+                <p>They serve different but complementary purposes. <strong>Terraform</strong> excels at provisioning cloud infrastructure (VMs, networks, databases) using a declarative approach with state tracking. <strong>Ansible</strong> excels at configuring those resources (installing software, deploying apps, managing configs). In practice, teams use both: Terraform creates the infrastructure, then Ansible configures it. Ansible changes servers in place (mutable). Terraform updates most attributes in place too, and replaces a resource only when a force-new attribute changes, which makes it a good fit for immutable patterns (bake an image, replace the instance) without being immutable itself. Terraform also keeps state; Ansible does not.</p>
             </div>
         </div>
 
@@ -1067,7 +1260,7 @@ ansible-project/
         <div class="qa">
             <div class="q">Q7: What are handlers and how do they differ from regular tasks?</div>
             <div class="a">
-                <p>Handlers are tasks that only run when <strong>notified</strong> by another task that reports a change. They're typically used for service restarts/reloads. Key differences: 1) Handlers run at the <strong>end of a play</strong> (not immediately when notified). 2) They run only <strong>once</strong> even if notified multiple times. 3) They only run if at least one notifying task made a change. This prevents unnecessary service restarts when config hasn't actually changed.</p>
+                <p>Handlers are tasks that only run when <strong>notified</strong> by another task that reports a change. They're typically used for service restarts/reloads. Key differences: 1) Handlers run when a section of the play finishes (after <code>pre_tasks</code>, after <code>roles</code> plus <code>tasks</code>, after <code>post_tasks</code>), or earlier with <code>meta: flush_handlers</code>, not immediately when notified. 2) They run only <strong>once</strong> even if notified multiple times, and in the order they are <strong>defined</strong>, not the order notified. 3) They only run if at least one notifying task made a change. 4) If a host fails later in the play, its pending handlers are skipped unless you use <code>--force-handlers</code> or <code>force_handlers: true</code>. 5) <code>listen</code> lets several handlers subscribe to one topic, so a task can notify <code>"restart web stack"</code>. This prevents unnecessary service restarts when config hasn't actually changed.</p>
             </div>
         </div>
 
@@ -1079,9 +1272,9 @@ ansible-project/
         </div>
 
         <!-- ============================================ -->
-        <!-- 11. Scenarios -->
+        <!-- 14. Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">14. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1099,7 +1292,7 @@ ansible-project/
 
                 <div class="scenario-step">
                     <span class="step-num">2.</span>
-                    <span><strong>Check the host's facts</strong> (OS version might differ):</span>
+                    <span><strong>Check the host's facts</strong> (OS version might differ; the <code>setup</code> filter matches the <code>ansible_</code>-prefixed names):</span>
                 </div>
                 <div class="cmd">ansible failed-host -m ansible.builtin.setup -a "filter=ansible_distribution*"</div>
 
@@ -1120,12 +1313,12 @@ ansible-project/
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
-  when: ansible_os_family == "Debian"
+  when: ansible_facts['os_family'] == "Debian"
 
-- name: Update yum cache (RHEL/CentOS)
-  ansible.builtin.yum:
+- name: Update dnf cache (RHEL/Rocky/Alma)
+  ansible.builtin.dnf:
     update_cache: true
-  when: ansible_os_family == "RedHat"
+  when: ansible_facts['os_family'] == "RedHat"
 </pre>
                 </div>
 
@@ -1144,7 +1337,7 @@ ansible-project/
                 <span class="title">Scenario: Handling Different Operating Systems</span>
             </div>
             <div class="scenario-body">
-                <p><strong>Situation:</strong> Your fleet has both Ubuntu and CentOS servers. You need a role that works on both.</p>
+                <p><strong>Situation:</strong> Your fleet has both Ubuntu and RHEL-family (RHEL, Rocky, Alma) servers. You need a role that works on both.</p>
 
                 <div class="scenario-step">
                     <span class="step-num">1.</span>
@@ -1180,7 +1373,7 @@ config_path: /etc/nginx/conf.d/default.conf
                     <div class="code-header"><span class="filename">roles/webserver/tasks/main.yml</span></div>
 <pre>
 - name: Load OS-specific variables
-  ansible.builtin.include_vars: "{{ ansible_os_family }}.yml"
+  ansible.builtin.include_vars: "{{ ansible_facts['os_family'] }}.yml"
 
 - name: Install web server package
   ansible.builtin.package:
@@ -1191,7 +1384,7 @@ config_path: /etc/nginx/conf.d/default.conf
 
                 <div class="scenario-step">
                     <span class="step-num">3.</span>
-                    <span><strong>Use the generic <code>package</code> module</strong> instead of <code>apt</code>/<code>yum</code> when possible for cross-platform compatibility.</span>
+                    <span><strong>Use the generic <code>ansible.builtin.package</code> module</strong> instead of <code>apt</code>/<code>dnf</code> when possible for cross-platform compatibility.</span>
                 </div>
             </div>
         </div>
@@ -1243,11 +1436,17 @@ inventory/
                 </div>
 
                 <div class="code-block">
-                    <div class="code-header"><span class="filename">Using HashiCorp Vault lookup</span></div>
+                    <div class="code-header"><span class="filename">Using HashiCorp Vault lookup (needs the community.hashi_vault collection and the hvac Python library)</span></div>
 <pre>
+# Reads KV v2 path secret/data/production/db; the token comes from
+# VAULT_TOKEN (or set auth_method to approle, aws_iam, jwt, ...)
 - name: Get database password from HashiCorp Vault
-  set_fact:
-    db_password: "{{ lookup('hashi_vault', 'secret/data/production/db:password') }}"
+  ansible.builtin.set_fact:
+    db_password: "{{ lookup('community.hashi_vault.vault_kv2_get', 'production/db',
+                     engine_mount_point='secret',
+                     url='https://vault.example.com:8200',
+                     auth_method='token').secret.password }}"
+  no_log: true
 </pre>
                 </div>
             </div>

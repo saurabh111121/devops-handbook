@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Advanced Topics | K8s Reference</title>
+    <title>Kubernetes Advanced Topics - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes advanced topics: rollout strategies, CNI and CSI, CRDs and operators, Helm 4, kubeadm upgrades, PDBs, finalizers, Gateway API and service mesh.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/advanced-topics.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Advanced Topics">
+    <meta property="og:description" content="Kubernetes advanced topics: rollout strategies, CNI and CSI, CRDs and operators, Helm 4, kubeadm upgrades, PDBs, finalizers, Gateway API and service mesh.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/advanced-topics.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,18 @@
 
     <div class="container">
 
-        <p class="breadcrumb"><a href="../index.html">Home</a> / Kubernetes Advanced Topics</p>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Strategies, Helm &amp; Operators</span></nav>
 
         <h1>Kubernetes Advanced Topics</h1>
         <p class="subtitle">Deployment strategies, CNI/CSI, CRDs, Operators, Helm, cluster administration, service mesh, and Gateway API</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Istio 1.32 · Gateway API 1.7</p>
 
         <!-- ============================================ -->
         <!-- SECTION 1: Deployment Strategies -->
         <!-- ============================================ -->
-        <h2>1. Deployment Strategies</h2>
+        <h2 id="deployment-strategies">1. Deployment Strategies</h2>
 
-        <h3>Rolling Update (Default)</h3>
+        <h3 id="rolling-update-default">Rolling Update (Default)</h3>
 
         <div class="card card-info">
             <p>Gradually replaces old pods with new ones, ensuring zero downtime. Controlled by <code>maxSurge</code> (extra pods during update) and <code>maxUnavailable</code> (pods that can be down).</p>
@@ -99,7 +109,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Blue/Green Deployment</h3>
+        <h3 id="blue-green-deployment">Blue/Green Deployment</h3>
 
         <div class="diagram">
             <div class="diagram-label">Blue/Green Deployment</div>
@@ -201,7 +211,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Canary Deployment</h3>
+        <h3 id="canary-deployment">Canary Deployment</h3>
 
         <div class="diagram">
             <div class="diagram-label">Canary Deployment with Traffic Splitting</div>
@@ -210,7 +220,7 @@ spec:
  =====================================================
 
                     Ingress Controller / Service Mesh
-                    (Istio, Nginx, Traefik)
+                    (Istio, Gateway API, Traefik)
                               |
                     +---------+---------+
                     |                   |
@@ -244,8 +254,8 @@ spec:
                 <span class="tag tag-orange">Istio traffic split</span>
             </div>
 <pre>
-# Istio VirtualService for traffic splitting
-apiVersion: networking.istio.io/v1beta1
+# Istio VirtualService for traffic splitting (networking.istio.io/v1 since Istio 1.22)
+apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
   name: web-app
@@ -320,7 +330,7 @@ spec:
 </pre>
         </div>
 
-        <h3>A/B Testing</h3>
+        <h3 id="a-b-testing">A/B Testing</h3>
 
         <div class="card">
             <p><strong>A/B Testing</strong> routes traffic based on user attributes (headers, cookies, geographic location) rather than random percentages. It is used for feature experiments, not deployment safety.</p>
@@ -328,14 +338,18 @@ spec:
                 <li>Route by header: <code>x-user-group: beta-testers</code></li>
                 <li>Route by cookie: <code>ab-test=variant-b</code></li>
                 <li>Route by geography or user segment</li>
-                <li>Typically implemented via Istio VirtualService match rules or Ingress annotations</li>
+                <li>Typically implemented via Istio VirtualService match rules or Gateway API HTTPRoute header matches (section 11)</li>
             </ul>
+        </div>
+
+        <div class="card card-info">
+            <p><strong>Automating canaries:</strong> the canary above is promoted by hand. Argo Rollouts (v1.11 as of December 2026) and Flagger (v1.45) shift traffic weights step by step, query Prometheus or another metrics provider between steps, and roll back on their own when an analysis fails. See <a href="progressive-delivery.html">Progressive Delivery</a>.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- SECTION 2: CNI Plugins -->
         <!-- ============================================ -->
-        <h2>2. CNI Plugins</h2>
+        <h2 id="cni-plugins">2. CNI Plugins</h2>
 
         <div class="card card-info">
             <p>Container Network Interface (CNI) plugins provide pod networking - assigning IPs, creating network namespaces, and configuring routes. The choice of CNI affects performance, features, and network policy capabilities.</p>
@@ -359,9 +373,9 @@ spec:
             </tr>
             <tr>
                 <td><strong>Flannel</strong></td>
-                <td>VXLAN overlay</td>
+                <td>VXLAN (default), host-gw, WireGuard backends</td>
                 <td>None (needs Calico for policy)</td>
-                <td>None</td>
+                <td>WireGuard backend; IPsec (experimental)</td>
                 <td>Simple clusters, learning, minimal requirements</td>
             </tr>
             <tr>
@@ -400,24 +414,24 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 3: CSI Drivers -->
         <!-- ============================================ -->
-        <h2>3. CSI Drivers</h2>
+        <h2 id="csi-drivers">3. CSI Drivers</h2>
 
         <div class="card card-info">
             <p>Container Storage Interface (CSI) is a standard for exposing storage systems to containerized workloads. CSI drivers run as pods in the cluster and handle volume lifecycle operations.</p>
         </div>
 
-        <h3>CSI Architecture</h3>
+        <h3 id="csi-architecture">CSI Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">CSI Driver Architecture</div>
 <pre>
- +--Control Plane------------------------------------------+
+ +--Cluster (any node, usually workers)--------------------+
  |                                                          |
  |  +--CSI Controller (Deployment)--+                       |
- |  |                               |                       |
- |  |  external-provisioner         |  Creates/deletes      |
- |  |  external-attacher            |  volumes via cloud API |
- |  |  external-snapshotter         |                       |
+ |  |                               |  Creates, deletes,    |
+ |  |  external-provisioner         |  attaches, snapshots  |
+ |  |  external-attacher            |  and resizes volumes  |
+ |  |  csi-snapshotter              |  via the storage API  |
  |  |  external-resizer             |                       |
  |  |  csi-driver-plugin            |                       |
  |  +-------------------------------+                       |
@@ -437,13 +451,17 @@ spec:
 
  Flow:
  1. PVC created -> external-provisioner calls CreateVolume
- 2. Pod scheduled -> external-attacher calls ControllerPublish
- 3. kubelet -> node plugin calls NodeStage + NodePublish
+    (with volumeBindingMode: WaitForFirstConsumer this waits until
+    the pod is scheduled, so the volume lands in the pod's zone)
+ 2. Pod scheduled -> attach-detach controller (kube-controller-manager)
+    creates a VolumeAttachment -> external-attacher sees it and
+    calls ControllerPublishVolume
+ 3. kubelet -> node plugin calls NodeStageVolume + NodePublishVolume
  4. Volume mounted into pod container
 </pre>
         </div>
 
-        <h3>Common CSI Drivers</h3>
+        <h3 id="common-csi-drivers">Common CSI Drivers</h3>
 
         <table>
             <tr><th>Driver</th><th>Storage Backend</th><th>Features</th></tr>
@@ -455,7 +473,7 @@ spec:
             <tr><td>rook-ceph</td><td>Ceph (distributed)</td><td>Block, file, object; self-hosted</td></tr>
         </table>
 
-        <h3>VolumeSnapshot YAML</h3>
+        <h3 id="volumesnapshot-yaml">VolumeSnapshot YAML</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -507,11 +525,13 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 4: CRDs -->
         <!-- ============================================ -->
-        <h2>4. Custom Resource Definitions (CRDs)</h2>
+        <h2 id="custom-resource-definitions-crds">4. Custom Resource Definitions (CRDs)</h2>
 
         <div class="card card-info">
             <p>CRDs extend the Kubernetes API with custom resource types. Once a CRD is created, users can create instances of that resource using <code>kubectl</code> just like native resources. CRDs are the foundation for Operators.</p>
         </div>
+
+        <p>To validate or mutate resources (custom or built-in) at admission time, use ValidatingAdmissionPolicy (CEL, GA in 1.30), MutatingAdmissionPolicy (GA in 1.36) or a policy engine such as Kyverno or Gatekeeper. See <a href="../devops/supply-chain-security.html">Supply-Chain Security</a> for admission policy.</p>
 
         <div class="code-block">
             <div class="code-header">
@@ -599,7 +619,7 @@ metadata:
   namespace: production
 spec:
   engine: postgres
-  version: "15.4"
+  version: "19.0"
   replicas: 3
   storage: 100Gi
   backup:
@@ -611,13 +631,13 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 5: Operators -->
         <!-- ============================================ -->
-        <h2>5. Operators</h2>
+        <h2 id="operators">5. Operators</h2>
 
         <div class="card card-info">
             <p>An Operator is a method of packaging, deploying, and managing a Kubernetes application using custom resources and custom controllers. It encodes operational knowledge (day-2 operations) into software.</p>
         </div>
 
-        <h3>Operator Pattern</h3>
+        <h3 id="operator-pattern">Operator Pattern</h3>
 
         <div class="diagram">
             <div class="diagram-label">Operator Reconciliation Loop</div>
@@ -645,14 +665,16 @@ spec:
             |  1. Observe current state   |
             |  2. Compare to desired spec |
             |  3. Take action to converge |
-            +--+--------+--------+--------+
-               |        |        |
-               v        v        v
-         +-----+--+ +---+----+ +-+--------+
-         |Create  | |Scale   | |Backup    |
-         |StatefulSet|Replicas| |to S3    |
-         |+ PVCs  | |        | |          |
-         +---------+ +--------+ +----------+
+            +-------------+---------------+
+                          |
+          +---------------+---------------+
+          |               |               |
+          v               v               v
+   +------+------+ +------+------+ +------+------+
+   | Create      | | Scale       | | Backup      |
+   | StatefulSet | | replicas    | | to S3       |
+   | + PVCs      | |             | |             |
+   +-------------+ +-------------+ +-------------+
 
  The Operator automates:
  - Provisioning (create DB, users, schemas)
@@ -664,19 +686,20 @@ spec:
 </pre>
         </div>
 
-        <h3>Popular Operators</h3>
+        <h3 id="popular-operators">Popular Operators</h3>
 
         <table>
             <tr><th>Operator</th><th>Manages</th><th>Key Features</th></tr>
             <tr><td>prometheus-operator</td><td>Prometheus, Alertmanager</td><td>ServiceMonitor, PrometheusRule CRDs</td></tr>
             <tr><td>cert-manager</td><td>TLS certificates</td><td>Auto-issue/renew from Let's Encrypt, Vault</td></tr>
+            <tr><td>CloudNativePG</td><td>PostgreSQL clusters</td><td>No Patroni (the operator manages failover), backups to object storage, PgBouncer poolers; v1.31 as of December 2026</td></tr>
             <tr><td>postgres-operator (Zalando)</td><td>PostgreSQL clusters</td><td>HA, patroni, connection pooling</td></tr>
             <tr><td>strimzi-kafka-operator</td><td>Apache Kafka</td><td>Kafka (KRaft), Connect, MirrorMaker 2, Cruise Control</td></tr>
             <tr><td>external-secrets-operator</td><td>Secrets sync</td><td>AWS SM, HashiCorp Vault, GCP SM</td></tr>
             <tr><td>ArgoCD</td><td>GitOps deployments</td><td>Application CRD, sync from Git</td></tr>
         </table>
 
-        <h3>Operator SDK</h3>
+        <h3 id="operator-sdk">Operator SDK</h3>
 
         <div class="card">
             <p>Building operators with the Operator SDK:</p>
@@ -690,22 +713,73 @@ spec:
         <div class="cmd">operator-sdk init --domain mycompany.io --repo github.com/mycompany/db-operator</div>
         <div class="cmd">operator-sdk create api --group database --version v1 --kind Database --resource --controller</div>
 
+        <h3 id="reconcile-loop-semantics-controller-runtime">Reconcile Loop Semantics (controller-runtime)</h3>
+
+        <div class="card">
+            <p><strong>Kubebuilder vs Operator SDK:</strong> both scaffold Go operators on controller-runtime, and the Operator SDK's Go projects use Kubebuilder's layout under the hood. Operator SDK adds the Ansible and Helm operator types and Operator Lifecycle Manager (OLM) packaging. Either way you write one <code>Reconcile</code> function, and these rules decide whether it is correct:</p>
+            <ul>
+                <li><strong>Level-triggered, not edge-triggered:</strong> <code>Reconcile</code> gets only a name, never "what changed". Read the current object and the world, then converge. Events can be merged or missed, so never depend on seeing each one.</li>
+                <li><strong>Idempotent:</strong> running it twice in a row must change nothing the second time. Use create-or-update with deterministic names rather than "create if this is the first event".</li>
+                <li><strong>Requeue:</strong> return an error to retry with exponential backoff; return <code>RequeueAfter</code> to poll something external (a cloud database becoming ready). Return no error for a deleted object (not found).</li>
+                <li><strong>Owner references:</strong> set the custom resource as controller owner of what you create, so garbage collection deletes children with the parent and changes to children trigger a reconcile (<code>Owns()</code>).</li>
+                <li><strong>Status conditions:</strong> report through <code>status.conditions</code> (<code>Ready</code>, <code>Degraded</code>) with <code>observedGeneration</code>, using the status subresource, so users and tools such as kstatus can tell "applied" from "done".</li>
+                <li><strong>Finalizers</strong> only for cleanup outside the cluster (a cloud bucket, a DNS record); in-cluster children are handled by owner references.</li>
+            </ul>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">database_controller.go (sketch)</span>
+                <span class="tag tag-purple">controller-runtime</span>
+            </div>
+<pre>
+func (r *DatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+    var db dbv1.Database
+    if err := r.Get(ctx, req.NamespacedName, &amp;db); err != nil {
+        return ctrl.Result{}, client.IgnoreNotFound(err) // deleted: nothing to do
+    }
+
+    sts := &amp;appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: db.Name, Namespace: db.Namespace}}
+    _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
+        // Set selector, template and volumeClaimTemplates from db.Spec here
+        sts.Spec.Replicas = ptr.To(db.Spec.Replicas)
+        return controllerutil.SetControllerReference(&amp;db, sts, r.Scheme)
+    })
+    if err != nil {
+        return ctrl.Result{}, err // retried with backoff
+    }
+
+    meta.SetStatusCondition(&amp;db.Status.Conditions, metav1.Condition{
+        Type: "Ready", Status: metav1.ConditionTrue, Reason: "Reconciled",
+        ObservedGeneration: db.Generation,
+    })
+    if err := r.Status().Update(ctx, &amp;db); err != nil {
+        return ctrl.Result{}, err // a conflict here is normal: retry
+    }
+    return ctrl.Result{RequeueAfter: 10 * time.Minute}, nil // periodic drift check
+}
+</pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 6: Cluster Administration -->
         <!-- ============================================ -->
-        <h2>6. Cluster Administration</h2>
+        <h2 id="cluster-administration">6. Cluster Administration</h2>
 
-        <h3>Upgrade Process</h3>
+        <h3 id="upgrade-process">Upgrade Process</h3>
 
         <div class="card card-warning">
             <p><strong>Rules for Kubernetes upgrades:</strong></p>
             <ul>
-                <li>Only upgrade one minor version at a time (1.27 -> 1.28, not 1.27 -> 1.29)</li>
-                <li>Upgrade control plane first, then worker nodes</li>
-                <li>Check deprecation notices and API changes before upgrading</li>
+                <li>Upgrade the control plane one minor version at a time (1.37 -&gt; 1.38, not 1.36 -&gt; 1.38). 1.38 is the newest release (December 2026)</li>
+                <li>Upgrade control plane first, then worker nodes. Version skew: a kubelet may be up to 3 minor versions older than the API server but never newer, so nodes can trail for a while, but must catch up before the next control-plane upgrade would stretch the gap past 3</li>
+                <li>Check deprecated and removed APIs before upgrading, and remove feature gates the new release drops (1.38 removed the gates of a batch of long-GA features, so a kubelet or API server still passing them in <code>--feature-gates</code> fails to start)</li>
+                <li>The kubeadm packages on <code>pkgs.k8s.io</code> live in one repository per minor version: point the package manager at the v1.38 repository before installing the new kubeadm and kubelet</li>
                 <li>Test in staging environment first</li>
             </ul>
         </div>
+
+        <p>See <a href="cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a> for the full upgrade order, managed-cluster (EKS, GKE, AKS) upgrades, PDB planning and removed-API checks.</p>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -716,21 +790,29 @@ spec:
         <div class="point">
             <span class="point-num">2</span>
             <div class="point-content">
-                <span class="point-title">Control plane upgrade</span> - Upgrade kubeadm, then <code>kubeadm upgrade plan</code> / <code>kubeadm upgrade apply v1.28.0</code>
+                <span class="point-title">First control-plane node</span> - Upgrade the kubeadm package, run <code>kubeadm upgrade plan</code>, then <code>kubeadm upgrade apply v1.38.0</code>. Then drain the node, upgrade the kubelet and kubectl packages, run <code>systemctl daemon-reload &amp;&amp; systemctl restart kubelet</code>, and uncordon
             </div>
         </div>
         <div class="point">
             <span class="point-num">3</span>
             <div class="point-content">
-                <span class="point-title">Worker nodes</span> - Cordon, drain, upgrade kubelet and kubeadm, uncordon (one node at a time)
+                <span class="point-title">Other control-plane nodes</span> - Same steps, but run <code>kubeadm upgrade node</code> instead of <code>kubeadm upgrade apply</code> (apply runs only once per cluster)
+            </div>
+        </div>
+        <div class="point">
+            <span class="point-num">4</span>
+            <div class="point-content">
+                <span class="point-title">Worker nodes</span> (one at a time, or in small batches) - Upgrade the kubeadm package, run <code>kubeadm upgrade node</code>, drain the node, upgrade the kubelet and kubectl packages, <code>systemctl daemon-reload &amp;&amp; systemctl restart kubelet</code>, then uncordon
             </div>
         </div>
 
-        <h3>etcd Backup & Restore</h3>
+        <h3 id="etcd-backup-restore">etcd Backup & Restore</h3>
 
-        <div class="cmd">ETCDCTL_API=3 etcdctl snapshot save /backup/etcd-snapshot-$(date +%Y%m%d).db --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key</div>
+        <div class="cmd">ETCDCTL_API=3 etcdctl snapshot save /backup/etcd-snapshot.db --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key</div>
 
         <div class="cmd">etcdutl snapshot status /backup/etcd-snapshot.db --write-out=table</div>
+
+        <p>The save, status and restore commands use the same file. When you schedule backups, add a date to the name (for example <code>etcd-snapshot-20261221.db</code>) and pass that same name to status and restore.</p>
 
         <div class="code-block">
             <div class="code-header">
@@ -758,7 +840,7 @@ mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/
 </pre>
         </div>
 
-        <h3>Node Maintenance</h3>
+        <h3 id="node-maintenance">Node Maintenance</h3>
 
         <div class="cmd">kubectl cordon node-3                # Mark unschedulable (no new pods)</div>
         <div class="cmd">kubectl drain node-3 --ignore-daemonsets --delete-emptydir-data --grace-period=60</div>
@@ -778,13 +860,24 @@ mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/
         <!-- ============================================ -->
         <!-- SECTION 7: Helm -->
         <!-- ============================================ -->
-        <h2>7. Helm</h2>
+        <h2 id="helm">7. Helm</h2>
 
         <div class="card card-info">
             <p>Helm is the package manager for Kubernetes. Charts are collections of templated manifests with configurable values, enabling reusable, versioned deployments.</p>
         </div>
 
-        <h3>Chart Structure</h3>
+        <div class="card card-warning">
+            <p><strong>Helm 4 is current; Helm 3 is end of life.</strong> Helm 4.0 went GA in November 2025; the current release is v4.3.3 (December 2026), which supports Kubernetes 1.34 to 1.37. Helm 3 had its last feature release in September 2026 and gets security patches only until February 2027 (last 3.x: v3.22.2). Existing v2 charts (<code>apiVersion: v2</code> in Chart.yaml) work unchanged in Helm 4. What changes for users:</p>
+            <ul>
+                <li><strong>Server-side apply</strong> is the default for new releases. Upgrades and rollbacks keep the release's previous method, so releases created by Helm 3 stay on client-side apply unless you pass <code>--server-side</code>.</li>
+                <li><strong>Waiting:</strong> without <code>--wait</code>, Helm waits only for hooks (<code>hookOnly</code>). <code>--wait</code> alone uses the kstatus-based <code>watcher</code> strategy; <code>legacy</code> keeps the Helm 3 checks.</li>
+                <li><strong>Renamed flags:</strong> <code>--atomic</code> is now <code>--rollback-on-failure</code> and <code>--force</code> is <code>--force-replace</code>. The old names still work but print a deprecation warning.</li>
+                <li><strong>Plugins:</strong> an optional WebAssembly plugin runtime, and post-renderers are now plugins: <code>--post-renderer</code> takes a plugin name, not a path to an executable.</li>
+                <li><strong>OCI:</strong> install by digest (<code>oci://registry.example.com/charts/app@sha256:...</code>); <code>helm registry login</code> takes only the registry domain.</li>
+            </ul>
+        </div>
+
+        <h3 id="chart-structure">Chart Structure</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -807,7 +900,7 @@ mychart/
 </pre>
         </div>
 
-        <h3>values.yaml Example</h3>
+        <h3 id="values-yaml-example">values.yaml Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -828,7 +921,7 @@ service:
 
 ingress:
   enabled: true
-  className: nginx
+  className: traefik           # Any maintained controller; community ingress-nginx is retired
   hosts:
   - host: app.example.com
     paths:
@@ -855,31 +948,94 @@ autoscaling:
 </pre>
         </div>
 
-        <h3>Common Helm Commands</h3>
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
 
-        <div class="cmd">helm repo add bitnami https://charts.bitnami.com/bitnami</div>
+        <h3 id="common-helm-commands">Common Helm Commands</h3>
+
+        <div class="card card-info">
+            <p><strong>Pick maintained chart sources.</strong> Bitnami withdrew its free versioned images in August 2025, and its charts now default to images that need a paid subscription, so do not copy older <code>charts.bitnami.com</code> examples. Use the project's own chart repository or OCI registry (prometheus-community, jetstack, the CNCF projects) or an operator.</p>
+        </div>
+
+        <div class="cmd">helm version                                   # v4.3.3 as of December 2026</div>
+        <div class="cmd">helm repo add prometheus-community https://prometheus-community.github.io/helm-charts</div>
         <div class="cmd">helm repo update</div>
-        <div class="cmd">helm search repo nginx</div>
-        <div class="cmd">helm install my-release bitnami/nginx -f custom-values.yaml -n production</div>
-        <div class="cmd">helm upgrade my-release bitnami/nginx --set replicaCount=5 -n production</div>
-        <div class="cmd">helm rollback my-release 2 -n production    # Roll back to revision 2</div>
-        <div class="cmd">helm history my-release -n production        # View revision history</div>
+        <div class="cmd">helm search repo prometheus-community/kube-prometheus-stack --versions</div>
+        <div class="cmd">helm install monitoring prometheus-community/kube-prometheus-stack --version 96.9.1 -f custom-values.yaml -n monitoring --create-namespace</div>
+        <div class="cmd">helm upgrade monitoring prometheus-community/kube-prometheus-stack --version 96.9.1 -f custom-values.yaml --set alertmanager.alertmanagerSpec.replicas=2 -n monitoring</div>
+        <div class="cmd">helm rollback monitoring 2 -n monitoring      # Roll back to revision 2</div>
+        <div class="cmd">helm history monitoring -n monitoring          # View revision history</div>
         <div class="cmd">helm template my-release ./mychart -f values.yaml    # Render without installing</div>
-        <div class="cmd">helm uninstall my-release -n production</div>
+        <div class="cmd">helm uninstall monitoring -n monitoring</div>
+        <div class="cmd">helm install my-release oci://registry.example.com/charts/mychart --version 0.1.0 -n production    # OCI: no repo add needed</div>
 
-        <h3>Creating a Chart</h3>
+        <p>Pin <code>--version</code> on every install and upgrade: without it Helm takes the newest chart, which can be a new major. Pass the same <code>-f</code> files on every upgrade too: <code>helm upgrade</code> starts from the chart's defaults plus what you pass, so values from an earlier <code>-f</code> are dropped unless you repeat them (or use <code>--reuse-values</code>).</p>
+
+        <h3 id="creating-a-chart">Creating a Chart</h3>
 
         <div class="cmd">helm create mychart                           # Scaffold a new chart</div>
         <div class="cmd">helm lint mychart                              # Validate chart</div>
         <div class="cmd">helm package mychart                           # Package into .tgz</div>
         <div class="cmd">helm push mychart-0.1.0.tgz oci://registry.example.com/charts</div>
 
+        <h3 id="helm-4-in-practice-provenance-safe-upgrades-hooks">Helm 4 in Practice: Provenance, Safe Upgrades, Hooks</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Charts you can trust</h4>
+                <ul>
+                    <li><strong>OCI registries</strong> are the usual way to publish charts: <code>helm push</code>, then install by version or by digest (Helm refuses a chart whose digest does not match).</li>
+                    <li><strong>Provenance:</strong> <code>helm package --sign</code> writes a <code>.prov</code> file next to the chart; <code>helm verify</code> or <code>helm install --verify</code> checks it against your keyring.</li>
+                    <li>For charts in OCI registries many teams sign with cosign instead; see <a href="../devops/supply-chain-security.html">Supply-Chain Security</a>.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Upgrades that fail safely</h4>
+                <ul>
+                    <li>Preview first: <code>helm upgrade ... --dry-run=server</code> renders and validates against the API server, and the helm-diff plugin (<code>helm diff upgrade ...</code>) shows a diff against the live release.</li>
+                    <li><code>--rollback-on-failure</code> (formerly <code>--atomic</code>) rolls back if the upgrade fails and turns on <code>--wait=watcher</code>, so readiness counts as part of success.</li>
+                    <li>Set <code>--timeout</code> longer than your slowest rollout (default 5m).</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="cmd">helm package --sign --key 'ci@example.com' --keyring ./secring.gpg mychart</div>
+        <div class="cmd">helm verify mychart-0.1.0.tgz --keyring ./pubring.gpg</div>
+        <div class="cmd">helm upgrade --install web ./mychart --version 0.1.0 -f values-prod.yaml -n production --rollback-on-failure --timeout 10m</div>
+
+        <p><strong>Hook ordering:</strong> for each hook event (<code>pre-install</code>, <code>pre-upgrade</code>, <code>post-upgrade</code> and so on) Helm sorts hooks by <code>helm.sh/hook-weight</code> (ascending; weights are integers written as strings, negatives allowed), then by kind and name, and waits for each hook Job to finish before the next. A failed hook fails the release. The default delete policy is <code>before-hook-creation</code>, which removes the previous run's Job before creating the new one.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">templates/migrate-job.yaml</span>
+                <span class="tag tag-orange">Helm hook</span>
+            </div>
+<pre>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "{{ .Release.Name }}-migrate"
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"                 # Runs before hooks with higher weights
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        command: ["./migrate", "--direction=up"]
+</pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 8: Init Containers & Sidecars -->
         <!-- ============================================ -->
-        <h2>8. Init Containers & Sidecars</h2>
+        <h2 id="init-containers-sidecars">8. Init Containers & Sidecars</h2>
 
-        <h3>Init Containers</h3>
+        <h3 id="init-containers">Init Containers</h3>
 
         <div class="card card-info">
             <p>Init containers run <strong>before</strong> app containers start. They run sequentially (one at a time), must complete successfully, and are useful for setup tasks.</p>
@@ -899,7 +1055,7 @@ spec:
   initContainers:
   # Wait for database to be ready
   - name: wait-for-db
-    image: busybox:1.36
+    image: busybox:1.38
     command: ['sh', '-c', 'until nc -z postgres-svc 5432; do echo waiting for db; sleep 2; done']
   # Run database migrations
   - name: run-migrations
@@ -913,7 +1069,7 @@ spec:
           key: url
   # Download configuration from remote
   - name: fetch-config
-    image: curlimages/curl:8.4.0
+    image: curlimages/curl:8.24.0
     command: ['sh', '-c', 'curl -o /config/app.yaml https://config-server/app.yaml']
     volumeMounts:
     - name: config-volume
@@ -930,7 +1086,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Sidecar Containers</h3>
+        <h3 id="sidecar-containers">Sidecar Containers</h3>
 
         <div class="card card-info">
             <p>Sidecar containers run alongside the main container for the lifetime of the pod. Native sidecar support (alpha in 1.28 behind a feature gate, enabled by default from 1.29, GA in 1.33) works via <code>restartPolicy: Always</code> in initContainers (ensures sidecars start before and stop after main containers).</p>
@@ -950,7 +1106,7 @@ spec:
   # Native sidecar (on by default K8s 1.29+, GA 1.33) - starts before main, stops after main
   initContainers:
   - name: log-shipper
-    image: fluent-bit:2.2
+    image: fluent/fluent-bit:5.2.2
     restartPolicy: Always      # Makes it a native sidecar
     volumeMounts:
     - name: log-volume
@@ -966,7 +1122,7 @@ spec:
       mountPath: /var/log/app
   # Traditional sidecar - runs as regular container
   - name: envoy-proxy
-    image: envoyproxy/envoy:v1.28
+    image: envoyproxy/envoy:v1.40.2
     ports:
     - containerPort: 9901
     volumeMounts:
@@ -974,7 +1130,7 @@ spec:
       mountPath: /etc/envoy
   # Monitoring sidecar
   - name: metrics-exporter
-    image: prom/statsd-exporter:v0.26
+    image: prom/statsd-exporter:v0.31.0
     ports:
     - containerPort: 9102
   volumes:
@@ -986,7 +1142,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Common Sidecar Patterns</h3>
+        <h3 id="common-sidecar-patterns">Common Sidecar Patterns</h3>
 
         <div class="grid-2">
             <div class="card">
@@ -1010,7 +1166,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 9: Pod Disruption Budgets -->
         <!-- ============================================ -->
-        <h2>9. Pod Disruption Budgets (PDB)</h2>
+        <h2 id="pod-disruption-budgets-pdb">9. Pod Disruption Budgets (PDB)</h2>
 
         <div class="card card-info">
             <p>PDBs limit the number of pods that can be voluntarily disrupted at any time. They protect availability during node drains, cluster upgrades, and autoscaler scale-downs.</p>
@@ -1057,8 +1213,9 @@ spec:
   selector:
     matchLabels:
       app: worker
-  # K8s 1.27+: Unhealthy pod eviction policy
-  unhealthyPodEvictionPolicy: AlwaysAllow  # Allow evicting unhealthy pods
+  # Unhealthy pod eviction policy (GA in 1.31). Default IfHealthyBudget;
+  # AlwaysAllow lets drains evict Running-but-not-Ready pods (e.g. CrashLoopBackOff)
+  unhealthyPodEvictionPolicy: AlwaysAllow
 </pre>
         </div>
 
@@ -1068,7 +1225,8 @@ spec:
                 <li><code>kubectl drain</code> respects PDBs - it will wait if evicting a pod would violate the budget</li>
                 <li>If PDB cannot be satisfied, drain hangs (use <code>--timeout</code> to limit waiting)</li>
                 <li>PDBs do NOT protect against involuntary disruptions (node crash, OOM kill)</li>
-                <li>Cluster Autoscaler also respects PDBs before removing a node</li>
+                <li>Every caller of the Eviction API respects PDBs: <code>kubectl drain</code>, Cluster Autoscaler, Karpenter and the descheduler</li>
+                <li>PDBs do NOT limit a Deployment's rolling update (<code>maxUnavailable</code> in the Deployment strategy does) or a direct <code>kubectl delete pod</code>, which skips the Eviction API</li>
                 <li>Common mistake: setting <code>minAvailable</code> equal to <code>replicas</code> - makes draining impossible</li>
             </ul>
         </div>
@@ -1076,7 +1234,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 10: Finalizers -->
         <!-- ============================================ -->
-        <h2>10. Finalizers</h2>
+        <h2 id="finalizers">10. Finalizers</h2>
 
         <div class="card card-info">
             <p>Finalizers are keys on resources that signal pre-delete hooks. When a resource with finalizers is deleted, it enters a "Terminating" state and waits until all finalizers are removed by their controllers before actual deletion.</p>
@@ -1109,11 +1267,19 @@ spec:
 </pre>
         </div>
 
-        <h3>Fixing Stuck Deletion (Finalizer Issues)</h3>
+        <h3 id="fixing-stuck-deletion-finalizer-issues">Fixing Stuck Deletion (Finalizer Issues)</h3>
 
         <div class="card card-warning">
             <p><strong>Symptom:</strong> Resource stuck in "Terminating" state indefinitely. Usually because the controller responsible for removing the finalizer is not running or has a bug.</p>
         </div>
+
+        <p>For a namespace, first find out <em>why</em> it is stuck. The namespace controller records it in <code>status.conditions</code>, and the most common cause is an aggregated API (an APIService such as <code>v1.metrics.k8s.io</code>) that is unavailable: the controller cannot list that API's resources, so it cannot finish cleanup. Fix or delete the broken APIService and the namespace usually finishes on its own.</p>
+
+        <div class="cmd">kubectl get namespace stuck-namespace -o jsonpath='{.status.conditions}' | jq .</div>
+        <div class="cmd">kubectl get apiservice | grep False</div>
+        <div class="cmd">kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n stuck-namespace</div>
+
+        <p>Only if the cause cannot be fixed, clear the finalizer as a last resort:</p>
 
         <div class="cmd">kubectl get namespace stuck-namespace -o json | jq '.spec.finalizers'</div>
         <div class="cmd">kubectl get namespace stuck-namespace -o json | jq '.spec.finalizers = []' | kubectl replace --raw "/api/v1/namespaces/stuck-namespace/finalize" -f -</div>
@@ -1143,13 +1309,13 @@ kubectl replace --raw "/api/v1/namespaces/stuck-ns/finalize" -f /tmp/ns.json
         <!-- ============================================ -->
         <!-- SECTION 11: Gateway API -->
         <!-- ============================================ -->
-        <h2>11. Gateway API</h2>
+        <h2 id="gateway-api">11. Gateway API</h2>
 
         <div class="card card-info">
             <p>The Gateway API is the next-generation replacement for Ingress. It provides more expressive, extensible, and role-oriented traffic routing with better separation of concerns.</p>
         </div>
 
-        <h3>Gateway API vs Ingress</h3>
+        <h3 id="gateway-api-vs-ingress">Gateway API vs Ingress</h3>
 
         <table>
             <tr><th>Aspect</th><th>Ingress</th><th>Gateway API</th></tr>
@@ -1162,7 +1328,7 @@ kubectl replace --raw "/api/v1/namespaces/stuck-ns/finalize" -f /tmp/ns.json
             <tr><td>Status</td><td>Limited status reporting</td><td>Rich status conditions per route</td></tr>
         </table>
 
-        <h3>Gateway API Resources</h3>
+        <h3 id="gateway-api-resources">Gateway API Resources</h3>
 
         <div class="diagram">
             <div class="diagram-label">Gateway API Resource Model</div>
@@ -1262,9 +1428,15 @@ spec:
     - name: web-app-canary
       port: 80
       weight: 10
-  # Header-based routing (A/B test)
+  # Header-based routing (A/B test). It repeats path /api on purpose: a longer
+  # path prefix outranks header matches, so without it beta users calling /api
+  # would hit the 90/10 rule above. With equal paths, the rule with more header
+  # matches wins.
   - matches:
-    - headers:
+    - path:
+        type: PathPrefix
+        value: /api
+      headers:
       - name: x-beta-user
         value: "true"
     backendRefs:
@@ -1277,33 +1449,91 @@ spec:
 </pre>
         </div>
 
+        <p><strong>Match precedence:</strong> across all routes attached to a listener, the implementation picks the match with an Exact path first, then the longest PathPrefix, then a method match, then the most header matches, then the most query-parameter matches. Remaining ties go to the oldest route, then to the first rule in list order. Write A/B and canary rules with that order in mind.</p>
+
+        <h3 id="gateway-api-v1-7-what-is-standard-migration-mesh">Gateway API v1.7: What Is Standard, Migration, Mesh</h3>
+
+        <div class="card card-info">
+            <p>As of December 2026 the current release is <strong>v1.7.1</strong>. Gateway API ships as CRDs, separately from Kubernetes, in a Standard and an Experimental channel. The Standard channel holds GatewayClass, Gateway, HTTPRoute, GRPCRoute, ReferenceGrant, BackendTLSPolicy (TLS from the gateway to the backend), ListenerSet (lets app teams add listeners to a shared Gateway) and the TLSRoute, TCPRoute and UDPRoute kinds. HTTPRoute timeouts and retries (retries reached Standard in 1.7.0) are "Extended" features: check that your implementation supports them.</p>
+        </div>
+
+        <div class="cmd">kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml</div>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Migrating from Ingress</h4>
+                <p><code>ingress2gateway</code> (kubernetes-sigs) reads Ingress objects from the cluster or from files and prints equivalent Gateway and HTTPRoute manifests. It understands provider annotations for ingress-nginx, Kong, Traefik, Istio, Cilium, GCE and others. Review the output: annotations with no Gateway API equivalent are reported, not translated.</p>
+            </div>
+            <div class="card">
+                <h4>Mesh routing (GAMMA)</h4>
+                <p>For east-west traffic, an HTTPRoute's <code>parentRefs</code> points at a <strong>Service</strong> instead of a Gateway. The mesh (Istio, Linkerd, Cilium) then applies the route to every call to that Service, so one API covers both ingress and in-mesh canaries.</p>
+            </div>
+        </div>
+
+        <div class="cmd">ingress2gateway print --providers=ingress-nginx --input-file ingress.yaml &gt; gateway-resources.yaml</div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">mesh-route.yaml</span>
+                <span class="tag tag-blue">GAMMA</span>
+            </div>
+<pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: reviews-canary
+  namespace: production
+spec:
+  parentRefs:
+  - group: ""              # Core API group: this route attaches to a Service
+    kind: Service
+    name: reviews
+    port: 9080
+  rules:
+  - backendRefs:
+    - name: reviews-v1
+      port: 9080
+      weight: 90
+    - name: reviews-v2
+      port: 9080
+      weight: 10
+    timeouts:
+      request: 10s
+    retry:                 # Extended support: check your implementation
+      attempts: 2
+      backoff: 100ms
+      codes: [502, 503]
+</pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 12: Service Mesh -->
         <!-- ============================================ -->
-        <h2>12. Service Mesh</h2>
+        <h2 id="service-mesh">12. Service Mesh</h2>
 
         <div class="card card-info">
             <p>A service mesh is a dedicated infrastructure layer for managing service-to-service communication. It provides traffic management, security (mTLS), and observability without application code changes.</p>
         </div>
 
-        <h3>Istio Architecture</h3>
+        <h3 id="istio-architecture">Istio Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">Istio Service Mesh Architecture</div>
 <pre>
- +--Control Plane (istiod)--------------------------------------------+
- |                                                                     |
- |  +--Pilot---------+  +--Citadel------+  +--Galley---------+        |
- |  | Config &amp;       |  | Certificate   |  | Config           |        |
- |  | Service        |  | Authority     |  | Validation       |        |
- |  | Discovery      |  | (mTLS certs)  |  | &amp; Distribution  |        |
- |  +-------+--------+  +-------+-------+  +--------+---------+       |
- |          |                    |                   |                  |
- +----------|--------------------|--------------------|------------------+
-            |                    |                   |
-            |  xDS (config push) |                   |
-            |                    |                   |
- +--Data Plane (per-pod sidecars)-----------------------------------+
+ +--Control Plane: istiod (one binary since Istio 1.5)--------------+
+ |                                                                   |
+ |  +--xDS server-------+  +--Certificate------+  +--Webhooks-----+  |
+ |  | Watches Services, |  | authority         |  | Config        |  |
+ |  | endpoints, Istio  |  | Issues workload   |  | validation,   |  |
+ |  | and Gateway API   |  | certs for mTLS    |  | sidecar       |  |
+ |  | config            |  | (SPIFFE IDs)      |  | injection     |  |
+ |  +---------+---------+  +---------+---------+  +---------------+  |
+ |            |                      |                               |
+ +------------|----------------------|-------------------------------+
+              |                      |
+              | xDS config push      | certificates (SDS)
+              |                      |
+ +--Data Plane, sidecar mode (one Envoy per pod)--------------------+
  |                                                                   |
  |  +--Pod A--------------------------+   +--Pod B-----------------+ |
  |  |                                 |   |                        | |
@@ -1324,7 +1554,12 @@ spec:
               | Prometheus / Grafana |       | Jaeger / Zipkin       |
               +----------------------+       +-----------------------+
 
- What the sidecar provides:
+ Ambient mode (GA since Istio 1.24) replaces the per-pod sidecar:
+ - ztunnel: one per node (DaemonSet), L4 only: mTLS, L4 policy, telemetry
+ - waypoint proxy: optional Envoy Deployment per namespace or service
+   for L7 features (routing, retries, L7 policy)
+
+ What the data plane provides:
  - mTLS encryption between all services (automatic)
  - Traffic routing (canary, blue/green, fault injection)
  - Retries, timeouts, circuit breaking
@@ -1334,13 +1569,15 @@ spec:
 </pre>
         </div>
 
-        <h3>Istio vs Linkerd Comparison</h3>
+        <h3 id="istio-vs-linkerd-comparison">Istio vs Linkerd Comparison</h3>
 
         <table>
             <tr><th>Aspect</th><th>Istio</th><th>Linkerd</th></tr>
             <tr><td>Proxy</td><td>Envoy (C++, feature-rich)</td><td>linkerd2-proxy (Rust, lightweight)</td></tr>
-            <tr><td>Performance overhead</td><td>Higher (~3-5ms p99 latency)</td><td>Lower (~1ms p99 latency)</td></tr>
-            <tr><td>Resource usage</td><td>~50MB per sidecar</td><td>~10MB per sidecar</td></tr>
+            <tr><td>Performance overhead</td><td>Higher in sidecar mode; ambient mode cuts it for L4-only traffic</td><td>Usually lower: a small Rust proxy per pod</td></tr>
+            <tr><td>Resource usage</td><td>Higher per sidecar (Envoy); measure with your own traffic</td><td>Lower per proxy; measure with your own traffic</td></tr>
+            <tr><td>Data plane modes</td><td>Sidecar or ambient (ztunnel + waypoint)</td><td>Sidecar only</td></tr>
+            <tr><td>Release model (Dec 2026)</td><td>Open-source stable releases (1.32 current), each supported about 6 months</td><td>Open source ships edge releases only (since February 2024); stable builds come from vendors such as Buoyant</td></tr>
             <tr><td>Complexity</td><td>High (many CRDs, steep learning curve)</td><td>Low (simple, opinionated)</td></tr>
             <tr><td>Features</td><td>Extensive (L7 routing, Wasm extensibility)</td><td>Core features (mTLS, retries, observability)</td></tr>
             <tr><td>Multi-cluster</td><td>Full support</td><td>Supported</td></tr>
@@ -1348,10 +1585,12 @@ spec:
             <tr><td>Best for</td><td>Complex requirements, advanced traffic mgmt</td><td>Simplicity, performance-sensitive</td></tr>
         </table>
 
+        <p>Latency and memory figures vary by version, configuration and load, so published benchmarks are only a starting point: measure with your own traffic before you choose.</p>
+
         <div class="card">
             <h4>Alternatives to Sidecars</h4>
             <ul>
-                <li><strong>Cilium Service Mesh</strong> - Uses eBPF instead of sidecars. No extra pods, lower resource overhead, kernel-level networking.</li>
+                <li><strong>Cilium Service Mesh</strong> - Uses eBPF instead of per-pod sidecars. L3/L4 runs in the kernel; L7 features go through a per-node Envoy (cilium-envoy), so there are no sidecars, but there are extra per-node pods.</li>
                 <li><strong>Istio Ambient Mode</strong> - Sidecar-less Istio using per-node ztunnel (L4) and optional waypoint proxies (L7).</li>
                 <li><strong>Gateway API</strong> - For teams that only need traffic routing without full mesh features.</li>
             </ul>
@@ -1360,10 +1599,10 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 13: Interview Q&A -->
         <!-- ============================================ -->
-        <h2>13. Interview Q&A</h2>
+        <h2 id="interview-q-a">13. Interview Q&A</h2>
 
         <div class="qa">
-            <p class="q">Q: Compare rolling update, blue/green, and canary deployment strategies. When would you use each?</p>
+            <div class="q">Q1: Compare rolling update, blue/green, and canary deployment strategies. When would you use each?</div>
             <div class="a">
                 <p><strong>Rolling Update:</strong> Default K8s strategy. Gradually replaces pods. Pros: zero downtime, simple, built-in. Cons: both versions serve traffic simultaneously, slow rollback (must re-roll).</p>
                 <p><strong>Blue/Green:</strong> Two full environments, switch traffic instantly. Pros: instant rollback (switch back), no mixed versions. Cons: 2x resources during deployment, requires external switching mechanism.</p>
@@ -1371,14 +1610,14 @@ spec:
                 <p><strong>When to use:</strong></p>
                 <ul>
                     <li>Rolling update: most stateless services, simple apps</li>
-                    <li>Blue/Green: critical services needing instant rollback, database migrations that are hard to roll back</li>
-                    <li>Canary: high-traffic services where you need to validate with real traffic before full rollout</li>
+                    <li>Blue/Green: critical services needing instant rollback (blue and green usually share one database, so switching back does not undo a schema change: migrations must stay backward-compatible, using expand/contract, whatever the strategy)</li>
+                    <li>Canary: high-traffic services where you need to validate with real traffic before full rollout; automate promotion and rollback with Argo Rollouts or Flagger</li>
                 </ul>
             </div>
         </div>
 
         <div class="qa">
-            <p class="q">Q: What is a CRD and how does it differ from an Operator?</p>
+            <div class="q">Q2: What is a CRD and how does it differ from an Operator?</div>
             <div class="a">
                 <p><strong>CRD (Custom Resource Definition):</strong> Extends the Kubernetes API with a new resource type. It only defines the schema - what the resource looks like. By itself, a CRD does nothing when you create instances of it.</p>
                 <p><strong>Operator:</strong> A CRD + a custom controller that watches for instances of that CRD and takes action. The controller implements the reconciliation logic (the "operational knowledge").</p>
@@ -1387,7 +1626,7 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: How would you back up and restore an etcd cluster?</p>
+            <div class="q">Q3: How would you back up and restore an etcd cluster?</div>
             <div class="a">
                 <p><strong>Backup:</strong></p>
                 <ol>
@@ -1409,18 +1648,19 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: What is a Pod Disruption Budget and why is it important?</p>
+            <div class="q">Q4: What is a Pod Disruption Budget and why is it important?</div>
             <div class="a">
                 <p>A <strong>PDB</strong> limits voluntary disruptions to ensure minimum availability during:</p>
                 <ul>
                     <li>Node drains (maintenance, upgrades)</li>
                     <li>Cluster autoscaler removing underutilized nodes</li>
-                    <li>Voluntary evictions by admission controllers</li>
+                    <li>Any other Eviction API caller (Karpenter consolidation, the descheduler)</li>
                 </ul>
                 <p><strong>Key points:</strong></p>
                 <ul>
                     <li>Use <code>minAvailable</code> or <code>maxUnavailable</code> (not both)</li>
                     <li>PDBs do NOT protect against involuntary disruptions (node crash, OOM)</li>
+                    <li>PDBs do NOT limit Deployment rolling updates (the strategy's <code>maxUnavailable</code> does) or a direct <code>kubectl delete pod</code></li>
                     <li>Setting minAvailable = replicas makes draining impossible - avoid this</li>
                     <li>Best practice: <code>maxUnavailable: 1</code> for most services</li>
                 </ul>
@@ -1428,7 +1668,7 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: Explain the difference between init containers and sidecar containers.</p>
+            <div class="q">Q5: Explain the difference between init containers and sidecar containers.</div>
             <div class="a">
                 <p><strong>Init containers:</strong></p>
                 <ul>
@@ -1448,7 +1688,7 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: What is the Gateway API and why is it replacing Ingress?</p>
+            <div class="q">Q6: What is the Gateway API and why is it replacing Ingress?</div>
             <div class="a">
                 <p><strong>Gateway API</strong> is the next-generation Kubernetes traffic routing API that addresses Ingress limitations:</p>
                 <ul>
@@ -1457,12 +1697,14 @@ spec:
                     <li><strong>Protocol support:</strong> HTTP, gRPC, TCP, UDP, TLS - not just HTTP.</li>
                     <li><strong>Portability:</strong> Standard API means switching implementations (Istio, Envoy Gateway, nginx) without rewriting manifests.</li>
                     <li><strong>Cross-namespace:</strong> Routes in app namespaces can attach to Gateways in infra namespaces.</li>
+                    <li><strong>Mesh too:</strong> through GAMMA, the same HTTPRoute can attach to a Service for east-west traffic.</li>
                 </ul>
+                <p>The push to migrate grew in 2026: the community Ingress NGINX controller was retired in March 2026, and <code>ingress2gateway</code> converts existing Ingress objects. The Ingress API itself is frozen but not removed.</p>
             </div>
         </div>
 
         <div class="qa">
-            <p class="q">Q: When would you choose Calico vs Cilium as a CNI?</p>
+            <div class="q">Q7: When would you choose Calico vs Cilium as a CNI?</div>
             <div class="a">
                 <p><strong>Choose Calico when:</strong></p>
                 <ul>
@@ -1483,9 +1725,9 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: What is a Helm chart and how do you handle secrets in Helm?</p>
+            <div class="q">Q8: What is a Helm chart and how do you handle secrets in Helm?</div>
             <div class="a">
-                <p><strong>Helm chart:</strong> A package of pre-configured Kubernetes resources with templating (Go templates). Charts have a <code>values.yaml</code> for customization, enabling reuse across environments.</p>
+                <p><strong>Helm chart:</strong> A package of pre-configured Kubernetes resources with templating (Go templates). Charts have a <code>values.yaml</code> for customization, enabling reuse across environments. As of December 2026 Helm 4 is current (server-side apply by default for new releases, OCI distribution, Wasm plugins); Helm 3 is end of life.</p>
                 <p><strong>Handling secrets:</strong></p>
                 <ul>
                     <li><strong>helm-secrets plugin</strong> - Encrypts values files with SOPS/age/GPG; decrypts at install time</li>
@@ -1497,7 +1739,7 @@ spec:
         </div>
 
         <div class="qa">
-            <p class="q">Q: What are finalizers and how do you debug a resource stuck in Terminating state?</p>
+            <div class="q">Q9: What are finalizers and how do you debug a resource stuck in Terminating state?</div>
             <div class="a">
                 <p><strong>Finalizers</strong> are keys in <code>metadata.finalizers</code> that prevent resource deletion until the responsible controller performs cleanup and removes its finalizer.</p>
                 <p><strong>Debugging stuck Terminating:</strong></p>
@@ -1508,7 +1750,7 @@ spec:
                     <li>Check controller logs for errors during cleanup</li>
                     <li><strong>Last resort:</strong> Patch to remove finalizers manually (after verifying cleanup is done or not needed)</li>
                 </ol>
-                <p><strong>Common causes:</strong> Deleted CRD before deleting instances, operator uninstalled while resources exist, webhook failure blocking finalizer removal.</p>
+                <p><strong>Common causes:</strong> Deleted CRD before deleting instances, operator uninstalled while resources exist, webhook failure blocking finalizer removal. For a <strong>namespace</strong> stuck in Terminating, the top cause is an unavailable aggregated API: check <code>status.conditions</code> on the namespace and <code>kubectl get apiservice</code> for entries that show <code>False</code> (for example metrics-server down).</p>
             </div>
         </div>
 

@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Architecture | K8s/DevOps/SRE</title>
+    <title>Kubernetes Architecture - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes architecture: API server, etcd, scheduler, controllers, kubelet, kube-proxy modes, runtimes and request flow, with interview Q&amp;A and troubleshooting.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/architecture.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Architecture">
+    <meta property="og:description" content="Kubernetes architecture: API server, etcd, scheduler, controllers, kubelet, kube-proxy modes, runtimes and request flow, with interview Q&amp;A and troubleshooting.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/architecture.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,18 +21,17 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Kubernetes Architecture
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Architecture</span></nav>
 
     <h1>Kubernetes Architecture</h1>
     <p class="subtitle">Deep dive into the components, communication patterns, and design decisions that make Kubernetes work as a distributed container orchestration platform.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · etcd 3.6 · containerd 2.4</p>
 
     <!-- ============================================================ -->
     <!-- CLUSTER ARCHITECTURE DIAGRAM -->
     <!-- ============================================================ -->
 
-    <h2>Cluster Architecture Overview</h2>
+    <h2 id="cluster-architecture-overview">Cluster Architecture Overview</h2>
 
     <p>A Kubernetes cluster consists of a <strong>Control Plane</strong> (the brain) and one or more <strong>Worker Nodes</strong> (the muscle). The Control Plane makes global decisions about the cluster, while Worker Nodes run the actual application workloads.</p>
 
@@ -34,7 +42,7 @@
 │                                    KUBERNETES CLUSTER                                        │
 │                                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────────────────────┐    │
-│  │                              CONTROL PLANE (Master)                                  │    │
+│  │                              CONTROL PLANE                                           │    │
 │  │                                                                                     │    │
 │  │   ┌──────────────┐   ┌──────────────┐   ┌───────────────┐   ┌──────────────────┐   │    │
 │  │   │              │   │              │   │               │   │                  │   │    │
@@ -45,7 +53,7 @@
 │  │   │              │   │              │   │    ment)       │   │                  │   │    │
 │  │   └──────┬───────┘   └──────┬───────┘   └───────┬───────┘   └────────┬─────────┘   │    │
 │  │          │                  │                   │                    │              │    │
-│  │          │     ALL COMPONENTS COMMUNICATE VIA API SERVER             │              │    │
+│  │          │     OTHER COMPONENTS TALK ONLY TO API SERVER              │              │    │
 │  │          └──────────────────┴───────────────────┴────────────────────┘              │    │
 │  └───────────────────────────────────────┬─────────────────────────────────────────────┘    │
 │                                          │                                                  │
@@ -96,11 +104,11 @@
     <!-- CONTROL PLANE COMPONENTS -->
     <!-- ============================================================ -->
 
-    <h2>Control Plane Components</h2>
+    <h2 id="control-plane-components">Control Plane Components</h2>
 
     <p>The Control Plane is responsible for maintaining the desired state of the cluster. It makes scheduling decisions, detects and responds to cluster events, and provides the API that all other components interact with.</p>
 
-    <h3>kube-apiserver</h3>
+    <h3 id="kube-apiserver">kube-apiserver</h3>
     <div class="card card-info">
         <p>The API server is the front door to the Kubernetes control plane. Every interaction with the cluster -- whether from kubectl, other control plane components, or kubelets -- goes through the API server.</p>
     </div>
@@ -108,7 +116,7 @@
     <div class="point">
         <div class="point-num">1</div>
         <div class="point-content">
-            <span class="point-title">Central Communication Hub:</span> All cluster components communicate exclusively through the API server. No component talks directly to another -- this ensures consistency and enables proper authentication/authorization for every operation.
+            <span class="point-title">Central Communication Hub:</span> Every other component (scheduler, controller-manager, kubelet, kube-proxy, kubectl) talks only to the API server, never directly to each other -- this ensures consistency and enables proper authentication/authorization for every operation. The API server itself is the exception: it dials etcd, the kubelets (for <code>logs</code>, <code>exec</code>, <code>attach</code> and <code>port-forward</code>), admission webhooks and aggregated API servers.
         </div>
     </div>
     <div class="point">
@@ -126,7 +134,7 @@
     <div class="point">
         <div class="point-num">4</div>
         <div class="point-content">
-            <span class="point-title">Admission Controllers:</span> Intercept requests after authentication/authorization but before persistence. They can mutate (MutatingAdmissionWebhook) or validate (ValidatingAdmissionWebhook) objects, enabling policy enforcement like resource quotas, pod security, and default values.
+            <span class="point-title">Admission Controllers:</span> Intercept requests after authentication/authorization but before persistence. They can mutate (MutatingAdmissionWebhook) or validate (ValidatingAdmissionWebhook) objects, enabling policy enforcement like resource quotas, pod security, and default values. Many checks are built-in plugins compiled into the API server (NamespaceLifecycle, LimitRanger, ResourceQuota, PodSecurity, DefaultTolerationSeconds). Policies can also run in-process as CEL expressions, with no webhook to operate: ValidatingAdmissionPolicy (GA 1.30) and MutatingAdmissionPolicy (GA 1.36).
         </div>
     </div>
     <div class="point">
@@ -148,7 +156,7 @@
         </div>
     </div>
 
-    <h3>etcd</h3>
+    <h3 id="etcd">etcd</h3>
     <div class="card card-warning">
         <p>etcd is the single source of truth for the entire cluster. If etcd is lost without backups, the cluster state is irrecoverable. Always maintain etcd backups!</p>
     </div>
@@ -186,17 +194,17 @@
     <div class="point">
         <div class="point-num green">6</div>
         <div class="point-content">
-            <span class="point-title">Performance Considerations:</span> Latency-sensitive -- requires fast disk I/O (SSD recommended). The recommended maximum database size is 8GB. Regular compaction and defragmentation are essential maintenance tasks to reclaim storage space.
+            <span class="point-title">Performance Considerations:</span> Latency-sensitive -- requires fast disk I/O (SSD recommended). The default space quota (<code>--quota-backend-bytes</code>) is 2 GiB; when the database exceeds it, etcd raises a <code>NOSPACE</code> alarm and accepts only reads and deletes. The quota can be raised (8 GiB is the suggested maximum). The kube-apiserver compacts old revisions every 5 minutes by default; defragmentation (<code>etcdctl defrag</code>) returns the freed space to the filesystem, and after cleanup <code>etcdctl alarm disarm</code> clears the alarm.
         </div>
     </div>
     <div class="point">
         <div class="point-num green">7</div>
         <div class="point-content">
-            <span class="point-title">Backup and Disaster Recovery:</span> Supports snapshot-based backups via <code>etcdctl snapshot save</code>. Point-in-time recovery is possible by restoring from a snapshot. In production, automated periodic backups should be stored off-cluster.
+            <span class="point-title">Backup and Disaster Recovery:</span> Supports snapshot-based backups via <code>etcdctl snapshot save</code>. A restore returns the cluster to the moment the snapshot was taken (there is no replay to an arbitrary point in time), so back up often. Since etcd v3.6 the restore command is <code>etcdutl snapshot restore</code> (it was removed from etcdctl). In production, automated periodic backups should be stored off-cluster. See also <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a> for the full etcd backup and restore runbook.
         </div>
     </div>
 
-    <h3>kube-scheduler</h3>
+    <h3 id="kube-scheduler">kube-scheduler</h3>
 
     <div class="point">
         <div class="point-num purple">1</div>
@@ -213,7 +221,7 @@
     <div class="point">
         <div class="point-num purple">3</div>
         <div class="point-content">
-            <span class="point-title">Filtering (Predicates):</span> Checks hard constraints -- does the node have enough CPU/memory? Does it match required node selectors? Does it tolerate pod tolerations? Is there a matching PersistentVolume in the same zone? Any single filter failure eliminates the node.
+            <span class="point-title">Filtering (Predicates):</span> Checks hard constraints -- does the node have enough CPU/memory? Does it match required node selectors? Do the pod's tolerations tolerate the node's taints? Is there a matching PersistentVolume in the same zone? Any single filter failure eliminates the node.
         </div>
     </div>
     <div class="point">
@@ -241,7 +249,7 @@
         </div>
     </div>
 
-    <h3>kube-controller-manager</h3>
+    <h3 id="kube-controller-manager">kube-controller-manager</h3>
 
     <div class="point">
         <div class="point-num orange">1</div>
@@ -270,13 +278,13 @@
     <div class="point">
         <div class="point-num orange">5</div>
         <div class="point-content">
-            <span class="point-title">Endpoints/EndpointSlice Controller:</span> Watches Services and Pods to maintain the mapping between service selectors and pod IPs. Updates EndpointSlice objects that kube-proxy uses to configure network rules.
+            <span class="point-title">Endpoints/EndpointSlice Controller:</span> Watches Services and Pods to maintain the mapping between service selectors and pod IPs. Updates EndpointSlice objects (<code>discovery.k8s.io/v1</code>) that kube-proxy uses to configure network rules. The older v1 Endpoints API is deprecated since 1.33 (it is still mirrored for compatibility); tools should read EndpointSlices.
         </div>
     </div>
     <div class="point">
         <div class="point-num orange">6</div>
         <div class="point-content">
-            <span class="point-title">Service Account and Token Controllers:</span> Automatically creates default ServiceAccount in new namespaces and provisions API access tokens for service accounts, enabling pod-to-API-server authentication.
+            <span class="point-title">Service Account and Token Controllers:</span> Automatically creates the default ServiceAccount in new namespaces. Since 1.24, token Secrets are no longer created automatically: the kubelet requests short-lived, audience-bound tokens through the TokenRequest API and projects them into the pod, enabling pod-to-API-server authentication. The token controller only populates legacy token Secrets that you create explicitly.
         </div>
     </div>
     <div class="point">
@@ -290,11 +298,11 @@
     <!-- WORKER NODE COMPONENTS -->
     <!-- ============================================================ -->
 
-    <h2>Worker Node Components</h2>
+    <h2 id="worker-node-components">Worker Node Components</h2>
 
     <p>Worker nodes are the machines where application containers actually run. Each node runs a set of services that communicate with the control plane and manage the container lifecycle.</p>
 
-    <h3>kubelet</h3>
+    <h3 id="kubelet">kubelet</h3>
 
     <div class="point">
         <div class="point-num">1</div>
@@ -305,7 +313,7 @@
     <div class="point">
         <div class="point-num">2</div>
         <div class="point-content">
-            <span class="point-title">Pod Lifecycle Management:</span> Receives PodSpecs (primarily from the API server via watch) and drives the container runtime to create, start, stop, and delete containers. Handles init containers sequentially before starting main containers in parallel.
+            <span class="point-title">Pod Lifecycle Management:</span> Receives PodSpecs (primarily from the API server via watch) and drives the container runtime to create, start, stop, and delete containers. Runs init containers one at a time, each to completion, before starting the main containers together. Native sidecars (init containers with <code>restartPolicy: Always</code>, GA in 1.33) are the exception: they start in init order, keep running alongside the main containers, and stop after them.
         </div>
     </div>
     <div class="point">
@@ -339,7 +347,7 @@
         </div>
     </div>
 
-    <h3>kube-proxy</h3>
+    <h3 id="kube-proxy">kube-proxy</h3>
 
     <div class="point">
         <div class="point-num green">1</div>
@@ -350,19 +358,19 @@
     <div class="point">
         <div class="point-num green">2</div>
         <div class="point-content">
-            <span class="point-title">iptables Mode (Default):</span> Creates iptables rules that capture traffic destined for Service ClusterIPs and redirect to backend pod IPs. Random load balancing is applied across endpoints. Scales well to thousands of services but rule updates become expensive.
+            <span class="point-title">iptables Mode (Default on Linux as of 1.38):</span> Creates iptables rules that capture traffic destined for Service ClusterIPs and redirect to backend pod IPs. Random load balancing is applied across endpoints. Scales well to thousands of services but rule updates become expensive.
         </div>
     </div>
     <div class="point">
         <div class="point-num green">3</div>
         <div class="point-content">
-            <span class="point-title">IPVS Mode:</span> Uses Linux IPVS (IP Virtual Server) kernel module for load balancing. Supports multiple algorithms (round-robin, least connections, shortest expected delay). Better performance than iptables at scale (O(1) vs O(n) for connection routing). <strong>Deprecated since Kubernetes v1.35</strong> -- nftables mode is the recommended replacement for new clusters.
+            <span class="point-title">IPVS Mode:</span> Uses Linux IPVS (IP Virtual Server) kernel module for load balancing. Supports 11 scheduling algorithms (for example <code>rr</code> round-robin, <code>lc</code> least connections, <code>sed</code> shortest expected delay, <code>mh</code> Maglev hashing). Better performance than iptables at scale (hash-table lookup instead of a linear rule chain). <strong>Deprecated since Kubernetes v1.35</strong>: the Kubernetes docs plan to disable it by default in 1.40 (re-enable with the <code>KubeProxyIPVS</code> feature gate) and remove it in 1.43. nftables mode is the recommended replacement for new clusters.
         </div>
     </div>
     <div class="point">
         <div class="point-num green">4</div>
         <div class="point-content">
-            <span class="point-title">nftables Mode (Newer):</span> Available from Kubernetes 1.29+, uses nftables as the backend instead of iptables. Offers better performance and maintainability as the Linux networking ecosystem moves away from iptables.
+            <span class="point-title">nftables Mode (GA 1.33):</span> Alpha in 1.29, beta in 1.31, GA in 1.33. Uses nftables as the backend instead of iptables and needs Linux kernel 5.13 or later. Updates rules incrementally, so it scales better than iptables mode with large numbers of Services, and it is the recommended mode for new clusters (the docs say a future release will make it the default). Select it with <code>--proxy-mode=nftables</code> or <code>mode: nftables</code> in the kube-proxy config.
         </div>
     </div>
     <div class="point">
@@ -378,7 +386,7 @@
         </div>
     </div>
 
-    <h3>Container Runtime</h3>
+    <h3 id="container-runtime">Container Runtime</h3>
 
     <div class="point">
         <div class="point-num purple">1</div>
@@ -389,13 +397,13 @@
     <div class="point">
         <div class="point-num purple">2</div>
         <div class="point-content">
-            <span class="point-title">containerd:</span> The most widely used CRI runtime. Originally extracted from Docker, it manages the complete container lifecycle (image pull, container create, start, stop, delete). Uses runc as the default OCI runtime for actually spawning containers.
+            <span class="point-title">containerd:</span> The most widely used CRI runtime. Originally extracted from Docker, it manages the complete container lifecycle (image pull, container create, start, stop, delete). Uses runc as the default OCI runtime for actually spawning containers. Kubernetes 1.36 and later need containerd 2.x (v2.4 is current as of December 2026).
         </div>
     </div>
     <div class="point">
         <div class="point-num purple">3</div>
         <div class="point-content">
-            <span class="point-title">CRI-O:</span> A lightweight alternative built specifically for Kubernetes. Implements only what CRI requires -- nothing more. Popular in OpenShift/Red Hat ecosystems. Also uses runc under the hood.
+            <span class="point-title">CRI-O:</span> A lightweight alternative built specifically for Kubernetes. Implements only what CRI requires -- nothing more. Popular in OpenShift/Red Hat ecosystems. Its default OCI runtime is <code>crun</code> (runc can be configured instead). CRI-O minor versions track Kubernetes minors (CRI-O 1.37 for Kubernetes 1.37).
         </div>
     </div>
     <div class="point">
@@ -407,7 +415,7 @@
     <div class="point">
         <div class="point-num purple">5</div>
         <div class="point-content">
-            <span class="point-title">Sandbox (Pause Container):</span> Each pod gets a "pause" container that holds the network namespace. Application containers join this namespace, which is why containers in the same pod share localhost. If the pause container dies, the entire pod is recreated.
+            <span class="point-title">Sandbox (Pause Container):</span> Each pod gets a "pause" container that holds the network namespace. Application containers join this namespace, which is why containers in the same pod share localhost. If the pause container (the pod sandbox) dies, the kubelet creates a new sandbox and restarts the pod's containers in it. It is still the same Pod object (same name and UID), but the pod IP may change.
         </div>
     </div>
 
@@ -415,9 +423,9 @@
     <!-- COMMUNICATION FLOW -->
     <!-- ============================================================ -->
 
-    <h2>Component Communication Flow</h2>
+    <h2 id="component-communication-flow">Component Communication Flow</h2>
 
-    <p>Understanding how components communicate is essential for debugging and security hardening. All communication flows through the API server as the central hub.</p>
+    <p>Understanding how components communicate is essential for debugging and security hardening. Every other component talks only to the API server, which acts as the central hub. The API server also opens connections of its own: to etcd, to each kubelet, to admission webhooks and to aggregated API servers.</p>
 
     <div class="diagram">
         <div class="diagram-label">Communication Patterns in a Kubernetes Cluster</div>
@@ -469,7 +477,11 @@ Communication Rules:
 3. Controller ──→ API Server  : Watch resources, create/update/delete objects
 4. Kubelet    ←→ API Server   : Watch pods for this node, report status
 5. Kube-proxy ──→ API Server  : Watch Services + EndpointSlices
-6. All connections use TLS with certificate-based mutual authentication
+6. API Server ──→ Kubelet     : logs, exec, attach, port-forward (:10250)
+7. API Server ──→ Webhooks    : admission webhooks, aggregated APIs
+8. TLS on every link; mTLS (client certificates) for most component
+   links. Pods use ServiceAccount bearer tokens, and by default the
+   API server does not verify the kubelet's serving certificate.
         </pre>
     </div>
 
@@ -477,7 +489,7 @@ Communication Rules:
     <!-- KUBECTL APPLY FLOW -->
     <!-- ============================================================ -->
 
-    <h2>What Happens When You Run <code>kubectl apply</code></h2>
+    <h2 id="what-happens-when-you-run-kubectl-apply">What Happens When You Run <code>kubectl apply</code></h2>
 
     <p>This is one of the most popular interview questions. Understanding the full flow from typing a command to a running container demonstrates mastery of the Kubernetes architecture.</p>
 
@@ -536,12 +548,12 @@ Communication Rules:
         </pre>
     </div>
 
-    <h3>Step-by-Step Breakdown</h3>
+    <h3 id="step-by-step-breakdown">Step-by-Step Breakdown</h3>
 
     <div class="point">
         <div class="point-num">1</div>
         <div class="point-content">
-            <span class="point-title">Client-Side Validation and Request:</span> kubectl reads the YAML file, validates it against the OpenAPI schema (client-side), applies any strategic merge patches for existing resources, and sends an HTTP request (POST for create, PATCH for apply) to the API server at the appropriate endpoint (e.g., /apis/apps/v1/namespaces/default/deployments).
+            <span class="point-title">Request (Client-Side or Server-Side Apply):</span> kubectl reads the YAML file. With the default client-side apply, it GETs the live object, computes a three-way merge patch (last-applied annotation, live object, your file) and sends a PATCH, or a POST if the object does not exist yet, to the appropriate endpoint (e.g., /apis/apps/v1/namespaces/default/deployments). Field validation runs on the server (<code>--validate=strict</code> by default since 1.27, so unknown or duplicate fields are rejected). With <code>kubectl apply --server-side</code> (GA 1.22), kubectl sends the whole object as an apply PATCH and the API server does the merge, tracking which manager owns each field.
         </div>
     </div>
     <div class="point">
@@ -615,7 +627,7 @@ Communication Rules:
     <!-- HA ARCHITECTURE -->
     <!-- ============================================================ -->
 
-    <h2>High Availability (HA) Architecture</h2>
+    <h2 id="high-availability-ha-architecture">High Availability (HA) Architecture</h2>
 
     <p>Production Kubernetes clusters require HA to survive component and node failures. The HA design ensures no single point of failure exists in the control plane.</p>
 
@@ -661,23 +673,91 @@ Key HA Design Decisions:
 • Scheduler: Active-Passive (leader election via Lease objects)
 • Controller Manager: Active-Passive (leader election via Lease objects)
 • etcd: Raft consensus (one leader, followers replicate)
-• Load Balancer: Distributes API traffic; health-checks /healthz endpoint
+• Load Balancer: Distributes API traffic; health-checks /readyz endpoint
 • Minimum 3 control plane nodes to tolerate 1 failure (etcd quorum = 2/3)
 • Leaders for scheduler/controller-manager can be on different nodes
         </pre>
     </div>
 
     <div class="card card-info">
-        <h4>Stacked vs External etcd Topology</h4>
+        <h3 id="stacked-vs-external-etcd-topology" class="heading-sm">Stacked vs External etcd Topology</h3>
         <p><strong>Stacked (shown above):</strong> etcd runs on the same nodes as other control plane components. Simpler to set up, fewer machines needed, but a node failure loses both a control plane member and an etcd member simultaneously.</p>
         <p><strong>External etcd:</strong> etcd runs on a dedicated set of machines. More resilient (control plane and etcd failures are independent), but requires more infrastructure (6+ machines for HA instead of 3).</p>
+    </div>
+
+    <div class="card">
+        <p><strong>See also:</strong> upgrade order, the version skew policy (for example, how many minor versions the kubelet may lag behind the API server) and the etcd backup and restore runbook are covered in <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a>.</p>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- API PRIORITY AND FAIRNESS -->
+    <!-- ============================================================ -->
+
+    <h2 id="api-priority-and-fairness-api-server-overload">API Priority and Fairness (API Server Overload)</h2>
+
+    <p>An API server can only work on a limited number of requests at once. API Priority and Fairness (APF, stable since 1.29, API group <code>flowcontrol.apiserver.k8s.io/v1</code>) decides which requests get those slots, so that one noisy client (a buggy controller listing every pod in a loop) cannot starve the kubelets and the scheduler.</p>
+
+    <div class="point">
+        <div class="point-num">1</div>
+        <div class="point-content">
+            <span class="point-title">Total Concurrency:</span> The server's total limit is the sum of <code>--max-requests-inflight</code> and <code>--max-mutating-requests-inflight</code>. APF splits it among priority levels in proportion to each level's nominal concurrency shares.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num">2</div>
+        <div class="point-content">
+            <span class="point-title">FlowSchemas and Priority Levels:</span> Each request is matched by a <code>FlowSchema</code> (by user, group, service account, verb and resource) and assigned to a <code>PriorityLevelConfiguration</code>. Mandatory levels are <code>exempt</code> (for example the <code>system:masters</code> group) and <code>catch-all</code>; the suggested defaults are <code>node-high</code>, <code>system</code>, <code>leader-election</code>, <code>workload-high</code>, <code>workload-low</code> and <code>global-default</code>.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num">3</div>
+        <div class="point-content">
+            <span class="point-title">Fair Queuing:</span> Within a priority level, requests are spread over queues by flow (for example one service account), so a single heavy client fills its own queue rather than everyone's.
+        </div>
+    </div>
+    <div class="point">
+        <div class="point-num">4</div>
+        <div class="point-content">
+            <span class="point-title">What Overload Looks Like:</span> Requests wait longer, then fail with <strong>HTTP 429 Too Many Requests</strong>. Clients such as client-go back off and retry. Watch <code>apiserver_flowcontrol_rejected_requests_total</code> (with a <code>reason</code> label such as <code>queue-full</code> or <code>time-out</code>), <code>apiserver_flowcontrol_current_inqueue_requests</code> and <code>apiserver_flowcontrol_request_wait_duration_seconds</code> per <code>priority_level</code> and <code>flow_schema</code>.
+        </div>
+    </div>
+
+    <div class="cmd">kubectl get flowschemas,prioritylevelconfigurations</div>
+
+    <div class="card card-info">
+        <p><strong>Interview angle:</strong> if one team's operator floods the API server, do not raise the global inflight limits first. Find the flow in the rejected-requests metric, fix the client (use informers and watches instead of repeated lists), or give that service account its own FlowSchema on a lower priority level.</p>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- NODE HEARTBEATS AND SHUTDOWN -->
+    <!-- ============================================================ -->
+
+    <h2 id="node-heartbeats-and-node-shutdown">Node Heartbeats and Node Shutdown</h2>
+
+    <p>The control plane only knows a node is alive because the node keeps telling it. Two kinds of heartbeat exist, and the node controller acts when both stop.</p>
+
+    <table>
+        <tr><th>Heartbeat</th><th>Where</th><th>How often (defaults)</th></tr>
+        <tr><td>Lease renewal</td><td>One <code>Lease</code> object per node in the <code>kube-node-lease</code> namespace</td><td>Every 10s; cheap, so it carries the liveness signal</td></tr>
+        <tr><td>Node status update</td><td>The Node object's <code>.status</code> (conditions, capacity, images)</td><td>When something changes, and otherwise at least every 5 minutes</td></tr>
+    </table>
+
+    <p>If neither arrives for <code>node-monitor-grace-period</code> (50s), the node controller sets Ready to Unknown and taints the node <code>node.kubernetes.io/unreachable:NoExecute</code>; pods are evicted after their 300s default toleration.</p>
+
+    <div class="grid-2">
+        <div class="card card-success">
+            <p><strong>Graceful node shutdown</strong> (beta, on by default since 1.21 on Linux): the kubelet takes a systemd inhibitor lock, so when the machine is shut down it can terminate pods first, regular pods and then critical pods. It is off until you set <code>shutdownGracePeriod</code> and <code>shutdownGracePeriodCriticalPods</code> in the kubelet config (both default to 0). Example: 30s total with 10s for critical pods gives regular pods 20s.</p>
+        </div>
+        <div class="card card-warning">
+            <p><strong>Non-graceful node shutdown</strong> (GA 1.28): if the kubelet never saw the shutdown (power loss, a hung host), StatefulSet pods and their volumes stay stuck on the dead node. After confirming the node is really off, add the <code>node.kubernetes.io/out-of-service</code> taint (<code>NoExecute</code>): pods are force-deleted and volumes detached so they can start elsewhere. Remove the taint yourself once the node has recovered.</p>
+        </div>
     </div>
 
     <!-- ============================================================ -->
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2>Interview Questions and Answers</h2>
+    <h2 id="interview-questions-and-answers">Interview Questions and Answers</h2>
 
     <div class="qa">
         <div class="q">Q1: What happens to running pods if the kube-apiserver goes down?</div>
@@ -717,21 +797,21 @@ Key HA Design Decisions:
     <div class="qa">
         <div class="q">Q6: How does Kubernetes achieve self-healing?</div>
         <div class="a">
-            <strong>Through the declarative model and reconciliation loops.</strong> You declare desired state (3 replicas of nginx). Controllers continuously compare actual state vs desired state. If a pod crashes, the kubelet restarts it (restart policy). If a node dies, the node controller marks it NotReady, and the ReplicaSet controller creates replacement pods. Liveness probes detect stuck processes and trigger restarts. The level-triggered design means even if events are missed, the next reconciliation cycle will fix drift.
+            <strong>Through the declarative model and reconciliation loops.</strong> You declare desired state (3 replicas of nginx). Controllers continuously compare actual state vs desired state. If a container crashes, the kubelet restarts it (restart policy). If a node dies, its heartbeats stop: after about 50s (<code>node-monitor-grace-period</code>) the node controller sets the Ready condition to Unknown and adds the <code>node.kubernetes.io/unreachable</code> NoExecute taint. Pods tolerate that taint for 300s by default, then they are evicted, and the ReplicaSet controller creates replacements for Deployment pods. StatefulSet pods are not replaced automatically while the old pod might still be running: you force-delete them or apply the <code>node.kubernetes.io/out-of-service</code> taint once the node is confirmed down. Liveness probes detect stuck processes and trigger restarts. The level-triggered design means even if events are missed, the next reconciliation cycle will fix drift.
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q7: What is the difference between kube-proxy's iptables and IPVS modes?</div>
         <div class="a">
-            <strong>Performance characteristics and load balancing algorithms differ significantly.</strong> iptables mode uses sequential rule matching (O(n) per connection for n services), supports only random probability-based load balancing, and becomes slow with 10,000+ services. IPVS uses hash tables (O(1) per connection), supports 8 load balancing algorithms (round-robin, least-connections, etc.), and handles large clusters efficiently. However, iptables is simpler to debug with standard Linux tools. Note that IPVS mode has been deprecated since Kubernetes v1.35; nftables mode is the recommended choice for large clusters going forward.
+            <strong>Performance characteristics and load balancing algorithms differ significantly.</strong> iptables mode uses sequential rule matching (O(n) per connection for n services), supports only random probability-based load balancing, and becomes slow with 10,000+ services. IPVS uses hash tables (O(1) per connection), supports 11 scheduling algorithms (round-robin, least-connections, source hashing, Maglev hashing, etc.), and handles large clusters efficiently. However, iptables is simpler to debug with standard Linux tools. IPVS mode is deprecated since Kubernetes v1.35, planned to be off by default in 1.40 and removed in 1.43. nftables mode (GA 1.33, kernel 5.13+) is the replacement and the recommended choice for large clusters.
         </div>
     </div>
 
     <div class="qa">
         <div class="q">Q8: How do control plane components achieve high availability?</div>
         <div class="a">
-            <strong>Different strategies per component.</strong> API servers run active-active behind a load balancer since they are stateless. The scheduler and controller-manager use leader election (via Lease objects in kube-system) -- only one instance actively reconciles at a time, with standbys ready to take over (typically within 15s lease duration). etcd uses Raft consensus for strong consistency with automatic leader election. All components are typically run as static pods managed by kubelet.
+            <strong>Different strategies per component.</strong> API servers run active-active behind a load balancer since they are stateless. The scheduler and controller-manager use leader election (via Lease objects in kube-system) -- only one instance actively reconciles at a time, with standbys ready to take over (typically within 15s lease duration). etcd uses Raft consensus for strong consistency with automatic leader election. In kubeadm clusters the control plane components run as static pods managed by the kubelet; other installers run them as systemd services, and managed services (EKS, GKE, AKS) run and hide the control plane for you.
         </div>
     </div>
 
@@ -745,7 +825,7 @@ Key HA Design Decisions:
     <div class="qa">
         <div class="q">Q10: If you have a 3-node etcd cluster and lose 2 nodes, what happens?</div>
         <div class="a">
-            <strong>The cluster becomes read-only and effectively unavailable for writes.</strong> With only 1 of 3 members alive, quorum (2) cannot be reached. etcd will continue to serve stale reads (if configured with serializable reads) but will reject all write operations. The Kubernetes API server will return errors for any state-changing operations (creating pods, updating deployments). Recovery requires either restoring at least one more member or performing a disaster recovery procedure: restoring from a snapshot to a new single-node cluster using <code>etcdutl snapshot restore snapshot.db --data-dir &lt;new-dir&gt;</code> (etcdctl snapshot restore was removed in etcd 3.6), or by restarting a surviving member with <code>etcd --force-new-cluster</code>.
+            <strong>The Kubernetes API becomes largely unavailable, not just read-only.</strong> With only 1 of 3 members alive, quorum (2) cannot be reached, so etcd rejects writes. The API server also reads with quorum (linearizable reads) by default, so most <code>kubectl get</code> calls fail or time out too; only direct serializable reads against the surviving member (<code>etcdctl get --consistency=s</code>) still answer, possibly with stale data. Existing pods keep running on their nodes, but nothing is scheduled, scaled or reconciled. Recovery requires either restoring at least one more member or performing a disaster recovery procedure: restoring from a snapshot to a new single-node cluster using <code>etcdutl snapshot restore snapshot.db --data-dir &lt;new-dir&gt;</code> (etcdctl snapshot restore was removed in etcd 3.6), or by restarting a surviving member with <code>etcd --force-new-cluster</code>.
         </div>
     </div>
 
@@ -753,7 +833,7 @@ Key HA Design Decisions:
     <!-- TROUBLESHOOTING SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>Troubleshooting Scenarios</h2>
+    <h2 id="troubleshooting-scenarios">Troubleshooting Scenarios</h2>
 
     <div class="scenario">
         <div class="scenario-header">
@@ -773,7 +853,7 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Check taints and tolerations: <code>kubectl get nodes -o json | jq '.items[].spec.taints'</code> -- ensure your pods tolerate any node taints (especially the master/control-plane taint).</span>
+                <span>Check taints and tolerations: <code>kubectl get nodes -o json | jq '.items[].spec.taints'</code> -- ensure your pods tolerate any node taints (especially the <code>node-role.kubernetes.io/control-plane</code> taint).</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
@@ -781,7 +861,7 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
-                <span>Check PVC binding: If the pod uses a PersistentVolumeClaim, ensure the PVC is Bound. Unbound PVCs will block scheduling. Check with <code>kubectl get pvc</code>.</span>
+                <span>Check PVC binding: If the pod uses a PersistentVolumeClaim, check it with <code>kubectl get pvc</code>. With <code>volumeBindingMode: Immediate</code>, a PVC that cannot bind blocks scheduling. With <code>WaitForFirstConsumer</code>, the PVC stays Pending until the pod is scheduled, which is normal; a problem shows up as a FailedScheduling event about volume node affinity or the topology of available volumes.</span>
             </div>
         </div>
     </div>
@@ -808,7 +888,7 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
-                <span>Network connectivity: Ensure the node can reach the API server on port 6443. Check <code>curl -k https://&lt;api-server&gt;:6443/healthz</code> from the node. DNS resolution issues or firewall rules can break the connection.</span>
+                <span>Network connectivity: Ensure the node can reach the API server on port 6443. Check <code>curl -k https://&lt;api-server&gt;:6443/readyz</code> from the node (<code>/healthz</code> is deprecated; use <code>/livez</code> and <code>/readyz</code>). DNS resolution issues or firewall rules can break the connection.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
@@ -831,19 +911,19 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">2.</span>
-                <span>Check disk I/O latency: <code>etcdctl check perf</code> -- etcd requires low-latency disk (p99 fsync < 10ms). Slow disks cause leader election churn and request timeouts. Move etcd to SSD/NVMe storage.</span>
+                <span>Check disk I/O latency: look at the p99 of the <code>etcd_disk_wal_fsync_duration_seconds</code> metric -- etcd needs low-latency disk (p99 WAL fsync below 10ms). Slow disks cause leader election churn and request timeouts. To test a disk, run <code>fio</code> with <code>fdatasync</code> against a scratch directory on the etcd data disk. Do not run <code>etcdctl check perf</code> on a degraded production cluster: it puts about 60 seconds of write load on the whole cluster. Move etcd to SSD/NVMe storage.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>
-                <span>Monitor database size: <code>etcdctl endpoint status --write-out=table</code> -- if DB SIZE approaches the quota (default 2GB, max recommended 8GB), writes will fail. Run compaction and defragmentation.</span>
+                <span>Monitor database size: <code>etcdctl endpoint status --write-out=table</code> -- if DB SIZE approaches the quota (default 2 GiB, suggested maximum 8 GiB if you raise it), etcd raises a <code>NOSPACE</code> alarm and rejects writes. Compact, run <code>etcdctl defrag</code> one member at a time, then clear the alarm with <code>etcdctl alarm disarm</code>.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
-                <span>Check network latency between members: High inter-node latency (>50ms) causes Raft heartbeat timeouts and frequent leader elections. Ensure etcd members are in the same failure domain or increase heartbeat-interval.</span>
+                <span>Check network latency between members: High round-trip latency between members causes Raft heartbeat timeouts and frequent leader elections. For HA, spread members across zones that have low round-trip latency to each other. If the latency is unavoidable, tune <code>--heartbeat-interval</code> (default 100ms) and <code>--election-timeout</code> (default 1000ms) together; the election timeout should be several times the heartbeat interval.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
-                <span>Review resource contention: etcd competes with other control plane components for CPU/memory. Monitor with <code>etcdctl endpoint metrics</code> -- look at leader changes, proposal failures, and snapshot duration.</span>
+                <span>Review resource contention: etcd competes with other control plane components for CPU/memory. Check member state with <code>etcdctl endpoint status --cluster -w table</code>, and read the Prometheus metrics endpoint (<code>https://127.0.0.1:2379/metrics</code> with the etcd client certificate; kubeadm also serves plain HTTP on <code>http://127.0.0.1:2381/metrics</code>) -- look at <code>etcd_server_leader_changes_seen_total</code>, <code>etcd_server_proposals_failed_total</code> and <code>etcd_disk_backend_commit_duration_seconds</code>.</span>
             </div>
         </div>
     </div>
@@ -870,7 +950,7 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">4.</span>
-                <span>Check API server health: If you have node access, run <code>curl -k https://localhost:6443/healthz</code> directly on a control plane node. Check API server logs for webhook timeout issues -- a misconfigured admission webhook can block all requests.</span>
+                <span>Check API server health: If you have node access, run <code>curl -k "https://localhost:6443/readyz?verbose"</code> directly on a control plane node (it lists each readiness check; <code>/livez</code> tells you whether the process should be restarted). Check API server logs for webhook timeout issues -- a misconfigured admission webhook can block all requests.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">5.</span>
@@ -893,7 +973,7 @@ Key HA Design Decisions:
             </div>
             <div class="scenario-step">
                 <span class="step-num">2.</span>
-                <span>Verify volume mounts: <code>kubectl describe pod &lt;pod&gt;</code> -- check for "Unable to attach/mount volumes" events. After a node restart, cloud volumes may need time to reattach. Local storage (emptyDir) is lost on node restart.</span>
+                <span>Verify volume mounts: <code>kubectl describe pod &lt;pod&gt;</code> -- check for "Unable to attach/mount volumes" events. After a node restart, cloud volumes may need time to reattach. A disk-backed emptyDir lives as long as the pod, not the node: it survives a reboot if the same pod comes back, but is deleted when the pod is removed or rescheduled. A memory-backed emptyDir (<code>medium: Memory</code>, tmpfs) is always lost on reboot.</span>
             </div>
             <div class="scenario-step">
                 <span class="step-num">3.</span>

@@ -3,8 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Company Interviews - DevOps Handbook</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <title>Databricks Senior TSE (Platform) Interview Prep - DevOps/SRE Reference</title>
+    <meta name="description" content="Databricks Senior Platform TSE prep: networking, Unity Catalog, Spark Connect, serverless egress, Lakebase, DBR lifecycle, scenarios and STAR bank.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/companies/databricks.html">
+    <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Databricks Senior TSE (Platform) Interview Prep">
+    <meta property="og:description" content="Databricks Senior Platform TSE prep: networking, Unity Catalog, Spark Connect, serverless egress, Lakebase, DBR lifecycle, scenarios and STAR bank.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/companies/databricks.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../../css/style.css">
     <script src="../../js/app.js"></script>
 </head>
@@ -12,12 +20,11 @@
     <div id="topnav"></div>
 
     <div class="container">
-        <nav class="breadcrumb">
-            <a href="../../index.html">Home</a> &gt; <a href="../index.html">Interview</a> &gt; <span>Databricks — Senior Technical Solutions Engineer (Platform)</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="../index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Company Interviews</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Databricks</span></nav>
 
-        <h1>Company-Specific Interview Prep</h1>
-        <p class="subtitle">Targeted preparation for specific companies — process, expectations, technical topics, and scenarios.</p>
+        <h1>Databricks Senior TSE (Platform) Interview Prep</h1>
+        <p class="subtitle">Interview process, platform architecture and networking, Unity Catalog, Spark and Delta Lake, troubleshooting scenarios, technical Q&amp;A and a STAR bank for the Senior Technical Solutions Engineer (Platform) role.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Databricks Runtime 18 LTS · Apache Spark 4.1 · JDK 21 · Databricks CLI 1.20</p>
 
         <!-- ============================================================ -->
         <!-- DATABRICKS -->
@@ -40,7 +47,7 @@
 
         <!-- In-page TOC -->
         <div class="card">
-            <h4>On this page</h4>
+            <h3 id="on-this-page" class="heading-sm">On this page</h3>
             <div class="grid-2">
                 <ul>
                     <li><a href="#role-summary">1. Role summary &amp; reality check</a></li>
@@ -50,7 +57,7 @@
                     <li><a href="#unity-catalog">5. Unity Catalog, compute &amp; identity</a></li>
                     <li><a href="#spark">6. Spark internals &amp; performance</a></li>
                     <li><a href="#delta">7. Delta Lake</a></li>
-                    <li><a href="#scenarios">8. Platform troubleshooting scenario bank (12)</a></li>
+                    <li><a href="#scenarios">8. Platform troubleshooting scenario bank (14)</a></li>
                 </ul>
                 <ul>
                     <li><a href="#toolkit">9. Linux / log analysis / JVM toolkit</a></li>
@@ -146,8 +153,8 @@
 
         <details class="jd-dropdown">
             <summary class="jd-toggle">
-                <i class="fa-solid fa-file-lines"></i> View Full Job Description (P-1376)
-                <i class="fa-solid fa-chevron-down jd-arrow"></i>
+                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Full Job Description (P-1376)
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
             </summary>
             <div class="jd-content">
                 <h4>Senior Technical Solutions Engineer (Platform) — Bengaluru, India</h4>
@@ -187,7 +194,7 @@
                     <li>Automation and CI/CD.</li>
                     <li>Data governance and compliance.</li>
                 </ul>
-                <p><em>Req P-1376 · Greenhouse job id 7845320002</em></p>
+                <p><em>Req P-1376 · Greenhouse job id 7845320002. As of December 2026 this posting is closed: its link now lands on the generic careers page. The text above is kept for preparation.</em></p>
             </div>
         </details>
 
@@ -396,6 +403,20 @@
             <tr><td><strong>Legacy</strong></td><td>No Isolation Shared, <code>LEGACY_TABLE_ACL</code>, <code>LEGACY_PASSTHROUGH</code></td><td>Not UC-compatible</td><td>Migrate</td></tr>
         </table>
 
+        <h4>Spark Connect: the mechanism behind "works on Dedicated, fails on Standard"</h4>
+        <div class="card card-info">
+            <p>Spark Connect is a gRPC protocol: the notebook or client builds an <em>unresolved</em> plan and sends it to a remote Spark server, so user code never runs in the driver JVM. On Databricks it is used by Standard compute (Scala notebooks on DBR 13.3+, Python notebooks on DBR 14.3+), serverless compute, Databricks Connect, and Lakeflow pipelines with environment versions set. Dedicated compute still runs Spark Classic.</p>
+            <table>
+                <tr><th>Ticket symptom</th><th>Why (Connect vs Classic)</th><th>Answer</th></tr>
+                <tr><td><code>[JVM_ATTRIBUTE_NOT_SUPPORTED] Attribute `sparkContext` is not supported in Spark Connect as it depends on the JVM</code> (also <code>_jvm</code>, <code>_jdf</code>, RDD APIs)</td><td>No client-side JVM</td><td>Use <code>spark</code> (SparkSession) and DataFrame APIs; move RDD or JVM-bound code to Dedicated compute</td></tr>
+                <tr><td>A typo in a column name fails only at <code>df.show()</code>, not at <code>filter()</code></td><td>Analysis and name resolution are deferred to execution</td><td>Expected; <code>df.columns</code>/<code>df.schema</code> trigger an analysis RPC (cache the result in loops)</td></tr>
+                <tr><td>A DataFrame's data changes after a temp view is replaced</td><td>Connect stores the view <em>name</em>, Classic embeds its plan</td><td>Use unique view names or materialize</td></tr>
+                <tr><td>A Python UDF uses a later value of a captured variable</td><td>UDFs are serialized at execution, not creation</td><td>Bind values explicitly (function argument or a copy)</td></tr>
+                <tr><td>Slow notebook with many <code>withColumn</code>/<code>df.columns</code> calls</td><td>Each schema access is a round trip to the server</td><td>Use one <code>select</code>; avoid schema access inside loops</td></tr>
+            </table>
+            <p>Databricks Connect clients must match the cluster's DBR (or serverless) version line; a newer client than the server is a common cause of unexplained failures.</p>
+        </div>
+
         <div class="grid-2">
             <div class="card">
                 <h4>Compute policies &amp; init scripts</h4>
@@ -439,7 +460,7 @@
             <ul>
                 <li>Docs: "Databricks recommends Terraform for cloud-level and external resources" (workspaces, networking, credentials, metastores). Provider source <code>databricks/databricks</code>.</li>
                 <li>"For jobs, pipelines, notebooks, and other Databricks resources, use Declarative Automation Bundles." Docs: "Declarative Automation Bundles (formerly known as Databricks Asset Bundles)". Configured in <code>databricks.yml</code> with per-environment targets: <code>databricks bundle init / validate / deploy / run</code>; <code>bundle generate</code> + <code>deployment bind</code> adopt existing resources.</li>
-                <li>Whether bundles deploy via Terraform or a newer "direct" engine is <span class="tag tag-yellow">unverified</span>. The <code>databricks_mws_*</code> resource names are <span class="tag tag-yellow">unverified on docs</span> but well known.</li>
+                <li><strong>Bundles no longer use Terraform:</strong> new bundles use the <strong>direct</strong> deployment engine by default from CLI 1.3.0; CLI 1.14+ migrates Terraform-engine bundles to direct automatically on deploy; CLI 1.20.0 removed the Terraform engine, so <code>bundle.engine: terraform</code> (or <code>DATABRICKS_BUNDLE_ENGINE=terraform</code>) now errors, and a failed auto-migration aborts the deploy. Pinning CLI 1.19 is the only way to stay on Terraform. Terraform itself is still the tool for account-level resources (workspaces, networking, metastores). The <code>databricks_mws_*</code> resource names are <span class="tag tag-yellow">unverified on docs</span> but well known.</li>
                 <li><strong>Drift:</strong> two <code>databricks_permissions</code> / <code>databricks_grants</code> on one object fight each other. Use one per securable with dynamic blocks.</li>
             </ul>
         </div>
@@ -535,7 +556,7 @@
                 <ul>
                     <li>Triggers: default (≈0 ms), <code>processingTime</code>, <code>availableNow</code>, <code>once</code> (deprecated since 11.3 LTS), <code>realTime</code>. <strong>Continuous is NOT supported</strong> on Databricks.</li>
                     <li>One <code>checkpointLocation</code> per query. Changing stateful operators, sources/topics or sink type needs a new checkpoint. Filters, rate limits and trigger interval are safe to change.</li>
-                    <li>DBR 18.2+: <code>spark.sql.streaming.queryEvolution.enableSourceEvolution</code> allows source add/remove (cannot be undone).</li>
+                    <li>DBR 18.2+: <code>spark.sql.streaming.queryEvolution.enableSourceEvolution</code> (default false) allows source add/remove; every source must then be named with <code>.name()</code>, and it cannot be undone.</li>
                     <li><strong>Kafka:</strong> Spark does not commit offsets to Kafka, so consumer-group lag tools mislead. Read lag from <code>avgOffsetsBehindLatest</code> / <code>maxOffsetsBehindLatest</code> / <code>estimatedTotalBytesBehindLatest</code>. <code>startingOffsets</code> only applies to a new query. <code>failOnDataLoss</code> defaults to true.</li>
                     <li><strong>Auto Loader:</strong> <code>cloudFiles.schemaEvolutionMode</code> defaults to <code>addNewColumns</code> when no schema is provided, so the stream <em>stops</em> on a new column by design. With a user-supplied schema the default is <code>none</code> (no evolution, no failure; new columns are dropped unless rescued data is enabled). Restart with job retries. <code>maxFilesPerTrigger</code> defaults to 1000.</li>
                 </ul>
@@ -561,8 +582,9 @@
 
  delta.logRetentionDuration       = 30 days   (history / time travel metadata)
  delta.deletedFileRetentionDuration = 7 days  (VACUUM threshold)
- DBR 18+: time travel beyond deletedFileRetentionDuration is blocked, and
-          logRetentionDuration must be &gt;= deletedFileRetentionDuration
+ Time travel beyond deletedFileRetentionDuration is blocked: for UC managed
+ tables since DBR 12.2 LTS, for all Delta tables from DBR 18.
+ DBR 18+: logRetentionDuration must be &gt;= deletedFileRetentionDuration
 </pre>
         </div>
 
@@ -777,6 +799,39 @@
             </div>
         </div>
 
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">S13. Serverless notebook or job can't reach PyPI, an API or an S3 bucket; the same code works on classic compute</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Background:</strong> <strong>serverless egress control</strong> uses an account-level <strong>network policy</strong> (one per workspace, shared across many). <em>Full access</em> leaves outbound open; <em>Restricted access</em> denies by default and allows only UC external locations, the workspace's own bucket and APIs, system tables and sample data, and the FQDNs and S3 buckets listed in the policy. Classic compute is not governed by it, which explains the split.</p>
+                <p><strong>Ask:</strong> Which workspace and policy? Restricted or full? When did the policy or its attachment change? Does the bucket sit in a different region from the metastore?</p>
+                <p><strong>Where to look:</strong> Account console → Security → Networking → Context-based ingress &amp; egress control; then the denial log:</p>
+<pre>
+SELECT event_time, access_type, *
+FROM system.access.outbound_network
+WHERE event_time &gt;= current_timestamp() - INTERVAL 2 HOURS
+ORDER BY event_time DESC;
+-- access_type: DROP = blocked, DRY_RUN_DENIAL = would be blocked
+</pre>
+                <p><strong>Ranked causes:</strong> (1) Destination not in the allowed domains or storage destinations (limit 100 FQDNs and 100 storage destinations per policy). (2) Direct storage access from user code (UDF, <code>boto3</code>): not allowed by default; add the bucket's full FQDN, not the regional base domain. (3) UC bucket in a different region from the metastore: must be listed explicitly, and the denial is <strong>not</strong> logged (use CloudTrail or S3 access logs). (4) Model Serving or MCP calls to an external provider not allowlisted. (5) Change not yet applied: usually within an hour, up to 24 hours; switching access mode or dry-run needs a restart (SQL warehouse, pipeline, endpoint redeploy).</p>
+                <p><strong>Fix:</strong> Add the destination, or test in <strong>dry-run</strong> first (scope Databricks SQL, AI model serving, or All products). <strong>Prevention:</strong> roll out new policies in dry-run, review <code>DRY_RUN_DENIAL</code> rows, then enforce.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">S14. App can't connect to Lakebase Postgres, or connections drop after an hour</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Background:</strong> <strong>Lakebase</strong> is Databricks' managed Postgres for OLTP (app state, low-latency serving of synced lakehouse tables). Clients connect on <strong>5432</strong> with SSL required (<code>sslmode=require</code>), through a built-in PgBouncer pooler if they choose, using either a <strong>Databricks OAuth token as the password</strong> (username = the Databricks identity, e.g. the user's email) or a native Postgres password role.</p>
+                <p><strong>Ask:</strong> OAuth or password? Which identity? Public or Private Link path? Does it fail at login or mid-session?</p>
+                <p><strong>Where to look:</strong> Client error text; outbound 5432 and the region's published Lakebase IP ranges on the firewall; whether the identity has a Postgres role; token expiry.</p>
+                <p><strong>Ranked causes:</strong> (1) OAuth token expired: tokens last <strong>1 hour</strong>, checked only at login, so new connections from a pool fail while old ones keep working. Refresh before expiry (<code>databricks postgres generate-database-credential ...</code> returns <code>token</code> and <code>expire_time</code>). (2) No Postgres role for the identity: only the project owner's role is created automatically; others need one created with the <code>databricks_auth</code> extension. (3) Token from another workspace (tokens are workspace-scoped). (4) Port 5432 or Lakebase IPs blocked; no SSL. (5) Long-lived connections closed by design: 24-hour idle timeout, 3-day maximum connection life.</p>
+                <p><strong>Fix:</strong> Background token refresh, or a password role for clients that cannot rotate hourly; create the missing role; open 5432. <strong>Prevention:</strong> pool with a credential refresh hook and reconnect logic.</p>
+            </div>
+        </div>
+
         <!-- ============================================================ -->
         <!-- 9. TOOLKIT -->
         <!-- ============================================================ -->
@@ -842,9 +897,9 @@ jstack &lt;pid&gt; &gt; td1.txt; sleep 5; jstack &lt;pid&gt; &gt; td2.txt   # di
 jcmd &lt;pid&gt; Thread.print
 jmap -histo &lt;pid&gt; | head -30                              # top classes by instance count / shallow bytes (:live forces a full GC; retained size needs a heap dump + MAT)
 
-# Spark conf (classic, where allowed; flag permission on Databricks unverified)
-spark.driver.extraJavaOptions  -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Volumes/...
-                               -Xlog:gc*                     # JDK 11/17 GC logging
+# Cluster Spark config box: one "key value" per line, no inline comments.
+# Dedicated/classic only; blocked on Standard mode from DBR 19. JDK 17/21 (DBR 18 defaults to JDK 21).
+spark.driver.extraJavaOptions -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=&lt;local-or-volume-path&gt; -Xlog:gc*
 # Analyze heap dumps in Eclipse MAT: large collected results, broadcasts, plans/listeners
 # UI alternative: Spark UI &gt; Executors &gt; driver row &gt; Thread Dump
 </pre>
@@ -967,14 +1022,14 @@ Tone: blameless, factual, customer-safe (no internal engineering detail)
 
         <table>
             <tr><th>DBR</th><th>Spark</th><th>Type</th><th>Released</th><th>End of support</th></tr>
-            <tr><td><strong>19</strong></td><td>4.3</td><td>non-LTS (latest)</td><td>23 Jul 2026</td><td>"Determined at LTS transition" <span class="tag tag-yellow">lifecycle change unclear</span></td></tr>
+            <tr><td><strong>19</strong></td><td>4.3</td><td>GA, feature phase (becomes LTS)</td><td>23 Jul 2026</td><td>Set when it transitions to LTS (3 years from GA)</td></tr>
             <tr><td><strong>18 LTS</strong></td><td>4.1</td><td>LTS</td><td>10 Jun 2026</td><td>10 Jun 2029</td></tr>
             <tr><td><strong>17.3 LTS</strong></td><td>4.0</td><td>LTS</td><td>—</td><td>22 Oct 2028</td></tr>
             <tr><td><strong>16.4 LTS</strong></td><td>3.5.2</td><td>LTS</td><td>—</td><td>9 May 2028</td></tr>
             <tr><td><strong>15.4 LTS</strong></td><td>—</td><td>LTS</td><td>—</td><td>19 Aug 2027</td></tr>
             <tr><td><strong>14.3 LTS</strong></td><td>—</td><td>LTS</td><td>—</td><td><strong>1 Feb 2027</strong> (next to retire)</td></tr>
         </table>
-        <p><strong>Rule:</strong> LTS is supported for 3 years from GA; non-LTS (18.x and earlier) for 6 months. End-of-support images terminate with <code>EOS_SPARK_IMAGE</code>.</p>
+        <p><strong>Rule:</strong> LTS is supported for 3 years from GA; non-LTS (18.x and earlier) for 6 months. From DBR 18, a major version ships minor feature versions during a GA feature-development phase of about six months (18.0, 18.1 and 18.2 for DBR 18), then transitions to LTS with 3 years of support from GA. DBR 18 became LTS on 23 Jul 2026, when DBR 19 went GA, and "DBR 18 LTS is the first release with unified release notes". End-of-support images terminate with <code>EOS_SPARK_IMAGE</code>.</p>
 
         <h4>Behavior changes that generate tickets</h4>
         <table>
@@ -982,7 +1037,7 @@ Tone: blameless, factual, customer-safe (no internal engineering detail)
             <tr><td>DBR 15.1</td><td>DBFS-root library storage disabled by default</td></tr>
             <tr><td>DBR 14.3 LTS and below only</td><td>Libraries from DBFS (and never on Standard mode)</td></tr>
             <tr><td>DBR 17.0</td><td>ANSI SQL default; MERGE APIs return a DataFrame; pandas-on-Spark blocked under ANSI; DBFS custom CA certs unsupported; CREATE VIEW with MV-only column clauses errors; pandas 2.2.3 / NumPy 2.1.3</td></tr>
-            <tr><td>DBR 18</td><td><code>logRetentionDuration</code> must be ≥ <code>deletedFileRetentionDuration</code>; time travel beyond deleted-file retention blocked; VACUUM ignores the <code>RETAIN</code> argument except <code>0 HOURS</code> (set <code>delta.deletedFileRetentionDuration</code> instead); Auto Loader trigger limits tuned dynamically</td></tr>
+            <tr><td>DBR 18</td><td>JDK 21 default (was 17); <code>logRetentionDuration</code> must be ≥ <code>deletedFileRetentionDuration</code>; time travel beyond deleted-file retention blocked for all tables (UC managed tables already since 12.2 LTS); VACUUM ignores the <code>RETAIN</code> argument except <code>0 HOURS</code> (set <code>delta.deletedFileRetentionDuration</code> instead); Auto Loader uses file events by default on external locations with file events enabled (<code>useManagedFileEvents=false</code> to keep directory listing)</td></tr>
             <tr><td>DBR 19</td><td>Standard mode blocks many Spark confs (JVM options, classpath, <code>spark.jars*</code>, <code>spark.files</code>), so cluster create/edit fails</td></tr>
         </table>
 
@@ -1128,7 +1183,7 @@ Tone: blameless, factual, customer-safe (no internal engineering detail)
 
         <div class="qa">
             <div class="q">24. "I accidentally deleted rows. Can you recover?"</div>
-            <div class="a"><code>DESCRIBE HISTORY</code> to find the pre-delete version. If it's within <code>deletedFileRetentionDuration</code> (7 days) and not vacuumed, <code>RESTORE TABLE t TO VERSION AS OF n</code> (needs MODIFY), or re-insert selectively from a time-travel query. On DBR 18+, time travel beyond deleted-file retention is blocked. Warn that RESTORE is a data-changing commit, so streaming readers may reprocess. Prevention: suitable retention, restricted MODIFY, deep-clone backups of critical tables.</div>
+            <div class="a"><code>DESCRIBE HISTORY</code> to find the pre-delete version. If it's within <code>deletedFileRetentionDuration</code> (7 days) and not vacuumed, <code>RESTORE TABLE t TO VERSION AS OF n</code> (needs MODIFY), or re-insert selectively from a time-travel query. Time travel beyond deleted-file retention is blocked for UC managed tables since DBR 12.2 LTS, and for all Delta tables from DBR 18, so a 15.4 LTS customer with a managed table already hits it. Warn that RESTORE is a data-changing commit, so streaming readers may reprocess. Prevention: suitable retention, restricted MODIFY, deep-clone backups of critical tables.</div>
         </div>
 
         <div class="qa">
@@ -1272,7 +1327,7 @@ Tone: blameless, factual, customer-safe (no internal engineering detail)
                     <tr><td>11</td><td>System tables: write the audit and job-failure queries; set a SQL alert</td></tr>
                     <tr><td>12</td><td>Terraform + bundles: deploy a job via <code>databricks bundle deploy</code>; Python/SQL scripting drill (log parser, window function)</td></tr>
                     <tr><td>13</td><td>DBR release notes (17.0, 18, 19 behavior changes); incident/RCA practice</td></tr>
-                    <tr><td>14</td><td>Behavioral STAR rehearsal; full mock of 12 scenarios out loud</td></tr>
+                    <tr><td>14</td><td>Behavioral STAR rehearsal; full mock of 14 scenarios out loud</td></tr>
                 </table>
             </div>
         </div>
@@ -1283,12 +1338,12 @@ Tone: blameless, factual, customer-safe (no internal engineering detail)
         <h3 id="resources">15. Resources (official only)</h3>
         <div class="card">
             <ul>
-                <li><strong>Careers:</strong> <a href="https://www.databricks.com/company/careers/interview-prep" target="_blank">Interview prep FAQ</a> · <a href="https://www.databricks.com/company/careers/culture" target="_blank">Culture principles</a> · <a href="https://www.databricks.com/sites/default/files/2025-04/engineering-careers-site-interview-prep-april-2025-002.pdf" target="_blank">Engineering interview guide (PDF, SWE)</a> · <a href="https://databricks.com/company/careers/open-positions/job?gh_jid=7845320002" target="_blank">P-1376 posting</a></li>
+                <li><strong>Careers:</strong> <a href="https://www.databricks.com/company/careers/interview-prep" target="_blank">Interview prep FAQ</a> · <a href="https://www.databricks.com/company/careers/culture" target="_blank">Culture principles</a> · <a href="https://www.databricks.com/sites/default/files/2025-04/engineering-careers-site-interview-prep-april-2025-002.pdf" target="_blank">Engineering interview guide (PDF, SWE)</a> · <a href="https://databricks.com/company/careers/open-positions/job?gh_jid=7845320002" target="_blank">P-1376 posting (closed as of December 2026; now opens the careers page)</a></li>
                 <li><strong>Support:</strong> <a href="https://www.databricks.com/support" target="_blank">Support plans &amp; severities</a> · <a href="https://status.databricks.com/" target="_blank">status.databricks.com</a> · <a href="https://kb.databricks.com/" target="_blank">Knowledge base</a></li>
-                <li><strong>Architecture &amp; networking:</strong> <a href="https://docs.databricks.com/aws/en/getting-started/high-level-architecture" target="_blank">High-level architecture</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/customer-managed-vpc" target="_blank">Customer-managed VPC</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/secure-cluster-connectivity" target="_blank">SCC</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/privatelink" target="_blank">AWS PrivateLink</a> · <a href="https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject" target="_blank">Azure VNet injection</a> · <a href="https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/private-link" target="_blank">Azure Private Link</a> · <a href="https://docs.databricks.com/aws/en/admin/account-settings-e2/credentials" target="_blank">Cross-account IAM role</a></li>
-                <li><strong>Troubleshooting:</strong> <a href="https://docs.databricks.com/aws/en/compute/troubleshooting/" target="_blank">Compute troubleshooting</a> · <a href="https://docs.databricks.com/api/workspace/clusters/get" target="_blank">Clusters API (termination codes)</a> · <a href="https://docs.databricks.com/aws/en/init-scripts/logs" target="_blank">Init script logs</a> · <a href="https://docs.databricks.com/api/workspace/errors" target="_blank">API errors</a> · <a href="https://docs.databricks.com/aws/en/resources/limits" target="_blank">Limits</a></li>
-                <li><strong>Compute &amp; governance:</strong> <a href="https://docs.databricks.com/aws/en/compute/access-mode-limitations" target="_blank">Access mode limitations</a> · <a href="https://docs.databricks.com/aws/en/compute/serverless/limitations" target="_blank">Serverless limitations</a> · <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/" target="_blank">Unity Catalog</a> · <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/migrate" target="_blank">HMS → UC migration</a> · <a href="https://docs.databricks.com/aws/en/admin/system-tables/" target="_blank">System tables</a> · <a href="https://docs.databricks.com/aws/en/admin/users-groups/scim/" target="_blank">SCIM</a> · <a href="https://docs.databricks.com/aws/en/tables/row-and-column-filters" target="_blank">Row filters &amp; masks</a></li>
-                <li><strong>Spark &amp; Delta:</strong> <a href="https://docs.databricks.com/aws/en/optimizations/spark-ui-guide/" target="_blank">Spark UI guide</a> · <a href="https://docs.databricks.com/aws/en/optimizations/aqe" target="_blank">AQE</a> · <a href="https://spark.apache.org/docs/latest/sql-performance-tuning.html" target="_blank">Spark SQL tuning</a> · <a href="https://docs.databricks.com/aws/en/delta/history" target="_blank">Delta history</a> · <a href="https://docs.databricks.com/aws/en/delta/clustering" target="_blank">Liquid clustering</a> · <a href="https://docs.databricks.com/aws/en/optimizations/predictive-optimization" target="_blank">Predictive optimization</a> · <a href="https://docs.databricks.com/aws/en/structured-streaming/kafka" target="_blank">Kafka</a> · <a href="https://docs.databricks.com/aws/en/security/privacy/gdpr-delta" target="_blank">GDPR on Delta</a></li>
+                <li><strong>Architecture &amp; networking:</strong> <a href="https://docs.databricks.com/aws/en/getting-started/high-level-architecture" target="_blank">High-level architecture</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/customer-managed-vpc" target="_blank">Customer-managed VPC</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/" target="_blank">SCC</a> · <a href="https://docs.databricks.com/aws/en/security/network/classic/privatelink" target="_blank">AWS PrivateLink</a> · <a href="https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject" target="_blank">Azure VNet injection</a> · <a href="https://learn.microsoft.com/en-us/azure/databricks/security/network/concepts/privatelink-concepts" target="_blank">Azure Private Link</a> · <a href="https://docs.databricks.com/aws/en/admin/workspace/create-uc-workspace" target="_blank">Cross-account IAM role</a></li>
+                <li><strong>Troubleshooting:</strong> <a href="https://docs.databricks.com/aws/en/compute/troubleshooting/" target="_blank">Compute troubleshooting</a> · <a href="https://docs.databricks.com/api/clusters/v2/get-cluster" target="_blank">Clusters API (termination codes)</a> · <a href="https://docs.databricks.com/aws/en/init-scripts/logs" target="_blank">Init script logs</a> · <a href="https://docs.databricks.com/api/workspace/errors" target="_blank">API errors</a> · <a href="https://docs.databricks.com/aws/en/resources/limits" target="_blank">Limits</a></li>
+                <li><strong>Compute &amp; governance:</strong> <a href="https://docs.databricks.com/aws/en/compute/standard-limitations" target="_blank">Access mode limitations</a> · <a href="https://docs.databricks.com/aws/en/compute/serverless/limitations" target="_blank">Serverless limitations</a> · <a href="https://docs.databricks.com/aws/en/spark/connect-vs-classic" target="_blank">Spark Connect vs Classic</a> · <a href="https://docs.databricks.com/aws/en/security/network/serverless-network-security/manage-network-policies" target="_blank">Serverless egress control</a> · <a href="https://docs.databricks.com/aws/en/oltp/projects/authentication" target="_blank">Lakebase authentication</a> · <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/" target="_blank">Unity Catalog</a> · <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/migrate" target="_blank">HMS → UC migration</a> · <a href="https://docs.databricks.com/aws/en/admin/system-tables/" target="_blank">System tables</a> · <a href="https://docs.databricks.com/aws/en/admin/users-groups/scim/" target="_blank">SCIM</a> · <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/filters-and-masks" target="_blank">Row filters &amp; masks</a></li>
+                <li><strong>Spark &amp; Delta:</strong> <a href="https://docs.databricks.com/aws/en/optimizations/spark-ui-guide/" target="_blank">Spark UI guide</a> · <a href="https://docs.databricks.com/aws/en/optimizations/aqe" target="_blank">AQE</a> · <a href="https://spark.apache.org/docs/latest/sql-performance-tuning.html" target="_blank">Spark SQL tuning</a> · <a href="https://docs.databricks.com/aws/en/tables/history" target="_blank">Delta history</a> · <a href="https://docs.databricks.com/aws/en/tables/clustering" target="_blank">Liquid clustering</a> · <a href="https://docs.databricks.com/aws/en/optimizations/predictive-optimization" target="_blank">Predictive optimization</a> · <a href="https://docs.databricks.com/aws/en/connect/streaming/kafka" target="_blank">Kafka</a> · <a href="https://docs.databricks.com/aws/en/ldp/gdpr" target="_blank">GDPR on Delta</a></li>
                 <li><strong>Lifecycle &amp; tooling:</strong> <a href="https://docs.databricks.com/aws/en/release-notes/runtime/" target="_blank">DBR release notes</a> · <a href="https://docs.databricks.com/aws/en/release-notes/runtime/17.0" target="_blank">DBR 17.0</a> · <a href="https://docs.databricks.com/aws/en/dev-tools/bundles/" target="_blank">Bundles</a> · <a href="https://docs.databricks.com/aws/en/dev-tools/terraform/" target="_blank">Terraform</a> · <a href="https://docs.databricks.com/aws/en/dev-tools/auth/" target="_blank">Authentication</a> · <a href="https://docs.databricks.com/aws/en/ldp/" target="_blank">Lakeflow pipelines</a></li>
             </ul>
         </div>

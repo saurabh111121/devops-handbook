@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Infrastructure - K8s/DevOps/SRE Reference</title>
+    <title>Infrastructure: All Topics - DevOps/SRE Reference</title>
+    <meta name="description" content="Infrastructure for DevOps: Linux networking and performance, AWS and AWS Organizations, TLS, databases, message queues, FinOps and disaster recovery.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Infrastructure: All Topics">
+    <meta property="og:description" content="Infrastructure for DevOps: Linux networking and performance, AWS and AWS Organizations, TLS, databases, message queues, FinOps and disaster recovery.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,17 +24,16 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Infrastructure</span></nav>
 
         <h1>Infrastructure</h1>
-        <p class="subtitle">Core infrastructure knowledge spanning Linux internals, cloud services on AWS, TLS and certificate management, database technologies, message queues, cloud cost optimization, and disaster recovery planning.</p>
+        <p class="subtitle">Core infrastructure knowledge: Linux internals and performance, AWS services and multi-account guardrails, TLS and certificates, databases, message queues, cloud cost optimization, and disaster recovery planning.</p>
 
         <div class="toc-grid">
 
             <a href="linux-networking.html" class="toc-card">
                 <span class="priority priority-critical">Must Know</span>
-                <h3>Linux & Networking</h3>
+                <h2 id="linux-networking">Linux & Networking</h2>
                 <p>Process management, systemd, namespaces, cgroups, iptables, TCP/IP, DNS resolution, and troubleshooting tools.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Namespaces</span>
@@ -35,9 +43,21 @@
                 </div>
             </a>
 
+            <a href="linux-performance.html" class="toc-card">
+                <span class="priority priority-high">High</span>
+                <h2 id="linux-performance-ebpf">Linux Performance &amp; eBPF</h2>
+                <p>USE method, 60-second checklist, perf flame graphs, PSI, cgroup v2 limits, bcc and bpftrace, systemd and journald.</p>
+                <div class="topics">
+                    <span class="tag tag-blue">Performance</span>
+                    <span class="tag tag-purple">eBPF</span>
+                    <span class="tag tag-green">cgroup v2</span>
+                    <span class="tag tag-orange">systemd</span>
+                </div>
+            </a>
+
             <a href="aws-cloud.html" class="toc-card">
                 <span class="priority priority-critical">Must Know</span>
-                <h3>AWS & Cloud</h3>
+                <h2 id="aws-cloud">AWS & Cloud</h2>
                 <p>EC2, EKS, VPC, IAM, S3, RDS, Lambda, and cloud architecture patterns for production workloads.</p>
                 <div class="topics">
                     <span class="tag tag-blue">EC2/EKS</span>
@@ -47,9 +67,21 @@
                 </div>
             </a>
 
+            <a href="aws-organizations.html" class="toc-card">
+                <span class="priority priority-high">High</span>
+                <h2 id="aws-organizations-guardrails">AWS Organizations &amp; Guardrails</h2>
+                <p>Multi-account structure, SCPs and RCPs, Control Tower, Identity Center and data perimeters, with tested policy examples.</p>
+                <div class="topics">
+                    <span class="tag tag-orange">SCP</span>
+                    <span class="tag tag-purple">RCP</span>
+                    <span class="tag tag-blue">Control Tower</span>
+                    <span class="tag tag-green">Identity Center</span>
+                </div>
+            </a>
+
             <a href="tls-certificates.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>TLS & Certificates</h3>
+                <h2 id="tls-certificates">TLS & Certificates</h2>
                 <p>TLS handshake, certificate chains, cert-manager, Let's Encrypt, mTLS, and PKI infrastructure for Kubernetes.</p>
                 <div class="topics">
                     <span class="tag tag-blue">TLS Handshake</span>
@@ -61,7 +93,7 @@
 
             <a href="databases.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Databases</h3>
+                <h2 id="databases">Databases</h2>
                 <p>SQL vs NoSQL, PostgreSQL, MongoDB, Redis, replication, sharding, connection pooling, and database operations in K8s.</p>
                 <div class="topics">
                     <span class="tag tag-blue">PostgreSQL</span>
@@ -73,7 +105,7 @@
 
             <a href="message-queues.html" class="toc-card">
                 <span class="priority priority-medium">Medium</span>
-                <h3>Message Queues</h3>
+                <h2 id="message-queues">Message Queues</h2>
                 <p>Kafka, RabbitMQ, SQS, event-driven architecture, pub/sub patterns, dead letter queues, and message ordering.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Kafka</span>
@@ -85,7 +117,7 @@
 
             <a href="cost-finops.html" class="toc-card">
                 <span class="priority priority-medium">Medium</span>
-                <h3>Cost & FinOps</h3>
+                <h2 id="cost-finops">Cost & FinOps</h2>
                 <p>Cloud cost optimization, resource right-sizing, spot instances, reserved capacity, tagging strategies, and FinOps practices.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Right-Sizing</span>
@@ -97,7 +129,7 @@
 
             <a href="disaster-recovery.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Disaster Recovery</h3>
+                <h2 id="disaster-recovery">Disaster Recovery</h2>
                 <p>RPO/RTO, backup strategies, multi-region architectures, failover patterns, chaos engineering, and business continuity.</p>
                 <div class="topics">
                     <span class="tag tag-blue">RPO/RTO</span>

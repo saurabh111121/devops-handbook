@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Microservices - K8s/DevOps/SRE Reference</title>
+    <title>Microservices Architecture - DevOps/SRE Reference</title>
+    <meta name="description" content="Microservices patterns: decomposition, sagas, CQRS, service discovery, Gateway API, service mesh mTLS, resilience, dead-letter queues, testing, 12-factor.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/microservices.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Microservices Architecture">
+    <meta property="og:description" content="Microservices patterns: decomposition, sagas, CQRS, service discovery, Gateway API, service mesh mTLS, resilience, dead-letter queues, testing, 12-factor.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/microservices.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,17 +24,16 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../application/index.html" class="active">Application</a> &gt; <span>Microservices</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Application</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Microservices</span></nav>
 
         <h1>Microservices Architecture</h1>
         <p class="subtitle">Design patterns, decomposition strategies, inter-service communication, resilience patterns, and the 12-factor app methodology for cloud-native applications.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- Section 1: Monolith vs Microservices -->
         <!-- ============================================ -->
-        <h2>1. Monolith vs Microservices</h2>
+        <h2 id="monolith-vs-microservices">1. Monolith vs Microservices</h2>
 
         <table>
             <tr>
@@ -85,7 +93,7 @@
             </tr>
         </table>
 
-        <h3>When to Choose Each</h3>
+        <h3 id="when-to-choose-each">When to Choose Each</h3>
         <div class="grid-2">
             <div class="card card-success">
                 <h4>Choose Monolith When</h4>
@@ -112,18 +120,18 @@
         <div class="diagram">
             <div class="diagram-label">Monolithic Architecture</div>
 <pre>
- +-------------------------------------------------------------------+
- |                        MONOLITH APPLICATION                        |
- |                                                                    |
- |  +----------+  +----------+  +----------+  +-----------+          |
- |  |   User   |  |  Order   |  | Payment  |  | Inventory |          |
- |  |  Module  |  |  Module  |  |  Module  |  |  Module   |          |
- |  +----------+  +----------+  +----------+  +-----------+          |
- |        |              |             |              |                |
- |  +-------------------------------------------------------------------+
- |  |                    SHARED DATABASE                              |  |
- |  +-------------------------------------------------------------------+
- +-------------------------------------------------------------------+
+ +--------------------------------------------------------------+
+ |                     MONOLITH APPLICATION                     |
+ |                                                              |
+ |  +----------+  +----------+  +----------+  +-----------+     |
+ |  |   User   |  |  Order   |  | Payment  |  | Inventory |     |
+ |  |  Module  |  |  Module  |  |  Module  |  |  Module   |     |
+ |  +----+-----+  +----+-----+  +----+-----+  +-----+-----+     |
+ |       |             |             |              |           |
+ |  +----+-------------+-------------+--------------+--------+  |
+ |  |                    SHARED DATABASE                     |  |
+ |  +--------------------------------------------------------+  |
+ +--------------------------------------------------------------+
         |
    Single Deploy Unit
    Single Process
@@ -133,21 +141,21 @@
         <div class="diagram">
             <div class="diagram-label">Microservices Architecture</div>
 <pre>
-              +------------------+
-              |   API Gateway    |
-              +--------+---------+
-                       |
-        +--------------+--------------+------------------+
-        |              |              |                   |
- +------+------+ +----+-----+ +-----+------+ +----------+---+
- | User Service| |Order Svc | |Payment Svc | |Inventory Svc |
- |   (Node.js) | | (Java)   | |  (Go)      | |  (Python)    |
- +------+------+ +----+-----+ +-----+------+ +----------+---+
-        |              |              |                   |
-   +----+----+    +----+----+   +----+----+     +--------+--+
-   | User DB |    |Order DB |   |Payment  |     |Inventory  |
-   | (Postgres)   | (MySQL) |   |DB(Mongo)|     |DB (Redis) |
-   +---------+    +---------+   +---------+     +-----------+
+                      +------------------+
+                      |   API Gateway    |
+                      +--------+---------+
+                               |
+        +---------------+------+--------+---------------+
+        |               |               |               |
+ +------+------+ +------+------+ +------+------+ +------+------+
+ |User Service | | Order Svc   | | Payment Svc | |Inventory Svc|
+ |  (Node.js)  | |   (Java)    | |    (Go)     | |  (Python)   |
+ +------+------+ +------+------+ +------+------+ +------+------+
+        |               |               |               |
+ +------+------+ +------+------+ +------+------+ +------+------+
+ |   User DB   | |  Order DB   | | Payment DB  | |Inventory DB |
+ | (Postgres)  | |  (MySQL)    | |  (MongoDB)  | |  (Redis)    |
+ +-------------+ +-------------+ +-------------+ +-------------+
 
    Independent Deploy | Independent Scale | Independent Technology
 </pre>
@@ -156,7 +164,7 @@
         <!-- ============================================ -->
         <!-- Section 2: Design Principles -->
         <!-- ============================================ -->
-        <h2>2. Microservice Design Principles</h2>
+        <h2 id="microservice-design-principles">2. Microservice Design Principles</h2>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -201,7 +209,7 @@
         <!-- ============================================ -->
         <!-- Section 3: Communication Patterns -->
         <!-- ============================================ -->
-        <h2>3. Communication Patterns</h2>
+        <h2 id="communication-patterns">3. Communication Patterns</h2>
 
         <table>
             <tr>
@@ -270,7 +278,7 @@
 </pre>
         </div>
 
-        <h3>REST vs gRPC</h3>
+        <h3 id="rest-vs-grpc">REST vs gRPC</h3>
         <table>
             <tr>
                 <th>Feature</th>
@@ -279,13 +287,13 @@
             </tr>
             <tr>
                 <td>Protocol</td>
-                <td>HTTP/1.1 (JSON)</td>
+                <td>HTTP/1.1, HTTP/2 or HTTP/3 (typically JSON)</td>
                 <td>HTTP/2 (Protocol Buffers)</td>
             </tr>
             <tr>
                 <td>Performance</td>
-                <td>Slower (text serialization)</td>
-                <td>10x faster (binary serialization)</td>
+                <td>Larger text payloads, slower to parse</td>
+                <td>Smaller binary payloads, faster serialization (gain varies by payload and language)</td>
             </tr>
             <tr>
                 <td>Streaming</td>
@@ -309,13 +317,35 @@
             </tr>
         </table>
 
+        <h3 id="dead-letter-queues-and-poison-messages">Dead-Letter Queues and Poison Messages</h3>
+        <p>With asynchronous messaging, a <strong>poison message</strong> is one that fails every time it is processed (bad payload, a bug, a missing referenced record). Without a limit, the consumer retries it forever and blocks the messages behind it, or burns CPU on it.</p>
+        <div class="card card-info">
+            <ul>
+                <li><strong>Bounded retries, then park it:</strong> after N attempts (e.g. 5 with backoff), move the message to a <strong>dead-letter queue</strong> (DLQ) with the error and attempt count, and continue with the next message. SQS does this with a redrive policy (<code>maxReceiveCount</code>), RabbitMQ with a dead-letter exchange (quorum queues can cap redeliveries with <code>delivery-limit</code>), and Kafka by convention: the consumer publishes to a separate DLQ topic (Kafka Connect and Spring Kafka have built-in support).</li>
+                <li><strong>Separate transient from permanent errors:</strong> retry timeouts and 503s; send validation failures straight to the DLQ.</li>
+                <li><strong>Alert and replay:</strong> alert when the DLQ depth is above zero, fix the cause, then re-publish (redrive) the parked messages.</li>
+                <li><strong>Idempotent consumers:</strong> at-least-once delivery means duplicates. Store processed message IDs (or a business key such as <code>order_id</code>) in the same transaction as the side effect, and skip IDs already seen.</li>
+            </ul>
+        </div>
+
+        <h3 id="service-to-service-security-service-mesh-and-mtls">Service-to-Service Security: Service Mesh and mTLS</h3>
+        <p>Inside the cluster, every call should be authenticated and encrypted, not only traffic at the edge (zero trust). A <strong>service mesh</strong> does this without application code: it gives each workload a certificate for its identity (for example a SPIFFE ID derived from its Kubernetes ServiceAccount), rotates the certificates automatically, and encrypts every hop with <strong>mutual TLS</strong>, where both sides present a certificate.</p>
+        <table>
+            <tr><th>Capability</th><th>What the mesh gives you</th></tr>
+            <tr><td>mTLS by default</td><td>Encryption plus caller identity on every request; Istio <code>PeerAuthentication</code> in <code>STRICT</code> mode rejects plaintext</td></tr>
+            <tr><td>Authorization</td><td>Policies such as "only <code>orders</code> may call <code>payments</code> on <code>POST /charge</code>" (Istio <code>AuthorizationPolicy</code>, Linkerd <code>AuthorizationPolicy</code>)</td></tr>
+            <tr><td>Resilience</td><td>Retries, timeouts and outlier detection configured per route, so they are applied consistently</td></tr>
+            <tr><td>Telemetry</td><td>Request rate, errors and latency for every service pair, plus trace spans</td></tr>
+        </table>
+        <p><strong>Data planes:</strong> sidecar mode runs a proxy in every pod. Istio's <strong>ambient mode</strong> (GA since Istio 1.24) moves mTLS into a per-node proxy (ztunnel) and adds optional per-namespace waypoint proxies only where L7 policy is needed, which cuts the per-pod overhead. Linkerd's open-source project publishes edge releases only (stable builds come from vendors). A mesh secures the transport; applications still check authorization for business rules, and keys and credentials outside the mesh still need managing (see <a href="../kubernetes-advanced/service-mesh.html">Service Mesh</a> and <a href="../devops/secrets-management.html">Secrets Management</a>).</p>
+
         <!-- ============================================ -->
         <!-- Section 4: API Gateway -->
         <!-- ============================================ -->
-        <h2>4. API Gateway</h2>
+        <h2 id="api-gateway">4. API Gateway</h2>
 
         <div class="card">
-            <h3>What an API Gateway Does</h3>
+            <h3 id="what-an-api-gateway-does">What an API Gateway Does</h3>
             <ul>
                 <li><strong>Request Routing</strong> -- routes incoming requests to appropriate backend services</li>
                 <li><strong>Authentication/Authorization</strong> -- validates tokens, API keys before requests reach services</li>
@@ -323,12 +353,12 @@
                 <li><strong>Request/Response Transformation</strong> -- modifies headers, body format, protocol translation</li>
                 <li><strong>Load Balancing</strong> -- distributes traffic across service instances</li>
                 <li><strong>Caching</strong> -- caches responses to reduce backend load</li>
-                <li><strong>Observability</strong> -- centralized logging, metrics, tracing</li>
+                <li><strong>Observability</strong> -- centralized logging, metrics, tracing (the gateway starts or continues the trace context, and every service passes it on; see <a href="opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a>)</li>
                 <li><strong>Circuit Breaking</strong> -- prevents cascade failures to unhealthy backends</li>
             </ul>
         </div>
 
-        <h3>Popular API Gateways</h3>
+        <h3 id="popular-api-gateways">Popular API Gateways</h3>
         <table>
             <tr>
                 <th>Gateway</th>
@@ -337,8 +367,8 @@
             </tr>
             <tr>
                 <td>Kong</td>
-                <td>Open-source / Enterprise</td>
-                <td>Plugin ecosystem, K8s Ingress Controller, Lua extensibility</td>
+                <td>Enterprise (open-source releases stopped at 3.9.x)</td>
+                <td>Plugin ecosystem, Kubernetes Ingress Controller and Gateway API support, Lua extensibility</td>
             </tr>
             <tr>
                 <td>AWS API Gateway</td>
@@ -376,23 +406,56 @@
                | - Transformation|
                +---+----+----+---+
                    |    |    |
-          +--------+    |    +--------+
-          |             |             |
-  +-------+---+  +-----+-----+  +---+-------+
-  |User Service|  |Order Service|  |Product Svc|
-  +-----------+  +-----------+  +-----------+
-  /api/users/*   /api/orders/*   /api/products/*
+         +---------+    |    +---------+
+         |              |              |
+  +------+------+ +-----+-------+ +----+--------+
+  |User Service | |Order Service| | Product Svc |
+  +-------------+ +-------------+ +-------------+
+  /api/users/*    /api/orders/*   /api/products/*
 
   Client sees: single entry point (api.example.com)
   Backend: multiple independent services
 </pre>
         </div>
 
+        <h3 id="kubernetes-gateway-api-north-south-routing">Kubernetes Gateway API (North-South Routing)</h3>
+        <p>On Kubernetes, the Gateway API (<code>gateway.networking.k8s.io/v1</code>, v1.7.1 as of December 2026) is the successor to Ingress. It splits roles: the platform team owns the <code>Gateway</code> (listeners, TLS), and each service team attaches its own <code>HTTPRoute</code> with path matching, header matching, weighted backends and retries. The same API is implemented by Envoy Gateway, Istio, Cilium, NGINX Gateway Fabric and Kong. The community Ingress NGINX controller was retired in March 2026, so new clusters should start here.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">orders-route.yaml</span><span class="tag tag-blue">K8s</span></div>
+<pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: orders
+  namespace: production
+spec:
+  parentRefs:
+    - name: public-gateway        # Gateway owned by the platform team
+      namespace: gateway-system
+  hostnames:
+    - api.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/orders
+      backendRefs:
+        - name: order-service      # 90% to the current version
+          port: 80
+          weight: 90
+        - name: order-service-v2   # 10% canary
+          port: 80
+          weight: 10
+</pre>
+        </div>
+        <p>Weighted backends are the building block for canary releases; tools such as Argo Rollouts and Flagger shift the weights automatically based on metrics (see <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a>). The Gateway must allow routes from the <code>production</code> namespace (<code>allowedRoutes</code> on its listener).</p>
+
         <!-- ============================================ -->
         <!-- Section 5: Service Discovery -->
         <!-- ============================================ -->
-        <h2>5. Service Discovery</h2>
+        <h2 id="service-discovery">5. Service Discovery</h2>
 
+        <h3 id="client-side-vs-server-side-discovery">Client-Side vs Server-Side Discovery</h3>
         <div class="grid-2">
             <div class="card">
                 <h4>Client-Side Discovery</h4>
@@ -400,7 +463,7 @@
                 <ul>
                     <li>Client knows all instances</li>
                     <li>Client-side load balancing (round-robin, random)</li>
-                    <li>Example: Netflix Eureka + Ribbon</li>
+                    <li>Example: Netflix Eureka + Spring Cloud LoadBalancer (Ribbon was removed in Spring Cloud 2020.0)</li>
                     <li>Pro: no single point of failure for routing</li>
                     <li>Con: coupling discovery logic into every client</li>
                 </ul>
@@ -418,13 +481,13 @@
             </div>
         </div>
 
-        <h3>Kubernetes Native Service Discovery</h3>
+        <h3 id="kubernetes-native-service-discovery">Kubernetes Native Service Discovery</h3>
         <div class="card card-info">
             <p>Kubernetes provides built-in service discovery via <strong>DNS</strong> and <strong>Service</strong> objects:</p>
             <ul>
                 <li><code>my-service.my-namespace.svc.cluster.local</code> resolves to ClusterIP</li>
-                <li>CoreDNS watches the Kubernetes API for Service/Endpoint changes</li>
-                <li>kube-proxy programs iptables/IPVS rules for load balancing</li>
+                <li>CoreDNS watches the Kubernetes API for Service/EndpointSlice changes (the v1 Endpoints API is deprecated since 1.33)</li>
+                <li>kube-proxy programs iptables or nftables rules for load balancing (nftables mode GA in 1.33; IPVS mode deprecated in 1.35)</li>
                 <li>No external registry needed (etcd backs everything)</li>
                 <li>Headless Services (clusterIP: None) return pod IPs directly for client-side balancing</li>
             </ul>
@@ -462,7 +525,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Consul for Service Discovery</h3>
+        <h3 id="consul-for-service-discovery">Consul for Service Discovery</h3>
         <p>HashiCorp Consul provides service discovery outside Kubernetes with health checking, key-value storage, and multi-datacenter support.</p>
         <div class="cmd">consul agent -dev</div>
         <div class="cmd">consul services register -name=order-service -port=8080</div>
@@ -472,9 +535,9 @@ spec:
         <!-- ============================================ -->
         <!-- Section 6: Data Patterns -->
         <!-- ============================================ -->
-        <h2>6. Data Patterns</h2>
+        <h2 id="data-patterns">6. Data Patterns</h2>
 
-        <h3>Database Per Service</h3>
+        <h3 id="database-per-service">Database Per Service</h3>
         <div class="card">
             <p>Each microservice owns its data exclusively. Benefits:</p>
             <ul>
@@ -486,26 +549,29 @@ spec:
             <p><strong>Challenge:</strong> Cross-service queries require API composition or CQRS pattern.</p>
         </div>
 
-        <h3>Saga Pattern</h3>
+        <h3 id="saga-pattern">Saga Pattern</h3>
         <p>A saga is a sequence of local transactions where each step publishes an event/command to trigger the next. If a step fails, compensating transactions undo preceding steps.</p>
 
         <div class="diagram">
             <div class="diagram-label">Saga: Choreography (Event-Driven)</div>
 <pre>
- +----------+    OrderCreated    +-----------+    PaymentProcessed    +-----------+
- |  Order   | -----------------> |  Payment  | ----------------------> | Inventory |
- |  Service |                    |  Service  |                        |  Service  |
- +----+-----+                    +-----+-----+                        +-----+-----+
-      ^                                |                                    |
-      |         PaymentFailed          |         InventoryReserved          |
-      +--------------------------------+                                    |
-      |                                                                     |
-      +---------------------------------------------------------------------+
-                              OrderCompleted
+ +----------+   OrderCreated   +-----------+  InventoryReserved  +-----------+
+ |  Order   | ---------------&gt; | Inventory | ------------------&gt; |  Payment  |
+ |  Service |                  |  Service  |                     |  Service  |
+ +----+-----+                  +-----+-----+                     +-----+-----+
+   ^  ^  ^                           |                                 |
+   |  |  |   InventoryFailed         |                                 |
+   |  |  +---------------------------+                                 |
+   |  |      PaymentFailed (Inventory also hears it: releases stock)   |
+   |  +----------------------------------------------------------------+
+   |         PaymentProcessed                                          |
+   +-------------------------------------------------------------------+
 
+  Order Service then publishes OrderCompleted (or OrderCancelled).
   Each service listens to events and decides what to do next.
   No central coordinator. Services are independent.
-  Compensation: if Payment fails, Order publishes OrderCancelled.
+  Compensation: InventoryFailed -&gt; Order cancels; PaymentFailed -&gt;
+  Inventory releases the reservation and Order publishes OrderCancelled.
 </pre>
         </div>
 
@@ -560,7 +626,7 @@ spec:
             </tr>
         </table>
 
-        <h3>CQRS (Command Query Responsibility Segregation)</h3>
+        <h3 id="cqrs-command-query-responsibility-segregation">CQRS (Command Query Responsibility Segregation)</h3>
 
         <div class="diagram">
             <div class="diagram-label">CQRS Pattern</div>
@@ -590,7 +656,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Event Sourcing</h3>
+        <h3 id="event-sourcing">Event Sourcing</h3>
         <div class="card">
             <p>Instead of storing current state, store a sequence of events that led to current state. The current state is derived by replaying events.</p>
             <ul>
@@ -598,11 +664,11 @@ spec:
                 <li><strong>Rebuild state:</strong> Replay events from beginning (or snapshot + events)</li>
                 <li><strong>Audit trail:</strong> Complete history of every change</li>
                 <li><strong>Temporal queries:</strong> "What was the account balance on March 1st?"</li>
-                <li><strong>Tools:</strong> EventStoreDB, Apache Kafka (as event log), Axon Framework</li>
+                <li><strong>Tools:</strong> KurrentDB (formerly EventStoreDB), Apache Kafka (as event log), Axon Framework</li>
             </ul>
         </div>
 
-        <h3>Eventual Consistency</h3>
+        <h3 id="eventual-consistency">Eventual Consistency</h3>
         <div class="card card-warning">
             <p>In distributed systems, strong consistency across services is expensive (2PC) and fragile. Eventual consistency accepts that:</p>
             <ul>
@@ -617,7 +683,7 @@ spec:
         <!-- ============================================ -->
         <!-- Section 7: Decomposition Strategies -->
         <!-- ============================================ -->
-        <h2>7. Decomposition Strategies</h2>
+        <h2 id="decomposition-strategies">7. Decomposition Strategies</h2>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -666,9 +732,9 @@ spec:
  +--------+     +-------+     +------------------+
 
  Phase 2: Extract services, proxy routes selectively
- +--------+     +-------+---> +------------------+
- | Client | --> | Proxy |     |   MONOLITH       |
- +--------+     +---+---+     | (shrinking)      |
+ +--------+     +-------+     +------------------+
+ | Client | --> | Proxy | --> |    MONOLITH      |
+ +--------+     +---+---+     |   (shrinking)    |
                     |         +------------------+
                     +-------> +----------+
                     |         | User Svc |
@@ -677,12 +743,14 @@ spec:
                               | Order Svc|
                               +----------+
 
- Phase 3: Monolith fully decomposed
- +--------+     +-------+---> +----------+
- | Client | --> | Proxy |---> | User Svc |
- +--------+     +---+---+---> +----------+
-                    |-------> +----------+
+ Phase 3: Monolith fully decomposed (retired)
+ +--------+     +-------+     +----------+
+ | Client | --> | Proxy | --> | User Svc |
+ +--------+     +---+---+     +----------+
+                    |
+                    +-------> +----------+
                     |         | Order Svc|
+                    |         +----------+
                     +-------> +----------+
                               | Pay Svc  |
                               +----------+
@@ -692,9 +760,9 @@ spec:
         <!-- ============================================ -->
         <!-- Section 8: Resilience Patterns -->
         <!-- ============================================ -->
-        <h2>8. Resilience Patterns</h2>
+        <h2 id="resilience-patterns">8. Resilience Patterns</h2>
 
-        <h3>Circuit Breaker</h3>
+        <h3 id="circuit-breaker">Circuit Breaker</h3>
         <div class="card">
             <p>Prevents cascading failures by stopping calls to a failing service. Three states:</p>
             <ul>
@@ -702,7 +770,7 @@ spec:
                 <li><strong>Open:</strong> All requests fail immediately (fast fail). No calls to downstream.</li>
                 <li><strong>Half-Open:</strong> Limited requests allowed to test if service recovered.</li>
             </ul>
-            <p><strong>Tools:</strong> Resilience4j (Java), Polly (.NET), Hystrix (deprecated), Istio (mesh-level)</p>
+            <p><strong>Tools:</strong> Resilience4j (Java), Polly (.NET), Hystrix (maintenance-only since 2018, removed from Spring Cloud 2020.0), Istio or Linkerd (mesh-level)</p>
         </div>
 
         <div class="diagram">
@@ -739,7 +807,7 @@ spec:
 </pre>
         </div>
 
-        <h3>Bulkhead</h3>
+        <h3 id="bulkhead">Bulkhead</h3>
         <div class="diagram">
             <div class="diagram-label">Bulkhead Pattern (Isolating Failure Domains)</div>
 <pre>
@@ -758,20 +826,20 @@ spec:
 </pre>
         </div>
 
-        <h3>Retry with Exponential Backoff</h3>
+        <h3 id="retry-with-exponential-backoff">Retry with Exponential Backoff</h3>
         <div class="card">
-            <p>Automatically retry failed requests with increasing delays to handle transient failures.</p>
+            <p>Automatically retry failed requests with increasing delays to handle transient failures. The backoff ceiling doubles each attempt (base 100ms, cap e.g. 5s), and <strong>full jitter</strong> picks a random wait below that ceiling on <em>every</em> attempt:</p>
             <ul>
-                <li><strong>Retry 1:</strong> Wait 100ms</li>
-                <li><strong>Retry 2:</strong> Wait 200ms</li>
-                <li><strong>Retry 3:</strong> Wait 400ms</li>
-                <li><strong>Retry 4:</strong> Wait 800ms + jitter (random 0-100ms)</li>
+                <li><strong>Retry 1:</strong> wait random(0, 100ms)</li>
+                <li><strong>Retry 2:</strong> wait random(0, 200ms)</li>
+                <li><strong>Retry 3:</strong> wait random(0, 400ms)</li>
+                <li><strong>Retry 4:</strong> wait random(0, 800ms)</li>
             </ul>
-            <p><strong>Jitter</strong> prevents thundering herd when many clients retry simultaneously.</p>
-            <p><strong>Max retries</strong> must be bounded to prevent infinite loops.</p>
+            <p>Formula: <code>sleep = random(0, min(cap, base * 2^attempt))</code>. <strong>Jitter</strong> spreads retries out so clients that failed together do not retry together (thundering herd); a fixed delay, or a small jitter added only at the end, keeps them in step.</p>
+            <p><strong>Max retries</strong> must be bounded (e.g. 3) and retry only idempotent or idempotency-keyed operations and transient errors (timeouts, 503, 429 with <code>Retry-After</code>). Retry at one layer only: 3 retries at each of 3 layers is up to 64 calls to the bottom service.</p>
         </div>
 
-        <h3>Timeout</h3>
+        <h3 id="timeout">Timeout</h3>
         <div class="card">
             <p>Every external call must have a timeout. Without timeouts, threads/connections can be held indefinitely by slow/dead services.</p>
             <ul>
@@ -781,7 +849,7 @@ spec:
             </ul>
         </div>
 
-        <h3>Fallback</h3>
+        <h3 id="fallback">Fallback</h3>
         <div class="diagram">
             <div class="diagram-label">Fallback Pattern</div>
 <pre>
@@ -805,7 +873,7 @@ spec:
         <!-- ============================================ -->
         <!-- Section 9: Testing Microservices -->
         <!-- ============================================ -->
-        <h2>9. Testing Microservices</h2>
+        <h2 id="testing-microservices">9. Testing Microservices</h2>
 
         <div class="diagram">
             <div class="diagram-label">Testing Pyramid for Microservices</div>
@@ -855,7 +923,13 @@ spec:
                 <td>End-to-End</td>
                 <td>Full system flow through multiple services</td>
                 <td>Minutes</td>
-                <td>Cypress, Selenium, k6</td>
+                <td>Playwright, Cypress, Selenium</td>
+            </tr>
+            <tr>
+                <td>Performance / Load</td>
+                <td>Latency and throughput under expected and peak load</td>
+                <td>Minutes-Hours</td>
+                <td>k6, Gatling, Locust (see <a href="../devops/load-testing.html">Load Testing</a>)</td>
             </tr>
             <tr>
                 <td>Chaos</td>
@@ -865,7 +939,7 @@ spec:
             </tr>
         </table>
 
-        <h3>Contract Testing with Pact</h3>
+        <h3 id="contract-testing-with-pact">Contract Testing with Pact</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">consumer-contract-test.js</span><span class="tag tag-green">Pact</span></div>
 <pre>
@@ -910,7 +984,7 @@ describe('User Service Contract', () => {
 </pre>
         </div>
 
-        <h3>Chaos Testing</h3>
+        <h3 id="chaos-testing">Chaos Testing</h3>
         <div class="card">
             <p>Deliberately inject failures to test system resilience:</p>
             <ul>
@@ -925,7 +999,7 @@ describe('User Service Contract', () => {
         <!-- ============================================ -->
         <!-- Section 10: 12-Factor App -->
         <!-- ============================================ -->
-        <h2>10. The 12-Factor App</h2>
+        <h2 id="the-12-factor-app">10. The 12-Factor App</h2>
 
         <table>
             <tr>
@@ -1011,7 +1085,7 @@ describe('User Service Contract', () => {
         <!-- ============================================ -->
         <!-- Section 11: Interview Q&A -->
         <!-- ============================================ -->
-        <h2>11. Interview Q&A</h2>
+        <h2 id="interview-q-a">11. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What are the key trade-offs between monolith and microservices?</div>
@@ -1042,8 +1116,8 @@ describe('User Service Contract', () => {
                 <p>Kubernetes provides <strong>built-in server-side service discovery</strong> through:</p>
                 <ul>
                     <li><strong>DNS:</strong> CoreDNS resolves service names to ClusterIPs. Format: <code>service-name.namespace.svc.cluster.local</code></li>
-                    <li><strong>Service objects:</strong> Abstract away pod IPs. kube-proxy programs iptables/IPVS rules to load-balance across healthy pods.</li>
-                    <li><strong>Endpoints:</strong> Automatically updated as pods start/stop (based on readiness probes).</li>
+                    <li><strong>Service objects:</strong> Abstract away pod IPs. kube-proxy programs iptables or nftables rules (IPVS mode is deprecated since 1.35) to load-balance across ready pods.</li>
+                    <li><strong>EndpointSlices:</strong> Automatically updated as pods start/stop (based on readiness probes). They replace the v1 Endpoints API, deprecated in 1.33.</li>
                     <li><strong>Environment variables:</strong> Kubernetes injects service addresses as env vars into pods (legacy approach).</li>
                 </ul>
                 <p>For <strong>client-side discovery:</strong> use Headless Services (clusterIP: None) which return all pod IPs, letting the client decide which pod to call.</p>
@@ -1089,7 +1163,7 @@ describe('User Service Contract', () => {
                     <li><strong>Data consistency:</strong> No ACID transactions across services. Must use sagas + eventual consistency.</li>
                     <li><strong>Data duplication:</strong> Some data may be duplicated across services (denormalization).</li>
                     <li><strong>Reporting:</strong> Centralized reporting requires data aggregation (ETL, event streaming to data warehouse).</li>
-                    <li><strong>Migration complexity:</strong> Splitting a shared database into per-service databases requires careful data migration and dual-write period.</li>
+                    <li><strong>Migration complexity:</strong> Splitting a shared database into per-service databases requires careful data migration and a sync period (CDC or the outbox pattern, with one system as the writer at any time).</li>
                 </ul>
             </div>
         </div>
@@ -1098,7 +1172,7 @@ describe('User Service Contract', () => {
             <div class="q">Q7: Explain the three states of a circuit breaker.</div>
             <div class="a">
                 <ul>
-                    <li><strong>Closed (normal):</strong> Requests pass through. A failure counter tracks errors. If failures exceed a threshold (e.g., 5 failures in 10 seconds), transitions to Open.</li>
+                    <li><strong>Closed (normal):</strong> Requests pass through. A failure counter tracks errors. If the failure <em>rate</em> over a sliding window exceeds a threshold (e.g., 50% of the last 20 calls, once at least 10 calls were made), transitions to Open. The minimum-calls rule stops a breaker tripping on 1 failure out of 2 at low traffic; slow calls can count as failures too (Resilience4j).</li>
                     <li><strong>Open (blocking):</strong> All requests fail immediately without calling the downstream service. Returns a fallback response or error. After a timeout period (e.g., 30 seconds), transitions to Half-Open.</li>
                     <li><strong>Half-Open (testing):</strong> Allows a limited number of test requests through. If they succeed, transitions back to Closed. If they fail, transitions back to Open.</li>
                 </ul>
@@ -1112,7 +1186,7 @@ describe('User Service Contract', () => {
                 <p><strong>Strategies (pick one):</strong></p>
                 <ul>
                     <li><strong>URL path:</strong> <code>/api/v1/users</code>, <code>/api/v2/users</code> -- simplest, most visible</li>
-                    <li><strong>Header:</strong> <code>Accept: application/vnd.api+json;version=2</code> -- cleaner URLs</li>
+                    <li><strong>Header:</strong> <code>Accept: application/vnd.example.v2+json</code> -- cleaner URLs (use your own vendor type; <code>application/vnd.api+json</code> is the JSON:API media type, which rejects extra parameters)</li>
                     <li><strong>Query param:</strong> <code>/api/users?version=2</code> -- easy but less standard</li>
                 </ul>
                 <p><strong>Best practices:</strong></p>
@@ -1137,7 +1211,7 @@ describe('User Service Contract', () => {
                     <li><strong>Few E2E tests:</strong> Critical happy paths only (expensive, flaky)</li>
                     <li><strong>Chaos testing:</strong> Production-like environments -- kill pods, inject latency, partition networks</li>
                 </ul>
-                <p><strong>Key principles:</strong> Each service has its own test pipeline. Contract tests replace the need for running all services together. Test in production with feature flags and canary deployments.</p>
+                <p><strong>Key principles:</strong> Each service has its own test pipeline. Contract tests reduce the need for running all services together, but they do not catch configuration, network or data problems, so keep a few end-to-end checks. Test in production with feature flags and canary deployments (see <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a>).</p>
             </div>
         </div>
 
@@ -1159,7 +1233,7 @@ describe('User Service Contract', () => {
         <!-- ============================================ -->
         <!-- Section 12: Scenarios -->
         <!-- ============================================ -->
-        <h2>12. Scenarios</h2>
+        <h2 id="scenarios">12. Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1215,7 +1289,7 @@ describe('User Service Contract', () => {
                 <div class="scenario-step"><span class="step-num">1.</span> User Service is the <strong>source of truth</strong> for user data</div>
                 <div class="scenario-step"><span class="step-num">2.</span> User Service publishes <code>UserEmailUpdated</code> event to message broker (Kafka)</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Order Service and Notification Service consume the event and update their local copies</div>
-                <div class="scenario-step"><span class="step-num">4.</span> If a consumer is down, the message stays in the queue until processed (at-least-once delivery)</div>
+                <div class="scenario-step"><span class="step-num">4.</span> If a consumer is down, it resumes from its last committed offset when it returns (at-least-once delivery), provided it comes back within the topic's retention period (<code>retention.ms</code>, 7 days by default): Kafka deletes old messages at retention whether they were consumed or not</div>
                 <div class="scenario-step"><span class="step-num">5.</span> Consumers are idempotent -- processing the same event twice has no adverse effect</div>
                 <p><strong>Design principles:</strong></p>
                 <ul>
@@ -1237,7 +1311,7 @@ describe('User Service Contract', () => {
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Do NOT rewrite from scratch.</strong> Use Strangler Fig pattern.</div>
                 <div class="scenario-step"><span class="step-num">2.</span> Place an API Gateway (Nginx/Kong) in front of the monolith. Route ALL traffic through it.</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Identify the first bounded context to extract (choose one with clear boundaries and high change frequency).</div>
-                <div class="scenario-step"><span class="step-num">4.</span> Build the new service alongside the monolith. Dual-write data during migration period.</div>
+                <div class="scenario-step"><span class="step-num">4.</span> Build the new service alongside the monolith. Keep one system as the writer and sync data to the other with CDC (Debezium) or the outbox pattern; application-level dual writes without a shared transaction drift apart.</div>
                 <div class="scenario-step"><span class="step-num">5.</span> Update API Gateway routing to send traffic to new service. Keep monolith as fallback.</div>
                 <div class="scenario-step"><span class="step-num">6.</span> Validate data consistency. Remove old code from monolith once stable (weeks/months).</div>
                 <div class="scenario-step"><span class="step-num">7.</span> Repeat for next bounded context. Each extraction learns from the previous.</div>

@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Okta Troubleshooting Scenario Bank - DevOps Handbook</title>
+    <title>Okta Troubleshooting Scenario Bank - DevOps/SRE Reference</title>
+    <meta name="description" content="35+ Okta and Auth0 support scenarios with System Log filters, ranked causes and panel answers: SAML, OIDC, SCIM, MFA, API errors, AD and sessions.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/companies/okta-troubleshooting.html">
+    <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Okta Troubleshooting Scenario Bank">
+    <meta property="og:description" content="35+ Okta and Auth0 support scenarios with System Log filters, ranked causes and panel answers: SAML, OIDC, SCIM, MFA, API errors, AD and sessions.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/companies/okta-troubleshooting.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../../css/style.css">
     <script src="../../js/app.js"></script>
 </head>
@@ -11,12 +20,11 @@
     <div id="topnav"></div>
 
     <div class="container">
-        <nav class="breadcrumb">
-            <a href="../../index.html">Home</a> &gt; <a href="../index.html">Interview</a> &gt; <a href="okta.html">Okta</a> &gt; <span>Troubleshooting Scenario Bank</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="../index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Company Interviews</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Okta Troubleshooting</span></nav>
 
         <h1>Okta — Troubleshooting Scenario Bank</h1>
-        <p class="subtitle">Senior DSE interview prep — realistic customer-ticket scenarios across 10 support domains. Each one: symptom → deep-dive methodology → ranked root causes → remediation → panel one-liner.</p>
+        <p class="subtitle">Senior DSE interview prep — realistic customer-ticket scenarios across 10 Okta Workforce support domains, plus Auth0 tenants. Each one: symptom → deep-dive methodology → ranked root causes → remediation → panel one-liner.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Okta Identity Engine · Auth0 Actions</p>
 
         <div class="card card-info">
             <strong>Companion page:</strong> This extends the main <a href="okta.html">Okta interview prep</a> page. Use that for protocol theory (OAuth/OIDC/SAML/JWT) and the JS/debugging assignment; use this for deep troubleshooting drills. Difficulty is tagged per scenario:
@@ -31,7 +39,7 @@
         </div>
 
         <!-- Framework -->
-        <h3>How to attack ANY Okta ticket (4-line framework)</h3>
+        <h2 id="how-to-attack-any-okta-ticket-4-line-framework">How to attack ANY Okta ticket (4-line framework)</h2>
         <div class="card card-info">
             <div class="point">
                 <div class="point-num">1</div>
@@ -53,7 +61,7 @@
 
         <!-- Quick index -->
         <div class="card">
-            <h4>Domains</h4>
+            <h3 id="domains" class="heading-sm">Domains</h3>
             <p>
                 <a href="#saml">SAML SSO</a> ·
                 <a href="#oidc">OIDC / OAuth tokens</a> ·
@@ -64,14 +72,15 @@
                 <a href="#ad">AD / LDAP</a> ·
                 <a href="#network">Network zones &amp; ThreatInsight</a> ·
                 <a href="#hooks">Hooks &amp; Workflows</a> ·
-                <a href="#sessions">Sessions &amp; cookies</a>
+                <a href="#sessions">Sessions &amp; cookies</a> ·
+                <a href="#auth0">Auth0 tenants</a>
             </p>
         </div>
 
         <!-- ============================================================ -->
         <!-- SAML -->
         <!-- ============================================================ -->
-        <h3 id="saml">SAML SSO</h3>
+        <h2 id="saml">SAML SSO</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -83,7 +92,7 @@
                 <ol>
                     <li>Dashboard loads → org session healthy; this is app/assertion-level, not an outage.</li>
                     <li>Pull <code>eventType eq "user.authentication.sso"</code> — a SUCCESS is a <em>strong indication</em> Okta initiated/redirected SSO, <strong>not</strong> proof the assertion was byte-valid; then look SP-side.</li>
-                    <li>Rule out an app-policy denial: <code>policy.evaluate_sign_on</code> with <code>outcome.result = DENY</code> (app access under <code>app.access.*</code>).</li>
+                    <li>Rule out an app-policy denial: <code>policy.evaluate_sign_on</code> with <code>outcome.result = DENY</code> (an unassigned user shows as <code>app.generic.unauth_app_access_attempt</code>; check exact names in Okta's <a href="https://developer.okta.com/docs/reference/api/event-types/">Event Types catalog</a>).</li>
                     <li>Capture the SAMLResponse (SAML-tracer / HAR), decode, compare <code>Destination</code> / <code>Recipient</code> / <code>Audience</code> vs the SP's expectation.</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
@@ -154,7 +163,7 @@
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
                     <li>Verify the assignment actually exists; distinguish "not assigned" from "assigned but denied."</li>
-                    <li>Pull <code>policy.evaluate_sign_on</code> (one token, <strong>underscore</strong> — not <code>evaluate.sign_on</code> with a dot, which fails the filter); read <code>outcome.result = DENY</code> + <code>outcome.reason</code>. Optionally correlate <code>app.access.*</code>.</li>
+                    <li>Pull <code>policy.evaluate_sign_on</code> (one token, <strong>underscore</strong> — not <code>evaluate.sign_on</code> with a dot, which fails the filter); read <code>outcome.result = DENY</code> + <code>outcome.reason</code>. Optionally correlate <code>app.generic.unauth_app_access_attempt</code> for users who are not assigned to the app.</li>
                     <li>Inspect the matched App Sign-On rule conditions (network zone, device, user-type, group).</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
@@ -171,7 +180,7 @@
         <!-- ============================================================ -->
         <!-- OIDC / OAuth -->
         <!-- ============================================================ -->
-        <h3 id="oidc">OIDC / OAuth Tokens</h3>
+        <h2 id="oidc">OIDC / OAuth Tokens</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -182,7 +191,7 @@
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
                     <li><code>invalid_grant</code> = bad/expired/already-used code (treat <code>error_description</code> as representative, not verbatim — wording varies).</li>
-                    <li>Okta auth codes are <strong>single-use and valid for 300 s (5 minutes)</strong> — confirm you're not past 5 min or replaying a code.</li>
+                    <li>Authorization codes are <strong>single-use and short-lived (minutes, not hours)</strong> — confirm the exchange happens right after the redirect and the code isn't replayed (a retry, a double-submitted callback, a browser prefetch). Okta's public docs don't state the exact lifetime, so don't quote a number in the panel.</li>
                     <li>Check for double-exchange (double-submit, React StrictMode double-render, retry logic).</li>
                     <li>Verify PKCE: the <code>code_verifier</code> at <code>/token</code> must match the <code>code_challenge</code> sent to <code>/authorize</code>.</li>
                 </ol>
@@ -190,11 +199,11 @@
                 <ul>
                     <li><strong>Code reused / double-exchanged</strong> (single-use violated) — <em>most common</em></li>
                     <li>PKCE <code>code_verifier</code>/<code>code_challenge</code> mismatch</li>
-                    <li>Code exchanged after the 300 s window</li>
+                    <li>Code exchanged too late (after its short lifetime), e.g. a slow backend hop or a queued retry</li>
                     <li>Wrong <code>redirect_uri</code>/<code>client_id</code> on the token call vs the authorize call</li>
                 </ul>
-                <p><strong>Remediation:</strong> exchange the code exactly once, persist the verifier across the redirect, complete the exchange well within 5 minutes; fix StrictMode/retry double-fire.</p>
-                <p><em>Panel one-liner: "<code>invalid_grant</code> on <code>/token</code> = single-use code reused, PKCE mismatch, or the 5-minute (300s) window blown — not a 60-second window."</em></p>
+                <p><strong>Remediation:</strong> exchange the code exactly once, persist the verifier across the redirect, complete the exchange immediately after the redirect; fix StrictMode/retry double-fire.</p>
+                <p><em>Panel one-liner: "<code>invalid_grant</code> on <code>/token</code> = single-use code reused, PKCE mismatch, redirect_uri different from the authorize call, or the code's short lifetime blown."</em></p>
             </div>
         </div>
 
@@ -208,17 +217,17 @@
                 <ol>
                     <li>Which AS issued it — <strong>org AS vs custom AS</strong> — changes everything.</li>
                     <li><strong>Custom-AS</strong> JWT: decode header <code>kid</code>, fetch JWKS from <code>/oauth2/{authServerId}/v1/keys</code>, confirm <code>kid</code> present — locally verifiable.</li>
-                    <li><strong>Org-AS</strong> token: do <strong>not</strong> locally JWT-verify against <code>/oauth2/v1/keys</code>; org-AS tokens are opaque, structure can change without notice — validate via <code>/introspect</code>.</li>
+                    <li><strong>Org-AS</strong> token: do <strong>not</strong> locally JWT-verify against <code>/oauth2/v1/keys</code>; org-AS tokens (issuer <code>https://{yourOktaDomain}</code>) are meant only for Okta's own APIs and their format can change without notice. Okta says only Okta should consume or validate them, so a customer API receiving one is a design problem, not a validation problem.</li>
                     <li>"Worked for months" → automatic key rotation (documented as roughly quarterly, <em>subject to change — verify in docs</em>).</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
                 <ul>
                     <li><strong>RS cached an old key, didn't refresh JWKS on rotation</strong> — <em>most common</em></li>
-                    <li>RS trying to locally verify an <strong>org-AS</strong> token that should be introspected</li>
+                    <li>Customer API receiving <strong>org-AS</strong> tokens at all (the app should request tokens from a custom AS for its own API)</li>
                     <li>Wrong JWKS URI (org vs custom AS)</li>
                 </ul>
-                <p><strong>Remediation:</strong> don't hardcode keys — cache JWKS with TTL and refresh on an unknown <code>kid</code> (self-heals, since Okta publishes new keys ahead of use); custom-AS → verify against <code>/oauth2/{id}/v1/keys</code>; org-AS → <code>/introspect</code>.</p>
-                <p><em>Panel one-liner: "Unknown-<code>kid</code> after months = key rotation; refresh JWKS for custom-AS tokens, but org-AS tokens are opaque — introspect them, don't JWKS-verify."</em></p>
+                <p><strong>Remediation:</strong> don't hardcode keys — cache JWKS with TTL and refresh on an unknown <code>kid</code> (self-heals, since Okta publishes new keys ahead of use); custom-AS → verify against <code>/oauth2/{id}/v1/keys</code> (or whatever <code>jwks_uri</code> the issuer's discovery document lists); if the API was receiving org-AS tokens, move the app to a custom authorization server (issuer <code>/oauth2/{id}</code>) with an audience for that API and validate those JWTs. Introspecting org-AS tokens only hides the wrong setup.</p>
+                <p><em>Panel one-liner: "Unknown-<code>kid</code> after months = key rotation; refresh JWKS for custom-AS tokens. If the API is getting org-AS tokens, those are only for Okta's APIs: move it to a custom AS."</em></p>
             </div>
         </div>
 
@@ -272,7 +281,7 @@
         <!-- ============================================================ -->
         <!-- SCIM -->
         <!-- ============================================================ -->
-        <h3 id="scim">SCIM Provisioning &amp; Lifecycle</h3>
+        <h2 id="scim">SCIM Provisioning &amp; Lifecycle</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -346,7 +355,7 @@
         <!-- ============================================================ -->
         <!-- MFA -->
         <!-- ============================================================ -->
-        <h3 id="mfa">MFA / Factors / Authenticators</h3>
+        <h2 id="mfa">MFA / Factors / Authenticators</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -380,7 +389,7 @@
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
                     <li>SMS works, TOTP fails → not delivery; TOTP is time-based, so suspect device clock drift.</li>
-                    <li>Find enrollment via <code>user.mfa.factor.activate</code> (and <code>reset_all</code>/<code>deactivate</code> for re-enrollment) — <strong>there is no <code>user.mfa.factor.update</code> event</strong>, so don't filter on it.</li>
+                    <li>Find enrollment via <code>user.mfa.factor.activate</code> (and <code>reset_all</code>/<code>deactivate</code> for re-enrollment). <code>user.mfa.factor.update</code> also exists ("Update factor for user") but records changes to an existing factor, not a new enrollment; filter <code>eventType sw "user.mfa.factor"</code> to see all of them, and check names in Okta's <a href="https://developer.okta.com/docs/reference/api/event-types/">Event Types catalog</a>.</li>
                     <li>Check the phone's automatic-time setting; TOTP tolerance is small.</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
@@ -390,7 +399,7 @@
                     <li>Typo / expired window on entry</li>
                 </ul>
                 <p><strong>Remediation:</strong> set the device to automatic network time; if needed reset the factor (<code>reset_all</code>/<code>deactivate</code>) and re-enroll; re-test.</p>
-                <p><em>Panel one-liner: "TOTP fails but SMS works = device clock drift; I find enrollment via <code>user.mfa.factor.activate</code>/<code>reset_all</code> — there's no <code>factor.update</code> event."</em></p>
+                <p><em>Panel one-liner: "TOTP fails but SMS works = device clock drift; I trace the enrollment history with <code>eventType sw "user.mfa.factor"</code> (activate, reset_all, deactivate, update)."</em></p>
             </div>
         </div>
 
@@ -403,7 +412,7 @@
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
                     <li>Subset → group/policy or repeated-reset pattern, not org-wide.</li>
-                    <li>Look for repeated <code>user.mfa.factor.activate</code>/<code>deactivate</code> (a bulk reset shows as <code>user.mfa.factor.reset_all</code>, <em>not</em> the nonexistent <code>factor.update</code>).</li>
+                    <li>Look for repeated <code>user.mfa.factor.activate</code>/<code>deactivate</code> (a bulk reset shows as <code>user.mfa.factor.reset_all</code>; <code>user.mfa.factor.update</code> is a change to an existing factor, not a reset).</li>
                     <li>Check: a factor reset job, a conflicting MFA Enrollment Policy assigning a different required authenticator, or the enrolled factor not satisfying the required authenticator.</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
@@ -413,7 +422,7 @@
                     <li>Multiple policies with conflicting required authenticators</li>
                 </ul>
                 <p><strong>Remediation:</strong> stop the resetting automation; align the Enrollment Policy's required authenticator with what users actually enroll; resolve overlapping policy assignment.</p>
-                <p><em>Panel one-liner: "Enroll loop for a subset = factors getting reset (<code>reset_all</code>/<code>deactivate</code>) or an Enrollment Policy demanding an authenticator they aren't enrolling — and there's no <code>factor.update</code> event."</em></p>
+                <p><em>Panel one-liner: "Enroll loop for a subset = factors getting reset (<code>reset_all</code>/<code>deactivate</code>) or an Enrollment Policy demanding an authenticator they aren't enrolling; the <code>user.mfa.factor.*</code> history shows which."</em></p>
             </div>
         </div>
 
@@ -443,7 +452,7 @@
         <!-- ============================================================ -->
         <!-- API errors -->
         <!-- ============================================================ -->
-        <h3 id="api">API Errors &amp; Status Codes (beyond 429)</h3>
+        <h2 id="api">API Errors &amp; Status Codes (beyond 429)</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -463,8 +472,8 @@
                     <li>Token belongs to a deactivated service account</li>
                     <li>Wrong org URL/environment (sandbox token hitting prod)</li>
                 </ul>
-                <p><strong>Remediation:</strong> issue/refresh a valid token, store it securely, add monitoring for token age; re-run.</p>
-                <p><em>Panel one-liner: "<code>401</code>/<code>E0000011</code> = dead API token; capture both the <code>X-Okta-Request-Id</code> header and the body <code>errorId</code> (separate values) and pivot to the System Log."</em></p>
+                <p><strong>Remediation:</strong> short term, issue a valid token, store it securely, add monitoring for token age and re-run. Lasting fix: replace the SSWS token with an <strong>OAuth 2.0 service app</strong> that authenticates with <code>private_key_jwt</code> and is granted only the <code>okta.*</code> scopes the job needs. Its access tokens are short-lived and scoped, and they don't stop working when the admin who created an SSWS token is deactivated.</p>
+                <p><em>Panel one-liner: "<code>401</code>/<code>E0000011</code> = dead API token; I'd move the job to an OAuth service app with scoped <code>okta.*</code> grants; capture both the <code>X-Okta-Request-Id</code> header and the body <code>errorId</code> (separate values) and pivot to the System Log."</em></p>
             </div>
         </div>
 
@@ -517,7 +526,7 @@
         <!-- ============================================================ -->
         <!-- Sign-on policies -->
         <!-- ============================================================ -->
-        <h3 id="policy">Sign-on &amp; Authentication Policies</h3>
+        <h2 id="policy">Sign-on &amp; Authentication Policies</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -591,7 +600,7 @@
         <!-- ============================================================ -->
         <!-- AD / LDAP -->
         <!-- ============================================================ -->
-        <h3 id="ad">AD / LDAP Directory Integration</h3>
+        <h2 id="ad">AD / LDAP Directory Integration</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -603,7 +612,7 @@
                 <ol>
                     <li>Scope split (AD-sourced fail, cloud-only fine) → AD <strong>delegated authentication</strong> path is down (the AD agent).</li>
                     <li>Filter the dedicated event <code>user.authentication.auth_via_AD_agent</code> with <code>outcome.result eq "FAILURE"</code> — the decisive AD-specific signal (<code>user.session.start</code>/<code>user.authentication.sso</code> aren't AD-specific).</li>
-                    <li>Check agent health/connect events: <code>system.agent.ad.connect</code>, <code>system.agent.ad.start</code>, <code>.reactivate</code>/<code>.deactivate</code> + Admin Console health. <strong>There is no <code>system.agent.ad.disconnect</code> event</strong> — don't alert on it (LDAP has <code>system.agent.ldap.disconnect</code>/<code>.reconnect</code>; AD has no equivalent).</li>
+                    <li>Check agent health/connect events: <code>system.agent.ad.connect</code>, <code>system.agent.ad.start</code>, <code>.reactivate</code>/<code>.deactivate</code> + Admin Console health. Filter <code>eventType sw "system.agent.ad"</code> rather than one guessed name: as of December 2026 Okta's <a href="https://developer.okta.com/docs/reference/api/event-types/">Event Types catalog</a> lists no <code>system.agent.ad.disconnect</code> (LDAP has <code>system.agent.ldap.disconnect</code>/<code>.reconnect</code>), so check the catalog before you build an alert on a disconnect event.</li>
                     <li>Pull the AD agent logs on the host (default <code>C:\Program Files\Okta\Okta AD Agent</code>, <code>logs</code> subfolder — exact filenames approximate; verify).</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
@@ -612,8 +621,8 @@
                     <li>Service-account password expired / agent can't bind to AD</li>
                     <li>Firewall/proxy change blocking agent→Okta connectivity</li>
                 </ul>
-                <p><strong>Remediation:</strong> restart/repair the AD agent service, fix service-account creds/connectivity; install redundant agents for HA; monitor via <code>system.agent.ad.connect</code>/<code>.start</code> and agent health (not a nonexistent disconnect event).</p>
-                <p><em>Panel one-liner: "AD-only login failure = the AD agent path; I filter <code>user.authentication.auth_via_AD_agent</code> FAILURE and check <code>system.agent.ad.connect</code>/health — there's no AD <code>disconnect</code> event."</em></p>
+                <p><strong>Remediation:</strong> restart/repair the AD agent service, fix service-account creds/connectivity; install redundant agents for HA; monitor via the <code>system.agent.ad.*</code> events and agent health in the Admin Console, not a disconnect event the catalog doesn't list.</p>
+                <p><em>Panel one-liner: "AD-only login failure = the AD agent path; I filter <code>user.authentication.auth_via_AD_agent</code> FAILURE and check the <code>system.agent.ad.*</code> events and agent health."</em></p>
             </div>
         </div>
 
@@ -689,7 +698,7 @@
         <!-- ============================================================ -->
         <!-- Network / ThreatInsight -->
         <!-- ============================================================ -->
-        <h3 id="network">Network Zones, IP &amp; ThreatInsight</h3>
+        <h2 id="network">Network Zones, IP &amp; ThreatInsight</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -701,7 +710,7 @@
                 <ol>
                     <li>Cluster on shared egress IPs → those IPs flagged by Okta ThreatInsight reputation scoring.</li>
                     <li>ThreatInsight has <strong>three</strong> settings: <strong>"No action"</strong>; <strong>"Log authentication attempts from malicious IPs"</strong> (audit-only); <strong>"Log and enforce security based on threat level"</strong> (logs + restricts — high-threat blocked, lower-threat may be rate-limited).</li>
-                    <li>Differentiate from rate limiting: real rate-limit events are <code>system.rate.limit.warning</code>/<code>.violation</code>/<code>.burst</code> + <code>core.concurrency.org.limit.violation</code> — <strong>there is no <code>system.org.rate_limit.*</code></strong>.</li>
+                    <li>Differentiate from rate limiting, which has its own events. Okta's docs use two spellings: the rate-limit monitoring guide names <code>system.rate.limit.warning</code>/<code>.violation</code>/<code>.burst</code>, while the Event Types catalog and real tenants' logs show <code>system.org.rate_limit.warning</code>/<code>.violation</code>/<code>.burst</code>; both list <code>core.concurrency.org.limit.violation</code>. Filter <code>eventType sw "system.rate.limit" or eventType sw "system.org.rate_limit"</code> so you catch whichever your org emits.</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
                 <ul>
@@ -710,7 +719,7 @@
                     <li>Misattribution — the egress IP isn't in a trusted zone</li>
                 </ul>
                 <p><strong>Remediation:</strong> add the trusted corporate egress to the ThreatInsight exclusion list (next scenario); verify the mode label.</p>
-                <p><em>Panel one-liner: "ThreatInsight blocking VPN users = a shared egress IP scored malicious in 'Log and enforce' mode; rate limiting is a different signal (<code>system.rate.limit.*</code>, not <code>system.org.rate_limit.*</code>)."</em></p>
+                <p><em>Panel one-liner: "ThreatInsight blocking VPN users = a shared egress IP scored malicious in 'Log and enforce' mode; rate limiting is a different signal (<code>system.org.rate_limit.*</code> / <code>system.rate.limit.*</code> events)."</em></p>
             </div>
         </div>
 
@@ -786,7 +795,7 @@
         <!-- ============================================================ -->
         <!-- Hooks / Workflows -->
         <!-- ============================================================ -->
-        <h3 id="hooks">Inline/Event Hooks &amp; Okta Workflows</h3>
+        <h2 id="hooks">Inline/Event Hooks &amp; Okta Workflows</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -796,18 +805,18 @@
             <div class="scenario-body">
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
-                    <li>Confirm the hook fires <em>and responds in time</em> — inspect <code>system.inline_hook.*</code> events + the external endpoint's latency (Okta enforces a hook response timeout).</li>
-                    <li>Verify the response shape: <code>com.okta.access.patch</code> (access token) or <code>com.okta.identity.patch</code> (ID token), JSON Patch <code>op:"add"</code>, <code>path:"/claims/&lt;name&gt;"</code>.</li>
+                    <li>Confirm the hook fires <em>and responds in time</em> — inspect the inline hook events (<code>eventType sw "inline_hook"</code>, e.g. <code>inline_hook.executed</code> and <code>inline_hook.response.processed</code> in the <a href="https://developer.okta.com/docs/reference/api/event-types/">Event Types catalog</a>) + the external endpoint's latency (Okta enforces a hook response timeout).</li>
+                    <li>Verify the response shape: <code>com.okta.access.patch</code> (access token) or <code>com.okta.identity.patch</code> (ID token), JSON Patch <code>op</code> of <code>"add"</code>, <code>"replace"</code> or <code>"remove"</code>, <code>path:"/claims/&lt;name&gt;"</code> (or the token lifetime path).</li>
                     <li>"Random" usually = the hook endpoint intermittently times out / 500s, so Okta mints the token <em>without</em> the patched claims.</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
                 <ul>
                     <li><strong>Hook endpoint intermittent timeout/error</strong> → token issued without the claim — <em>most common</em></li>
                     <li>Patch op malformed for some inputs (bad path/value), silently failing to add the claim</li>
-                    <li>Attempting to patch a reserved claim — a token hook can <strong>only</strong> add custom claims + adjust lifetime; it cannot touch reserved claims (<code>iss</code>/<code>sub</code>/<code>aud</code>/<code>exp</code>/<code>iat</code>) or scopes (rejected outright)</li>
+                    <li>Attempting to patch a reserved claim — a token hook can add, replace or remove custom claims (and OIDC standard profile claims) and adjust the token lifetime, but it cannot change reserved claims (<code>iss</code>/<code>sub</code>/<code>aud</code>/<code>exp</code>/<code>iat</code>) or scopes (rejected outright)</li>
                 </ul>
                 <p><strong>Remediation:</strong> harden the hook endpoint (fast, idempotent, retried with backoff); validate the patch JSON; only target custom claims; add alerting on hook errors/timeouts.</p>
-                <p><em>Panel one-liner: "Randomly missing claims = the inline hook endpoint timing out/erroring so the token mints without the patch; the hook can only add custom claims via <code>com.okta.access.patch</code>, never reserved ones."</em></p>
+                <p><em>Panel one-liner: "Randomly missing claims = the inline hook endpoint timing out/erroring so the token mints without the patch; the hook can add, replace or remove custom claims via <code>com.okta.access.patch</code>, never reserved ones."</em></p>
             </div>
         </div>
 
@@ -837,7 +846,7 @@
         <!-- ============================================================ -->
         <!-- Sessions / cookies -->
         <!-- ============================================================ -->
-        <h3 id="sessions">Sessions, SSO &amp; Cookies</h3>
+        <h2 id="sessions">Sessions, SSO &amp; Cookies</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -894,17 +903,17 @@
                 <p><strong>Deep-dive:</strong></p>
                 <ol>
                     <li>Browser-upgrade + cross-site iframe → <strong>third-party cookie blocking</strong> (Chrome 3p-cookie changes / Safari ITP).</li>
-                    <li>The relevant cookies are <code>sid</code> (session) and <code>DT</code> (device-token); in a cross-site iframe the browser may refuse to send them unless <code>SameSite=None; Secure</code>, and ITP/3p-blocking can drop them entirely.</li>
-                    <li>Conceptually "is the session alive?" = <code>GET /api/v1/sessions/me</code> (needs <code>sid</code>) — but treat that as the <em>concept</em>; in the iframe HAR you'll actually see the app's redirect/<code>/authorize</code> calls (and <code>/sessions/me</code> is itself CORS-restricted from a browser).</li>
+                    <li>The relevant cookies are the session cookie (<code>idx</code> on Identity Engine orgs, <code>sid</code> on Classic Engine) and <code>DT</code> (device token); in a cross-site iframe the browser may refuse to send them unless <code>SameSite=None; Secure</code>, and ITP/3p-blocking can drop them entirely.</li>
+                    <li>Conceptually "is the session alive?" = <code>GET /api/v1/sessions/me</code> (needs the session cookie) — but treat that as the <em>concept</em>; in the iframe HAR you'll actually see the app's redirect/<code>/authorize</code> calls (and <code>/sessions/me</code> is itself CORS-restricted from a browser).</li>
                 </ol>
                 <p><strong>Likely root causes (ranked):</strong></p>
                 <ul>
-                    <li><strong>Third-party cookie blocking dropping <code>sid</code>/<code>DT</code></strong> on the cross-site iframe — <em>most common</em></li>
+                    <li><strong>Third-party cookie blocking dropping <code>idx</code>/<code>sid</code> and <code>DT</code></strong> on the cross-site iframe — <em>most common</em></li>
                     <li>Cookies not set <code>SameSite=None; Secure</code></li>
                     <li>ITP partitioning the org cookie away from the iframe</li>
                 </ul>
                 <p><strong>Remediation:</strong> move off the cross-site iframe pattern (top-level redirect / popup / first-party hosting), or use storage-access / partitioned-cookie approaches per browser guidance; ensure cookies are <code>SameSite=None; Secure</code>.</p>
-                <p><em>Panel one-liner: "Iframe login loop after a browser upgrade = third-party cookie blocking dropping <code>sid</code>/<code>DT</code>; <code>/sessions/me</code> is the conceptual session check, but the redirect/<code>authorize</code> calls are what fail in the HAR."</em></p>
+                <p><em>Panel one-liner: "Iframe login loop after a browser upgrade = third-party cookie blocking dropping the session cookie (<code>idx</code> on Identity Engine, <code>sid</code> on Classic) and <code>DT</code>; <code>/sessions/me</code> is the conceptual session check, but the redirect/<code>authorize</code> calls are what fail in the HAR."</em></p>
             </div>
         </div>
 
@@ -932,16 +941,137 @@
         </div>
 
         <!-- ============================================================ -->
+        <!-- Auth0 -->
+        <!-- ============================================================ -->
+        <h2 id="auth0">Auth0 Tenants (Customer Identity)</h2>
+        <p>The scenarios above are Okta Workforce Identity. A developer support role on the customer side works in Auth0 tenants: the evidence is the tenant log (<strong>Monitoring &gt; Logs</strong>, each event has a short <code>type</code> code), and the usual suspects are Actions, application URL settings and refresh tokens. Codes below are from Auth0's <a href="https://auth0.com/docs/deploy-monitor/logs/log-event-type-codes">log event type codes</a> reference (December 2026).</p>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="tag tag-blue">mid</span>
+                <span class="title">SPA users are logged out every few hours with <code>invalid_grant</code> on the refresh call; some report it right after opening a second tab.</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Deep-dive:</strong></p>
+                <ol>
+                    <li>Filter the tenant log for <code>type:ferrt</code> ("Failed Exchange of Rotating Refresh Token", logged when <strong>reuse is detected</strong>) and <code>type:fertft</code> (refresh token revoked or expired).</li>
+                    <li><code>ferrt</code> means an already-used rotating token came back. Auth0 then invalidates the <strong>whole token family</strong>, so the next refresh by the legitimate tab fails too and the user must sign in again.</li>
+                    <li>Two tabs, a retry after a network timeout, or two SDK instances refreshing at once all reuse the same token. Check the app's <strong>Rotation Overlap Period</strong> (leeway in seconds; disabled by default).</li>
+                    <li><code>fertft</code> instead points at lifetimes: <strong>Idle Refresh Token Lifetime</strong> (default 2,592,000 s = 30 days) or <strong>Maximum Refresh Token Lifetime</strong>; a rotated token does not extend the maximum lifetime.</li>
+                </ol>
+                <p><strong>Likely root causes (ranked):</strong></p>
+                <ul>
+                    <li><strong>Concurrent refreshes reusing one rotating token</strong> (tabs, retries) with no overlap period — <em>most common</em></li>
+                    <li>Idle or maximum refresh token lifetime set shorter than the product expects</li>
+                    <li>Token revoked by a password change, a Management API call or a logout (look for <code>srrt</code>)</li>
+                </ul>
+                <p><strong>Remediation:</strong> let one SDK instance own refreshes (one shared client, no hand-rolled refresh calls next to it), set a small Rotation Overlap Period for flaky networks, and align the idle and maximum lifetimes with the product's session promise.</p>
+                <p><em>Panel one-liner: "<code>ferrt</code> in the logs = rotating refresh token reuse, which kills the whole family; fix the concurrency or add a small overlap period. <code>fertft</code> = expired or revoked."</em></p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="tag tag-blue">mid</span>
+                <span class="title">SPA "silent login" stopped working in Safari and in Chrome with third-party cookies blocked: every reload sends the user to the login page.</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Deep-dive:</strong></p>
+                <ol>
+                    <li>The SDK's silent check is <code>/authorize?prompt=none</code> in a hidden iframe. It needs the Auth0 session cookie, which is third-party when the tenant is <code>tenant.auth0.com</code> and the app is <code>app.example.com</code>.</li>
+                    <li>Tenant log: <code>fsa</code> (Failed Silent Auth); the SDK surfaces <code>login_required</code>. Browser devtools show the cookie blocked on the iframe request.</li>
+                </ol>
+                <p><strong>Likely root causes (ranked):</strong></p>
+                <ul>
+                    <li><strong>Browser blocks the Auth0 session cookie in the iframe</strong> (Safari ITP, Chrome third-party cookie settings) — <em>most common</em></li>
+                    <li>The app's origin is missing from <strong>Allowed Web Origins</strong>, so the <code>web_message</code> response is refused</li>
+                </ul>
+                <p><strong>Remediation:</strong> turn on refresh token rotation and <code>useRefreshTokens: true</code> in auth0-spa-js (rotation doesn't depend on the session cookie), and/or put the tenant on a <strong>custom domain</strong> on the same site as the app (<code>login.example.com</code>) so the cookie is first-party.</p>
+                <p><em>Panel one-liner: "Silent auth failing only in privacy-strict browsers = third-party cookie blocking on the <code>prompt=none</code> iframe; move to rotating refresh tokens or a same-site custom domain."</em></p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="tag tag-purple">senior</span>
+                <span class="title">After enabling a custom domain, the API rejects every token with "invalid issuer", and some users hit a login loop.</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Deep-dive:</strong></p>
+                <ol>
+                    <li>Auth0 sets <code>iss</code> to the domain used for the request: <code>https://login.example.com/</code> via the custom domain, <code>https://tenant.auth0.com/</code> otherwise. The audience does not change.</li>
+                    <li>Decode a failing token: if the API's expected issuer (or JWKS URL) still names the old domain, validation fails.</li>
+                    <li>Login loop: the app SDK still points at the old domain while Universal Login runs on the new one, or a stale cookie remains. Existing sessions are not valid on the new domain.</li>
+                </ol>
+                <p><strong>Likely root causes (ranked):</strong></p>
+                <ul>
+                    <li><strong>Resource server still validating against the old issuer</strong> — <em>most common</em></li>
+                    <li>Mixed domains: SDK on one, callbacks or Management API calls on the other (a Management API token obtained through the custom domain must be used against the custom domain)</li>
+                    <li>Users' old session cookie on the custom domain host</li>
+                </ul>
+                <p><strong>Remediation:</strong> pick one domain per app and configure the SDK, the API's issuer and JWKS URL to it; tell users to sign in again once; clear the cookie if errors persist.</p>
+                <p><em>Panel one-liner: "Custom domain changes <code>iss</code>, not <code>aud</code>: update every validator's issuer and use one domain end to end."</em></p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="tag tag-blue">mid</span>
+                <span class="title">Logins fail for everyone since this morning's deploy with a generic error page.</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Deep-dive:</strong></p>
+                <ol>
+                    <li>Tenant log: <code>type:actions_execution_failed</code> ("Execution of an Action failed") or a failed login whose details name the Action. Open the event: it carries the Action name and error.</li>
+                    <li>Check <strong>Actions &gt; Triggers &gt; post-login</strong>: which Action version was deployed this morning, and whether it calls an external API without a timeout.</li>
+                    <li>Separate deliberate denials (<code>api.access.deny()</code>, logged as a failed login with that reason) from crashes (an unhandled exception or missing secret in <code>event.secrets</code>).</li>
+                </ol>
+                <p><strong>Likely root causes (ranked):</strong></p>
+                <ul>
+                    <li><strong>A new Action version throws</strong> (undefined property on <code>event.user</code>, missing secret, dependency error) — <em>most common</em></li>
+                    <li>External call from the Action timing out</li>
+                    <li>Logic error calling <code>api.access.deny()</code> for everyone</li>
+                </ul>
+                <p><strong>Remediation:</strong> roll back to the previous Action version (Actions keep version history), add guards and timeouts, test with the Action editor's test runner and watch the tenant logs (or a log stream) right after redeploying.</p>
+                <p><em>Panel one-liner: "Tenant-wide login failure after a deploy = a post-login Action throwing; <code>actions_execution_failed</code> in the logs, roll back the version, then fix."</em></p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="tag tag-blue">mid</span>
+                <span class="title">A nightly sync job gets <code>429 Too Many Requests</code> from the Management API.</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Deep-dive:</strong></p>
+                <ol>
+                    <li>Read the response headers: <code>x-ratelimit-limit</code>, <code>x-ratelimit-remaining</code>, <code>x-ratelimit-reset</code> (UNIX time when the bucket refills).</li>
+                    <li>Tenant log: <code>api_limit</code> ("maximum number of requests to the Authentication or Management APIs" reached) and <code>api_limit_warning</code>. Brute-force protections are different codes: <code>limit_wc</code>, <code>limit_mu</code>, <code>limit_sul</code>.</li>
+                    <li>Check whether the job loops <code>GET /api/v2/users/{id}</code> per user or requests a new Management API token per call.</li>
+                </ol>
+                <p><strong>Likely root causes (ranked):</strong></p>
+                <ul>
+                    <li><strong>Per-user calls in a tight loop</strong> with no backoff — <em>most common</em></li>
+                    <li>New M2M token per call (also burns the M2M token quota)</li>
+                    <li>Several jobs sharing the tenant's limit at the same hour</li>
+                </ul>
+                <p><strong>Remediation:</strong> back off until <code>x-ratelimit-reset</code>, cache the Management API token until it expires, use bulk endpoints (user export and import jobs) and spread schedules. Limits vary by plan and endpoint: quote the tenant's headers, not a number from memory.</p>
+                <p><em>Panel one-liner: "Management API 429 = read the <code>x-ratelimit-*</code> headers, back off to the reset time, cache the token and use bulk jobs; <code>api_limit</code> in the logs confirms it."</em></p>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
         <!-- Cheat sheet -->
         <!-- ============================================================ -->
-        <h3>The "Gotcha" Facts the Fact-Check Caught</h3>
+        <h2 id="the-gotcha-facts-the-fact-check-caught">The "Gotcha" Facts the Fact-Check Caught</h2>
         <div class="card card-info">
             <p>These are exactly the details a panel probes — get them right and you sound like you've actually used the product:</p>
             <ul>
-                <li><strong>Auth code TTL is 300 s (5 min)</strong>, single-use — not ~60 s.</li>
+                <li><strong>Authorization codes are single-use and short-lived</strong>: exchange them at once and never retry with the same code. Okta's public docs don't state the exact lifetime, so don't quote a number.</li>
                 <li><strong><code>X-Okta-Request-Id</code> ≠ <code>errorId</code></strong> — separate identifiers; and <strong><code>dtHash</code> is the Device Token Hash, not the request id.</strong></li>
-                <li><strong>No <code>user.mfa.factor.update</code></strong> (use <code>activate</code>/<code>reset_all</code>/<code>deactivate</code>), <strong>no <code>system.agent.ad.disconnect</code></strong> (LDAP-only), <strong>no <code>system.org.rate_limit.*</code></strong> (it's <code>system.rate.limit.*</code>).</li>
-                <li><strong>Org-AS tokens are opaque → introspect</strong>; only <strong>custom-AS</strong> tokens are locally JWKS-verifiable.</li>
+                <li><strong>Filter event families with <code>sw</code> (starts with), not one guessed name</strong>, and check names in Okta's <a href="https://developer.okta.com/docs/reference/api/event-types/">Event Types catalog</a>. As of December 2026 the catalog lists <code>user.mfa.factor.update</code> next to <code>activate</code>/<code>reset_all</code>/<code>deactivate</code>; lists no <code>system.agent.ad.disconnect</code> (LDAP has one); and uses <code>system.org.rate_limit.*</code> while Okta's rate-limit guide says <code>system.rate.limit.*</code>, so filter both.</li>
+                <li><strong>Org-AS tokens are for Okta's own APIs only</strong>: Okta says only Okta should validate them. A customer API should use a <strong>custom AS</strong> and validate its JWTs via JWKS.</li>
+                <li><strong>Session cookie</strong>: <code>idx</code> on Identity Engine, <code>sid</code> on Classic Engine.</li>
                 <li><strong>Group Push events</strong> are <code>application.provision.group_push.*</code>; don't reuse one group for assignment + push.</li>
                 <li>The force-MFA-every-time option is <strong>"Every sign-in attempt"</strong> = API value <code>PT0S</code> (not "0 minutes").</li>
                 <li><strong>Classic Dynamic Zone</strong> <code>proxyType</code> = only <code>Any</code>/<code>TorAnonymizer</code>/<code>NotTorAnonymizer</code>; broader proxy/VPN detection is <strong>Enhanced Dynamic Zones</strong>.</li>

@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jenkins - DevOps/SRE Reference</title>
+    <meta name="description" content="Jenkins in 2026: declarative Jenkinsfiles, shared libraries, Kubernetes agents, JCasC, Helm, upgrades and hardening, with scenarios and interview questions.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/jenkins.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Jenkins">
+    <meta property="og:description" content="Jenkins in 2026: declarative Jenkinsfiles, shared libraries, Kubernetes agents, JCasC, Helm, upgrades and hardening, with scenarios and interview questions.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/jenkins.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Jenkins</span></nav>
+
+        <h1>Jenkins</h1>
+        <p class="subtitle">Run Jenkins the modern way: declarative Jenkinsfiles, versioned shared libraries, ephemeral Kubernetes agents and a controller configured entirely as code.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Jenkins 2.580 LTS · Java 21 · Kubernetes 1.37</p>
+
+        <!-- ============================================ -->
+        <!-- 1. Jenkins today -->
+        <!-- ============================================ -->
+        <h2 id="jenkins-today">1. Jenkins Today</h2>
+
+        <p>Jenkins is a self-hosted, open-source automation server. A Jenkinsfile in each repository describes the pipeline; a long-running <strong>controller</strong> schedules that work onto <strong>agents</strong>. Almost everything beyond the core (Git, Pipeline, Kubernetes, credentials, login) comes from plugins. For pipeline concepts that apply to every CI system (stages, artifacts, promotion, deployment strategies), see <a href="cicd.html">CI/CD &amp; Pipelines</a>.</p>
+
+        <div class="grid-2">
+            <div class="card card-success">
+                <h3 id="where-jenkins-still-fits" class="heading-sm">Where Jenkins still fits</h3>
+                <ul>
+                    <li>Self-hosted or air-gapped networks where SaaS CI is not allowed.</li>
+                    <li>Many SCMs and tools at once (Git, Gerrit, Perforce, legacy build tools) and odd hardware (device labs, GPUs, mainframes).</li>
+                    <li>Large existing estates: hundreds of jobs and shared libraries that work and would be costly to rewrite.</li>
+                    <li>Complex orchestration: fan-out across platforms, manual gates, long-running release trains.</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h3 id="where-it-costs-you" class="heading-sm">Where it costs you</h3>
+                <ul>
+                    <li>You run it: upgrades, plugins, backups, security advisories, capacity.</li>
+                    <li>One active controller per <code>JENKINS_HOME</code>: the open-source edition has no active-active HA. Teams scale out by running several controllers.</li>
+                    <li>Plugin sprawl: each plugin is code running inside the controller JVM with full access.</li>
+                    <li>Pipeline code is Groovy run through a CPS interpreter, with sandbox rules that surprise newcomers.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="lts-vs-weekly">LTS vs weekly releases</h3>
+        <table>
+            <tr><th>Line</th><th>Cadence</th><th>Version as of December 2026</th><th>Use for</th></tr>
+            <tr><td>Weekly</td><td>Every week, newest features and fixes</td><td>2.595</td><td>Test controllers, early adopters</td></tr>
+            <tr><td>LTS (Long-Term Support)</td><td>A baseline is picked from the weekly line roughly once a quarter (2.541, 2.555, 2.568, 2.580), then gets backported fixes in point releases (<code>.1</code>, <code>.2</code>, <code>.3</code>)</td><td>2.580.3</td><td>Production</td></tr>
+        </table>
+        <p>Image tags follow the line: <code>jenkins/jenkins:2.580.3-lts-jdk21</code> or <code>jenkins/jenkins:2.580.3-lts-jdk25</code>. Never deploy a floating tag such as <code>lts</code>: a pod restart would silently upgrade the controller.</p>
+
+        <h3 id="java-requirement">Java 21 or 25 is required</h3>
+        <div class="card card-danger">
+            <h4>Java 17 is no longer supported</h4>
+            <p>Jenkins runs on Java 21 or Java 25. The last LTS that ran on Java 17 was 2.541.3 (March 2026); the line after it requires Java 21 or newer. Java 21 support is planned to end in September 2027 and Java 25 support in September 2029, so new installs should prefer Java 25 or plan that move now. An unsupported Java version means the controller will not start. Agents run the same remoting code as the controller, so run the agent process on Java 21 or 25 as well; the JDK your <em>build</em> uses (in a separate container) can be anything.</p>
+        </div>
+
+        <h3 id="plugin-risk">Plugin ecosystem risk</h3>
+        <p>Jenkins has over 2,000 plugins. They are its biggest strength and its biggest operational risk:</p>
+        <ul>
+            <li><strong>Dependency chains.</strong> Installing one plugin pulls in many others. A plugin release can require a newer core: as of December 2026, the newest JUnit plugin (<code>1474.va_7f529db_3255</code>) needs core 2.589, which no LTS has yet, so an "update everything" on 2.580.3 cannot install it.</li>
+            <li><strong>Abandoned plugins.</strong> Many plugins have one volunteer maintainer or none. The plugin site shows a health score and "up for adoption" status; check both before you install.</li>
+            <li><strong>Security advisories.</strong> Jenkins publishes advisories for core and plugins several times a year; some plugin vulnerabilities never get fixed and the advice is to remove the plugin.</li>
+            <li><strong>Upgrade breakage.</strong> Plugins change data formats and Pipeline step behaviour. Pin every version (section 6) and upgrade in a test controller first (section 7).</li>
+        </ul>
+        <p>Rule of thumb: every plugin must have an owner and a reason. Fewer plugins means fewer advisories, faster upgrades and fewer surprises.</p>
+
+        <!-- ============================================ -->
+        <!-- 2. Architecture -->
+        <!-- ============================================ -->
+        <h2 id="architecture">2. Architecture</h2>
+
+        <div class="diagram"><div class="diagram-label">Jenkins controller, agents and Kubernetes cloud</div><pre>
+ Developers / webhooks (GitHub, GitLab, Bitbucket)
+                 |  HTTPS :443 (UI, REST API, webhooks, WebSocket agents)
+                 v
+ +------------------------------------------------------+
+ | CONTROLLER (one JVM)                                 |
+ |  - web UI, REST API, build queue, scheduler          |
+ |  - runs Pipeline Groovy (CPS) for every build        |
+ |  - plugins (Git, Pipeline, Kubernetes, JCasC, ...)   |
+ |  - credentials store, encrypted with secrets/ keys   |
+ |  - 0 executors: never runs build steps itself        |
+ |                                                      |
+ |  JENKINS_HOME (persistent volume)                    |
+ |   config.xml  jobs/  plugins/  secrets/  users/      |
+ +-----------+-------------------------+----------------+
+             | Kubernetes API          ^ agents connect back
+             | (create/delete pods)    | WebSocket over HTTPS,
+             v                         | or inbound TCP :50000
+ +------------------------+   +------------------------------+
+ | "kubernetes" cloud     |   | Static agents (VMs, Macs,    |
+ | one pod per build:     |   | Windows): SSH or inbound,    |
+ |  [jnlp] agent process  |   | N executors each             |
+ |  [build] JDK / Node    |   +------------------------------+
+ |  [buildkit] images     |
+ |  shared workspace vol  |
+ +------------------------+
+</pre></div>
+
+        <table>
+            <tr><th>Part</th><th>What it is</th><th>Why it matters</th></tr>
+            <tr><td><strong>Controller</strong></td><td>The Jenkins server: UI, API, queue, scheduler, plugin host. Runs the Pipeline script itself (the Groovy), but not the <code>sh</code> steps.</td><td>Single point of failure; heavy Groovy logic in pipelines burns controller CPU.</td></tr>
+            <tr><td><strong>Agent</strong></td><td>A machine or pod running <code>agent.jar</code> (remoting). Executes steps like <code>sh</code>, <code>checkout</code>, <code>junit</code>.</td><td>Build isolation, scale and tool choice live here.</td></tr>
+            <tr><td><strong>Executor</strong></td><td>A slot on a node that runs one build (or one <code>node</code>/<code>agent</code> block) at a time.</td><td>Builds queue when every matching executor is busy.</td></tr>
+            <tr><td><strong>Label</strong></td><td>A tag on agents or pod templates (<code>linux</code>, <code>jdk21</code>). Pipelines request labels, not machines.</td><td>A label nobody provides means a build that waits forever.</td></tr>
+            <tr><td><strong>Cloud</strong></td><td>A provisioner that creates agents on demand: Kubernetes, EC2, Azure VM and others.</td><td>Ephemeral, clean agents; capacity follows load.</td></tr>
+            <tr><td><strong>Plugin</strong></td><td>A <code>.jpi</code> file in <code>JENKINS_HOME/plugins</code>, loaded into the controller JVM.</td><td>Full trust inside the controller; pin and review them.</td></tr>
+            <tr><td><strong><code>JENKINS_HOME</code></strong></td><td>The controller's state directory: <code>config.xml</code>, <code>jobs/</code> (job config and build history), <code>plugins/</code>, <code>secrets/</code> (keys that decrypt stored credentials), <code>users/</code>.</td><td>This is what you back up and restore.</td></tr>
+        </table>
+
+        <h3 id="zero-executors">Zero executors on the controller</h3>
+        <div class="card card-danger">
+            <h4>Set the built-in node to 0 executors</h4>
+            <p>A build that runs on the controller runs as the controller's OS user, so a <code>sh</code> step can read <code>JENKINS_HOME</code>: <code>secrets/</code>, every job's configuration and the encrypted credentials together with the key that decrypts them. Anyone who can change a Jenkinsfile becomes a Jenkins administrator. It also lets one runaway build starve the JVM that serves the UI and every other build. Set <code>numExecutors: 0</code> (JCasC, section 6) or <code>controller.numExecutors: 0</code> (the Helm chart default) and send all work to agents.</p>
+        </div>
+
+        <h3 id="agent-connections">How agents connect</h3>
+        <table>
+            <tr><th>Method</th><th>Direction and port</th><th>When to use it</th></tr>
+            <tr><td><strong>Inbound over WebSocket</strong></td><td>Agent opens a WebSocket to the controller's normal HTTP(S) URL (JEP-222). No extra port.</td><td>Default choice for new setups, especially when the controller sits behind an ingress, load balancer or reverse proxy, or agents run in another cluster.</td></tr>
+            <tr><td><strong>Inbound over TCP</strong></td><td>Agent first calls the HTTP URL to discover the TCP port, then connects to it (usually <code>50000</code>, the Helm chart's <code>agentListenerPort</code>).</td><td>In-cluster agents reaching an internal Service. Needs that port open end to end.</td></tr>
+            <tr><td><strong>SSH (outbound)</strong></td><td>Controller connects to the agent over SSH and starts <code>agent.jar</code>.</td><td>Static Linux/macOS VMs.</td></tr>
+        </table>
+        <p>"Inbound" agents used to be called JNLP agents, which is why the agent container in a Kubernetes pod is still named <code>jnlp</code>. Kubernetes agents are inbound: the plugin creates the pod, and the agent inside it must reach the controller at the URL the cloud is configured with. That is the root of most "pod starts but never connects" incidents (section 9).</p>
+
+        <!-- ============================================ -->
+        <!-- 3. Declarative Pipeline -->
+        <!-- ============================================ -->
+        <h2 id="declarative-pipeline">3. Declarative Pipeline</h2>
+
+        <p>Declarative Pipeline is a structured syntax on top of Groovy: a fixed set of sections (<code>agent</code>, <code>options</code>, <code>environment</code>, <code>stages</code>, <code>post</code>) that Jenkins validates before running anything. The <code>Jenkinsfile</code> lives in the repository, so pipeline changes go through the same review as code (see <a href="git.html">Git</a> for branch protection). Use a <strong>Multibranch Pipeline</strong> or <strong>Organization Folder</strong> job so every branch and pull request gets its own pipeline; <code>when { branch ... }</code> and <code>changeRequest()</code> only work in those job types.</p>
+
+        <h3 id="full-jenkinsfile">A complete Jenkinsfile</h3>
+        <p>This pipeline builds a Java service, tests it in parallel and on two JDKs, publishes the JAR from <code>main</code>, and deploys after a human approval. The pod templates it inherits from (<code>jdk21</code>, <code>jdk25</code>, <code>deploy</code>) are defined as code in section 6.</p>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Jenkinsfile</span><span class="tag tag-blue">Declarative</span></div>
+<pre>
+pipeline {
+    // No global agent: each stage asks for its own, and the approval
+    // stage waits without holding an executor or a pod.
+    agent none
+
+    options {
+        timeout(time: 45, unit: 'MINUTES')                // abort hung builds
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '5'))
+        disableConcurrentBuilds()                        // queue, do not overlap, runs of this branch
+    }
+
+    parameters {
+        booleanParam(name: 'RUN_E2E', defaultValue: false, description: 'Run the slow end-to-end suite')
+        choice(name: 'LOG_LEVEL', choices: ['info', 'debug'], description: 'Test log level')
+    }
+
+    environment {
+        APP_NAME = 'orders'
+        REPO_URL = 'https://repo.example.com/artifactory/libs-release'
+    }
+
+    stages {
+        stage('Build') {
+            agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+            steps {
+                sh './mvnw -B -ntp package -DskipTests'
+                stash name: 'app', includes: 'target/*.jar'   // hand the JAR to later stages
+            }
+        }
+
+        stage('Checks') {
+            failFast true                                    // one failure aborts the others
+            parallel {
+                stage('Unit tests') {
+                    agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+                    steps {
+                        sh './mvnw -B -ntp test -Dlog.level="$LOG_LEVEL"'
+                    }
+                    post {
+                        always { junit 'target/surefire-reports/*.xml' }
+                    }
+                }
+                stage('Static analysis') {
+                    agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+                    steps {
+                        sh './mvnw -B -ntp spotbugs:check'
+                    }
+                }
+            }
+        }
+
+        stage('JDK compatibility') {
+            matrix {
+                axes {
+                    axis {
+                        name 'JDK'
+                        values '21', '25'
+                    }
+                }
+                agent { kubernetes { inheritFrom "jdk${JDK}"; defaultContainer 'build' } }
+                stages {
+                    stage('Verify') {
+                        steps {
+                            sh './mvnw -B -ntp verify'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('End-to-end') {
+            when { expression { return params.RUN_E2E } }
+            agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+            steps {
+                unstash 'app'
+                sh './scripts/e2e.sh target/*.jar'
+            }
+        }
+
+        stage('Publish') {
+            when { branch 'main' }
+            agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+            steps {
+                unstash 'app'
+                withCredentials([usernamePassword(credentialsId: 'artifact-repo',
+                                                  usernameVariable: 'REPO_USER',
+                                                  passwordVariable: 'REPO_PASS')]) {
+                    // Single quotes: the SHELL expands the variables, Groovy never sees the secret.
+                    // printf is a shell builtin, so the password never appears in a process list.
+                    sh '''
+                        printf 'user = "%s:%s"' "$REPO_USER" "$REPO_PASS" \
+                          | curl -fsS --config - -T target/orders.jar \
+                              "$REPO_URL/orders/$GIT_COMMIT/orders.jar"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to production') {
+            when {
+                beforeInput true                             // only ask on main
+                branch 'main'
+            }
+            options { timeout(time: 1, unit: 'DAYS') }       // applied before the input
+            input {
+                message 'Deploy orders to production?'
+                ok 'Deploy'
+                submitter 'release-managers'                 // user or group names
+                submitterParameter 'APPROVER'
+            }
+            agent { kubernetes { inheritFrom 'deploy'; defaultContainer 'kubectl' } }
+            environment {
+                KUBECONFIG_FILE = credentials('prod-kubeconfig')   // Secret file: path to a temp file
+            }
+            steps {
+                sh '''
+                    kubectl --kubeconfig "$KUBECONFIG_FILE" -n orders \
+                      set image deployment/orders orders="registry.example.com/team/orders:$GIT_COMMIT"
+                    kubectl --kubeconfig "$KUBECONFIG_FILE" -n orders rollout status deployment/orders --timeout=5m
+                '''
+                echo "Deployed by ${APPROVER}"
+            }
+        }
+    }
+
+    post {
+        failure { echo "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} ${env.BUILD_URL}" }
+        fixed   { echo "Back to green: ${env.JOB_NAME}" }
+    }
+}
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Directive</th><th>What the example does</th><th>What breaks without it</th></tr>
+            <tr><td><code>agent none</code> + per-stage agents</td><td>Each stage gets a fresh pod; the <code>input</code> stage holds nothing while it waits.</td><td>A global agent holds a pod (and its resource requests) for up to a day while someone approves.</td></tr>
+            <tr><td><code>timeout</code></td><td>Aborts the run after 45 minutes; the deploy stage's own timeout limits the wait for approval.</td><td>Hung tests occupy executors forever and the queue backs up.</td></tr>
+            <tr><td><code>buildDiscarder</code></td><td>Keeps 30 builds and the artifacts of 5.</td><td><code>JENKINS_HOME</code> fills up with build history; backups grow and the UI slows.</td></tr>
+            <tr><td><code>disableConcurrentBuilds()</code></td><td>A second run of the same branch waits for the first.</td><td>Two runs deploy at once and race. <code>abortPrevious: true</code> cancels the older run instead: good for pull-request jobs, dangerous on a branch that deploys (it can abort a deploy halfway).</td></tr>
+            <tr><td><code>when</code></td><td><code>branch 'main'</code> limits publish and deploy; <code>beforeInput true</code> evaluates the condition before asking for approval.</td><td>Feature branches would publish artifacts; every build would wait on an approval prompt.</td></tr>
+            <tr><td><code>parallel</code> / <code>failFast</code></td><td>Unit tests and static analysis run side by side; one failure stops the other.</td><td>Slower feedback; wasted agent time after a known failure.</td></tr>
+            <tr><td><code>matrix</code></td><td>Runs the same stages once per axis value (<code>JDK</code> = 21, 25); the axis value is an environment variable in each cell.</td><td>Copy-pasted stages that drift apart.</td></tr>
+            <tr><td><code>stash</code> / <code>unstash</code></td><td>Copies the JAR from the build pod to later pods through the controller.</td><td>Later stages rebuild, or test a different binary than the one published.</td></tr>
+            <tr><td><code>post</code></td><td>Runs after the stage or pipeline, by result: <code>always</code>, <code>changed</code>, <code>fixed</code>, <code>regression</code>, <code>aborted</code>, <code>failure</code>, <code>success</code>, <code>unstable</code>, <code>unsuccessful</code>, then <code>cleanup</code>.</td><td>Test reports are lost when tests fail (put <code>junit</code> in <code>always</code>).</td></tr>
+        </table>
+
+        <div class="card card-warning">
+            <h4>Stash is for small files</h4>
+            <p>Stashes travel through the controller and are stored there until the build ends. Stash a JAR or a test bundle, not <code>node_modules</code> or a 2 GB image tarball. Large artifacts belong in an artifact repository or a container registry; large dependency caches belong on a cache volume (section 5).</p>
+        </div>
+
+        <h3 id="credentials">Credentials without leaking them</h3>
+        <p>Credentials live in the Jenkins credentials store (or come from an external store through a plugin; see <a href="secrets-management.html">Secrets Management</a>). A pipeline refers to them by ID and gets them only for the duration of a block. Jenkins masks the bound values in the console log.</p>
+        <table>
+            <tr><th>Credential type</th><th><code>environment { X = credentials('id') }</code> gives</th><th><code>withCredentials</code> binding</th></tr>
+            <tr><td>Secret text</td><td><code>X</code> = the secret</td><td><code>string(credentialsId: 'id', variable: 'X')</code></td></tr>
+            <tr><td>Username and password</td><td><code>X</code> = <code>user:pass</code>, plus <code>X_USR</code> and <code>X_PSW</code></td><td><code>usernamePassword(credentialsId: 'id', usernameVariable: 'U', passwordVariable: 'P')</code></td></tr>
+            <tr><td>Secret file</td><td><code>X</code> = path to a temporary copy of the file</td><td><code>file(credentialsId: 'id', variable: 'X')</code></td></tr>
+            <tr><td>SSH private key</td><td><code>X</code> = path to a temporary key file, plus <code>X_USR</code> and <code>X_PSW</code> (passphrase)</td><td><code>sshUserPrivateKey(credentialsId: 'id', keyFileVariable: 'K', usernameVariable: 'U')</code></td></tr>
+        </table>
+
+        <div class="card card-danger">
+            <h4>Never put a secret in a Groovy double-quoted string</h4>
+            <p>In Groovy, <code>"...${TOKEN}..."</code> (a GString) is expanded by Groovy <em>before</em> the command reaches the agent. The secret becomes part of the command line (visible in process lists), shell metacharacters inside it are executed, and a mangled value is no longer masked in the log. Jenkins prints a warning when it detects this. Write the command in <strong>single quotes</strong> (<code>'...'</code> or <code>'''...'''</code>) so Groovy passes it through unchanged and the <em>shell</em> reads the variable from its environment. The same rule protects you from command injection through build parameters.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Interpolation: wrong vs right</span><span class="tag tag-red">Security</span></div>
+<pre>
+withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+    // WRONG: Groovy substitutes the token into the command string
+    sh "./mvnw -B sonar:sonar -Dsonar.token=${SONAR_TOKEN}"
+
+    // RIGHT: literal string; the shell expands $SONAR_TOKEN from its environment
+    sh './mvnw -B sonar:sonar -Dsonar.token="$SONAR_TOKEN"'
+}
+
+// Non-secret values may use double quotes:
+echo "Building ${env.BRANCH_NAME}"
+</pre>
+        </div>
+        <p>The right version still puts the token on the Maven command line once the shell expands it. Where a tool can read a secret from an environment variable or a file, prefer that (here, Sonar's scanner reads <code>SONAR_TOKEN</code> from the environment, so the flag can go entirely).</p>
+
+        <h3 id="input-approvals">Approvals with <code>input</code></h3>
+        <ul>
+            <li>The stage-level <code>input</code> directive pauses <strong>after</strong> the stage's <code>options</code> and <strong>before</strong> its <code>agent</code> and <code>when</code>. Combined with <code>agent none</code>, a pending approval holds no executor.</li>
+            <li><code>submitter</code> takes user IDs or group names (with SSO, your identity provider's groups); anyone else sees the prompt but cannot approve.</li>
+            <li><code>submitterParameter</code> records who approved, for the audit trail.</li>
+            <li>Always pair it with a <code>timeout</code>: an unanswered input otherwise keeps the build, and the lock from <code>disableConcurrentBuilds()</code>, forever.</li>
+        </ul>
+
+        <h3 id="scripted-pipeline">Scripted Pipeline in brief</h3>
+        <p>Scripted Pipeline is plain Groovy around <code>node</code> and <code>stage</code> steps. It came first; Declarative is built on top of it.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Jenkinsfile (Scripted)</span><span class="tag tag-orange">Scripted</span></div>
+<pre>
+node('linux') {
+    stage('Checkout') {
+        checkout scm
+    }
+    stage('Build') {
+        try {
+            sh './mvnw -B -ntp verify'
+        } finally {
+            junit 'target/surefire-reports/*.xml'
+        }
+    }
+    // Generate stages from data at run time
+    def services = ['orders', 'payments', 'billing']
+    def branches = [:]
+    for (s in services) {
+        def svc = s                         // capture the loop value for the closure
+        branches[svc] = { sh "./build.sh ${svc}" }
+    }
+    parallel branches
+}
+</pre>
+        </div>
+        <p>Use Declarative by default: it validates structure up front, supports "Restart from Stage" and reads like configuration. Scripted (or a <code>script { }</code> block inside Declarative) is still needed for logic Declarative cannot express: stages generated from data at run time, <code>try/catch</code> retry logic around specific steps, and the internals of shared-library steps. Keep that Groovy small: it runs on the controller, not the agent.</p>
+
+        <!-- ============================================ -->
+        <!-- 4. Shared libraries -->
+        <!-- ============================================ -->
+        <h2 id="shared-libraries">4. Shared Libraries</h2>
+
+        <p>A shared library is a Git repository of Pipeline code that many Jenkinsfiles load. It turns 200 copy-pasted Jenkinsfiles into 200 three-line files that call one tested, versioned implementation.</p>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">platform-lib repository layout</span><span class="tag tag-blue">Layout</span></div>
+<pre>
+platform-lib/
+├── vars/                      # global steps: one file = one step name
+│   ├── buildApp.groovy        #   callable as buildApp(...) from any Jenkinsfile
+│   └── buildApp.txt           #   optional help text shown in the Snippet Generator
+├── src/                       # Groovy classes, normal package layout
+│   └── com/example/ci/
+│       └── Versions.groovy
+├── resources/                 # non-Groovy files, read with libraryResource
+│   └── com/example/ci/pod-templates/maven.yaml
+└── test/                      # JenkinsPipelineUnit tests (not loaded by Jenkins)
+    └── groovy/BuildAppTest.groovy
+</pre>
+        </div>
+
+        <h3 id="global-step">A global step: <code>vars/buildApp.groovy</code></h3>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">vars/buildApp.groovy</span><span class="tag tag-green">Groovy</span></div>
+<pre>
+// Usage: buildApp(tool: 'maven')  or  buildApp(tool: 'gradle', skipTests: true)
+def call(Map config = [:]) {
+    String tool = config.get('tool', 'maven')
+    boolean skipTests = config.get('skipTests', false)
+
+    if (tool == 'maven') {
+        sh(skipTests ? './mvnw -B -ntp package -DskipTests' : './mvnw -B -ntp verify')
+        if (!skipTests) {
+            junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+        }
+    } else if (tool == 'gradle') {
+        sh(skipTests ? './gradlew --no-daemon assemble' : './gradlew --no-daemon build')
+        if (!skipTests) {
+            junit allowEmptyResults: true, testResults: 'build/test-results/test/*.xml'
+        }
+    } else {
+        error "buildApp: unsupported tool '${tool}' (use maven or gradle)"
+    }
+}
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Jenkinsfile (consumer)</span><span class="tag tag-blue">Declarative</span></div>
+<pre>
+@Library('platform-lib@v1.2.0') _
+
+pipeline {
+    agent { kubernetes { inheritFrom 'jdk21'; defaultContainer 'build' } }
+    options { timeout(time: 30, unit: 'MINUTES') }
+    stages {
+        stage('Build and test') {
+            steps {
+                buildApp(tool: 'maven')
+            }
+        }
+    }
+}
+</pre>
+        </div>
+        <ul>
+            <li><code>@Library('platform-lib@v1.2.0')</code> loads the library at Git ref <code>v1.2.0</code> (a tag, branch or commit). The trailing <code>_</code> is required: a Groovy annotation must annotate something, and <code>_</code> is a placeholder when you do not import a class.</li>
+            <li>Inside <code>steps</code>, <code>buildApp(...)</code> is called like any built-in step. A <code>vars/</code> step can also contain a whole <code>pipeline { }</code> block, so a repository's Jenkinsfile can be a single line.</li>
+            <li><code>library 'platform-lib@v1.2.0'</code> (the step, not the annotation) loads a library dynamically at run time, for example with a version computed from a parameter.</li>
+            <li><code>libraryResource 'com/example/ci/pod-templates/maven.yaml'</code> returns a file from <code>resources/</code> as a string, useful for sharing pod YAML.</li>
+        </ul>
+
+        <h3 id="library-versioning">Versioning</h3>
+        <table>
+            <tr><th>Practice</th><th>Why</th></tr>
+            <tr><td>Release the library with semantic version tags (<code>v1.2.0</code>), and pin consumers to a tag</td><td>A pushed change to <code>main</code> would otherwise change every pipeline at once, including release branches built months ago.</td></tr>
+            <tr><td>Set a default version in the global configuration (<code>defaultVersion</code>) and decide on <code>allowVersionOverride</code></td><td>Jenkinsfiles that write <code>@Library('platform-lib') _</code> get a known version; overrides let a team test <code>@Library('platform-lib@feature-x')</code> before a release.</td></tr>
+            <tr><td>Avoid <code>implicit: true</code> for large libraries</td><td>An implicit library loads into every pipeline, used or not, and hides where steps come from.</td></tr>
+            <tr><td>Keep a changelog and deprecate before removing a step parameter</td><td>Consumers upgrade on their own schedule.</td></tr>
+        </table>
+
+        <h3 id="trusted-libraries">Trusted vs untrusted libraries and the Groovy sandbox</h3>
+        <div class="card card-warning">
+            <h4>A global library is administrator-level code</h4>
+            <p>Jenkinsfiles run in the <strong>Groovy sandbox</strong>: only allowlisted methods are allowed, and anything else fails with <code>RejectedAccessException</code> until an administrator approves the method signature. Libraries configured globally (<em>Manage Jenkins → System → Global Trusted Pipeline Libraries</em>) are <strong>trusted</strong>: they run outside the sandbox and can call any Java or Jenkins API on the controller. Libraries configured on a folder are <strong>untrusted</strong> and run in the sandbox like a Jenkinsfile. So: whoever can push to a trusted library's repository (or move its tags) can run arbitrary code on the controller. Protect that repository like production infrastructure (required reviews, protected tags), and give teams folder-level libraries for their own helpers.</p>
+        </div>
+        <p>Use a trusted library to wrap privileged operations behind a narrow step (for example a <code>deployTo(env)</code> step that looks up the right credentials), instead of approving dangerous signatures for everyone.</p>
+
+        <h3 id="pipeline-unit">Testing with JenkinsPipelineUnit</h3>
+        <p><a href="https://github.com/jenkinsci/JenkinsPipelineUnit">JenkinsPipelineUnit</a> runs pipeline Groovy in a plain JVM test (JUnit) with steps mocked, so you can test library logic in seconds without a Jenkins instance. Add <code>com.lesfurets:jenkins-pipeline-unit</code> as a test dependency (Gradle or Maven; take the current version from its releases page).</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test/groovy/BuildAppTest.groovy</span><span class="tag tag-green">Groovy</span></div>
+<pre>
+import com.lesfurets.jenkins.unit.BasePipelineTest
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+import static com.lesfurets.jenkins.unit.MethodCall.callArgsToString
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class BuildAppTest extends BasePipelineTest {
+
+    @Override
+    @BeforeEach
+    void setUp() {
+        super.setUp()
+        helper.registerAllowedMethod('junit', [Map], null)    // mock the junit step
+    }
+
+    @Test
+    void 'maven build runs verify and publishes test results'() {
+        def buildApp = loadScript('vars/buildApp.groovy')
+        buildApp.call(tool: 'maven')
+
+        assertTrue(helper.callStack.findAll { call -&gt; call.methodName == 'sh' }
+                         .any { call -&gt; callArgsToString(call).contains('./mvnw -B -ntp verify') })
+        assertTrue(helper.callStack.any { call -&gt; call.methodName == 'junit' })
+        assertJobStatusSuccess()
+    }
+}
+</pre>
+        </div>
+        <p>To test a whole Jenkinsfile that loads the library with <code>@Library</code>, register the library from the project's own source tree with <code>helper.registerSharedLibrary(...)</code> and a <code>projectSource()</code> retriever, then <code>runScript('Jenkinsfile')</code>. Unit tests catch logic errors; they do not prove the code passes the sandbox or works with your real plugin versions, so also run the library's <code>main</code> branch against a test controller with a <code>@Library('platform-lib@main')</code> smoke job.</p>
+
+        <!-- ============================================ -->
+        <!-- 5. Agents on Kubernetes -->
+        <!-- ============================================ -->
+        <h2 id="kubernetes-agents">5. Agents on Kubernetes</h2>
+
+        <p>The <a href="https://plugins.jenkins.io/kubernetes/">Kubernetes plugin</a> (version <code>4568.v451eb_61b_83ea_</code> as of December 2026, needs core 2.516.3 or newer) adds a <strong>cloud</strong> that creates one pod per build (per <code>agent</code> block), connects it as an agent, and deletes it when the block ends. Each build gets a clean environment and you pay only for running builds.</p>
+
+        <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">Pod template</div>Defines the pod: containers, resources, volumes, service account. Global templates are set in JCasC (section 6); a Jenkinsfile can add or override with <code>yaml</code>, <code>yamlFile</code> or <code>inheritFrom</code>.</div></div>
+        <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">The <code>jnlp</code> container</div>Runs the Jenkins agent process. If you do not declare one, the plugin adds a container named <code>jnlp</code> with the <code>jenkins/inbound-agent</code> image.</div></div>
+        <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Build containers</div>Your tools (JDK, Node, kubectl, BuildKit). They share the workspace volume with <code>jnlp</code>. Steps run in <code>jnlp</code> unless wrapped in <code>container('name') { }</code> or <code>defaultContainer</code> is set.</div></div>
+        <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">Same UID everywhere</div>All containers must write the shared workspace with the same user (the agent image uses UID 1000). Mismatched UIDs make <code>sh</code> steps hang or fail with "Permission denied" on <code>@tmp/durable-*</code> files.</div></div>
+
+        <h3 id="pod-yaml">A pipeline with its own pod</h3>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Jenkinsfile</span><span class="tag tag-blue">Kubernetes agent</span></div>
+<pre>
+pipeline {
+    agent {
+        kubernetes {
+            defaultContainer 'build'
+            retries 2                                  // re-run on a new pod if the pod is lost (e.g. node drain)
+            workspaceVolume dynamicPVC(storageClassName: 'gp3', requestsSize: '20Gi', accessModes: 'ReadWriteOnce')
+            yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  containers:
+  - name: jnlp
+    image: jenkins/inbound-agent:3398.v6017b_7079644-1-jdk25
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {memory: 1Gi}
+  - name: build
+    image: eclipse-temurin:21-jdk
+    command: [cat]
+    tty: true
+    resources:
+      requests: {cpu: "2", memory: 4Gi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - name: maven-cache
+      mountPath: /cache/m2
+  - name: buildkit
+    image: moby/buildkit:v0.35.2-rootless
+    command: [cat]
+    tty: true
+    env:
+    - name: BUILDKITD_FLAGS
+      value: --oci-worker-no-process-sandbox
+    securityContext:
+      seccompProfile: {type: Unconfined}
+      appArmorProfile: {type: Unconfined}
+    resources:
+      requests: {cpu: "1", memory: 2Gi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - name: buildkitd
+      mountPath: /home/user/.local/share/buildkit
+    - name: registry-auth
+      mountPath: /home/user/.docker
+      readOnly: true
+  volumes:
+  - name: maven-cache
+    persistentVolumeClaim:
+      claimName: maven-cache
+  - name: buildkitd
+    emptyDir: {}
+  - name: registry-auth
+    secret:
+      secretName: registry-push
+      items:
+      - key: .dockerconfigjson
+        path: config.json
+'''
+        }
+    }
+    environment {
+        IMAGE = 'registry.example.com/team/orders'
+    }
+    stages {
+        stage('Build') {
+            steps {
+                sh './mvnw -B -ntp -Dmaven.repo.local=/cache/m2 verify'
+            }
+        }
+        stage('Image') {
+            steps {
+                container('buildkit') {
+                    sh '''
+                        buildctl-daemonless.sh build \
+                          --frontend dockerfile.v0 \
+                          --local context=. --local dockerfile=. \
+                          --import-cache type=registry,ref="$IMAGE:buildcache" \
+                          --export-cache type=registry,ref="$IMAGE:buildcache",mode=max \
+                          --output type=image,name="$IMAGE:$GIT_COMMIT",push=true
+                    '''
+                }
+            }
+        }
+    }
+}
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Setting</th><th>Why</th></tr>
+            <tr><td><code>command: [cat]</code> + <code>tty: true</code></td><td>Keeps tool containers alive and idle; the plugin runs each step inside them. Without it, a container whose image exits immediately (most JDK and tool images) ends and the pod fails.</td></tr>
+            <tr><td>Requests and memory limits on every container</td><td>Requests drive scheduling: a pod with none can land on a full node and get OOM-killed or evicted mid-build. A pod whose requests no node can satisfy stays <code>Pending</code> and the build waits.</td></tr>
+            <tr><td><code>workspaceVolume dynamicPVC(...)</code></td><td>A per-build PersistentVolumeClaim deleted with the pod, for workspaces larger than node ephemeral storage. The default is an <code>emptyDir</code>, fine for most builds. The controller's service account needs permission to create PVCs.</td></tr>
+            <tr><td>Cache volume (<code>maven-cache</code> PVC)</td><td>Dependency downloads drop from minutes to seconds. A <code>ReadWriteOnce</code> volume can be mounted by pods on one node only: concurrent builds on other nodes stay stuck in <code>ContainerCreating</code> with a multi-attach error. Use a <code>ReadWriteMany</code> storage class (EFS, Filestore, NFS), a repository proxy (Nexus, Artifactory) or BuildKit's registry cache.</td></tr>
+            <tr><td><code>retries 2</code></td><td>When a node is drained or a Spot instance is reclaimed, the agent block restarts on a new pod instead of failing the build.</td></tr>
+            <tr><td><code>podRetention onFailure()</code> (optional)</td><td>Keeps failed pods for debugging; the default deletes them. Turn it on while you debug, not permanently.</td></tr>
+        </table>
+        <p>Declarative pod templates do <strong>not</strong> inherit from a parent template unless you set <code>inheritFrom</code>; with <code>inheritFrom</code>, the child's <code>yaml</code> replaces the parent's unless you set <code>yamlMergeStrategy merge()</code>.</p>
+
+        <h3 id="building-images">Building images without Docker-in-Docker</h3>
+        <div class="card card-warning">
+            <h4>No Docker socket, no privileged DinD, no kaniko</h4>
+            <p>Mounting <code>/var/run/docker.sock</code> gives every build root on the node. Privileged Docker-in-Docker gives the same through the container. <strong>kaniko</strong> (GoogleContainerTools/kaniko), the old answer, is archived and unmaintained as of December 2026. Use one of these instead:</p>
+            <ul>
+                <li><strong>Rootless BuildKit</strong> (<code>moby/buildkit:v0.35.2-rootless</code>, shown above): <code>buildctl-daemonless.sh</code> starts a temporary BuildKit daemon as UID 1000 for the one build. It needs the seccomp and AppArmor profiles set to <code>Unconfined</code> (not <code>privileged</code>), and the <code>--oci-worker-no-process-sandbox</code> flag on clusters that do not allow it to create its own PID namespace. Registry credentials come from <code>~/.docker/config.json</code>, mounted here from a <code>kubernetes.io/dockerconfigjson</code> Secret.</li>
+                <li><strong>Buildah</strong> (<code>buildah bud</code> / <code>buildah push</code>) in rootless mode, a good fit on OpenShift and Podman-based estates.</li>
+                <li><strong>A remote builder</strong>: a shared BuildKit deployment (<code>docker buildx</code> with the <code>kubernetes</code> or <code>remote</code> driver) so builds share one cache.</li>
+            </ul>
+        </div>
+        <p>For Dockerfile practice and BuildKit features see <a href="../containers/docker.html">Docker &amp; Containers</a>. Sign the image and attach an SBOM and provenance after the push (<a href="supply-chain-security.html">Supply-Chain Security</a>).</p>
+
+        <!-- ============================================ -->
+        <!-- 6. Configuration as Code -->
+        <!-- ============================================ -->
+        <h2 id="configuration-as-code">6. Configuration as Code</h2>
+
+        <p>The <strong>Configuration as Code</strong> plugin (JCasC, <code>2160.v83dd55ee0c65</code> as of December 2026, needs core 2.580.1 or newer) builds the controller's configuration from YAML at startup: security realm, authorization, clouds, credentials, global libraries, plugin settings. Together with a pinned plugin list and an image tag, a controller becomes reproducible: you can rebuild it from Git instead of restoring clicks. The plugin reads the file, folder or URL in <code>CASC_JENKINS_CONFIG</code> (default <code>$JENKINS_HOME/jenkins.yaml</code>); <em>Manage Jenkins → Configuration as Code</em> shows the live schema for every installed plugin (<code>/configuration-as-code/reference</code>), which is the authoritative list of keys for your plugin versions.</p>
+
+        <h3 id="jcasc-yaml">jenkins.yaml</h3>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">jenkins.yaml</span><span class="tag tag-blue">JCasC</span></div>
+<pre>
+jenkins:
+  systemMessage: "Managed by JCasC. Changes in the UI are overwritten on restart."
+  numExecutors: 0                      # nothing runs on the controller
+  mode: EXCLUSIVE
+  slaveAgentPort: -1                   # literal key name; -1 disables the inbound TCP port (agents use WebSocket)
+
+  securityRealm:
+    oic:                               # OpenID Connect plugin (oic-auth)
+      serverConfiguration:
+        wellKnown:
+          wellKnownOpenIDConfigurationUrl: "https://login.example.com/.well-known/openid-configuration"
+          scopesOverride: "openid profile email groups"
+      clientId: "jenkins"
+      clientSecret: "${oidc-client-secret}"     # resolved from /run/secrets/oidc-client-secret
+      userNameField: "preferred_username"
+      groupsFieldName: "groups"
+      fullNameFieldName: "name"
+      emailFieldName: "email"
+      logoutFromOpenidProvider: true
+      properties:
+        - "pkce"
+
+  authorizationStrategy:
+    globalMatrix:                      # Matrix Authorization Strategy plugin
+      entries:
+        - group:
+            name: "jenkins-admins"
+            permissions:
+              - "Overall/Administer"
+        - group:
+            name: "engineering"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+              - "Job/Build"
+              - "Job/Cancel"
+        - group:
+            name: "release-managers"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+              - "Job/Build"
+              # no entry for anonymous: unauthenticated users can see nothing
+
+  clouds:
+    - kubernetes:
+        name: "kubernetes"
+        namespace: "jenkins-agents"
+        jenkinsUrl: "https://ci.example.com/"   # the URL agents use to reach the controller
+        webSocket: true                         # agents connect over HTTPS, no TCP port
+        containerCapStr: "50"                   # at most 50 agent pods at once
+        podLabels:
+          - key: "jenkins/agent"
+            value: "true"
+        templates:
+          - name: "jdk21"
+            label: "jdk21 linux"
+            nodeUsageMode: EXCLUSIVE            # only builds that ask for the label
+            idleMinutes: 0
+            containers:
+              - name: "build"
+                image: "eclipse-temurin:21-jdk"
+                command: "cat"
+                ttyEnabled: true
+                resourceRequestCpu: "1"
+                resourceRequestMemory: "2Gi"
+                resourceLimitMemory: "4Gi"
+          - name: "jdk25"
+            label: "jdk25"
+            nodeUsageMode: EXCLUSIVE
+            containers:
+              - name: "build"
+                image: "eclipse-temurin:25-jdk"
+                command: "cat"
+                ttyEnabled: true
+                resourceRequestCpu: "1"
+                resourceRequestMemory: "2Gi"
+                resourceLimitMemory: "4Gi"
+          - name: "deploy"
+            label: "deploy"
+            nodeUsageMode: EXCLUSIVE
+            serviceAccount: "jenkins-deployer"
+            containers:
+              - name: "kubectl"
+                image: "registry.k8s.io/kubectl:v1.37.4"
+                command: "cat"
+                ttyEnabled: true
+                resourceRequestCpu: "100m"
+                resourceRequestMemory: "128Mi"
+
+security:
+  apiToken:
+    creationOfLegacyTokenEnabled: false
+    tokenGenerationOnCreationEnabled: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "artifact-repo"
+              username: "ci-publisher"
+              password: "${artifact-repo-password}"
+              description: "Artifact repository publisher"
+          - string:
+              scope: GLOBAL
+              id: "sonar-token"
+              secret: "${sonar-token}"
+          - file:
+              scope: GLOBAL
+              id: "prod-kubeconfig"
+              fileName: "kubeconfig"
+              secretBytes: "${readFileBase64:/run/secrets/prod-kubeconfig}"
+
+unclassified:
+  location:
+    url: "https://ci.example.com/"
+    adminAddress: "ci-team@example.com"
+  globalLibraries:
+    libraries:
+      - name: "platform-lib"
+        defaultVersion: "v1.2.0"
+        allowVersionOverride: true
+        implicit: false
+        retriever:
+          modernSCM:
+            scm:
+              gitSource:
+                remote: "https://git.example.com/platform/platform-lib.git"
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <h4>Where the <code>${...}</code> values come from</h4>
+            <p>JCasC resolves <code>${name}</code> from, in practice: files in <code>/run/secrets/</code> (the file name is the variable; change the folder with the <code>SECRETS</code> environment variable), so a Kubernetes Secret mounted there works; environment variables; and plugins such as the HashiCorp Vault plugin. <code>${name:-default}</code> supplies a default, <code>^${name}</code> escapes a literal <code>${</code>, and helpers such as <code>${readFileBase64:/path}</code> read files. The JCasC docs advise against environment variables for secrets: admins and builds on the controller can read them. Prefer mounted files, or an external secret store (<a href="secrets-management.html">Secrets Management</a>). Never commit a secret value into <code>jenkins.yaml</code>.</p>
+        </div>
+        <p>Keys to know: <code>oic</code> comes from the OpenID Connect Authentication plugin (with LDAP, the <code>ldap</code> realm from the LDAP plugin takes its place); <code>globalMatrix</code> from Matrix Authorization Strategy; the cloud keys (<code>jenkinsUrl</code>, <code>webSocket</code>, <code>jenkinsTunnel</code>, <code>namespace</code>, <code>containerCapStr</code>) from the Kubernetes plugin. With TCP agents instead of WebSocket, drop <code>webSocket</code>, keep the agent port, and set <code>jenkinsTunnel: "jenkins-agent.jenkins.svc.cluster.local:50000"</code>.</p>
+
+        <h3 id="plugins-txt">Pinning plugins with plugins.txt</h3>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">plugins.txt</span><span class="tag tag-blue">Plugins</span></div>
+<pre>
+# artifactId:version, every version pinned, reviewed like code
+configuration-as-code:2160.v83dd55ee0c65
+kubernetes:4568.v451eb_61b_83ea_
+workflow-aggregator:608.v67378e9d3db_1
+git:5.11.1
+credentials-binding:728.v902a_273b_8947
+matrix-auth:3.3
+oic-auth:4.741.ve990de97ea_5b_
+prometheus:886.v7c990f6321f3
+audit-trail:472.vb_51e5934ec50
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Dockerfile (controller image)</span><span class="tag tag-blue">Docker</span></div>
+<pre>
+FROM jenkins/jenkins:2.580.3-lts-jdk21
+COPY --chown=jenkins:jenkins plugins.txt /usr/share/jenkins/ref/plugins.txt
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+COPY --chown=jenkins:jenkins casc/ /etc/jenkins/casc/
+ENV CASC_JENKINS_CONFIG=/etc/jenkins/casc/
+</pre>
+        </div>
+        <p><code>jenkins-plugin-cli</code> (the Plugin Installation Manager, shipped in the official image) downloads the listed plugins and resolves their dependencies at image build time, so a running controller never downloads anything. Useful flags:</p>
+        <div class="cmd">jenkins-plugin-cli --plugin-file plugins.txt --jenkins-version 2.580.3 --available-updates --output txt</div>
+        <div class="cmd">jenkins-plugin-cli --plugin-file plugins.txt --jenkins-version 2.580.3 --view-all-security-warnings</div>
+        <p>The first prints plugins.txt with newer versions that work with your core; the second lists open security advisories for your pinned versions. Dependencies not listed in the file are resolved at build time; to make the image fully reproducible, also list every resolved dependency (<code>--list</code> prints the final set).</p>
+
+        <h3 id="helm-chart">Installing with the Helm chart</h3>
+        <p>The official chart lives at <code>https://charts.jenkins.io</code>. As of December 2026, chart <code>5.15.20</code> installs Jenkins 2.580.3 as a StatefulSet with a persistent <code>JENKINS_HOME</code>, a JCasC sidecar that reloads configuration when its ConfigMaps change, and a Kubernetes cloud pre-wired to the release.</p>
+        <div class="cmd">helm repo add jenkins https://charts.jenkins.io</div>
+        <div class="cmd">helm upgrade --install jenkins jenkins/jenkins --namespace jenkins --create-namespace --version 5.15.20 -f values.yaml</div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">values.yaml</span><span class="tag tag-blue">Helm</span></div>
+<pre>
+controller:
+  image:
+    tag: "2.580.3-lts-jdk21"           # pin; or point registry/repository/tag at your own image
+  numExecutors: 0
+  jenkinsUrl: "https://ci.example.com/"
+  installPlugins:                       # set to false when the image already contains plugins
+    - kubernetes:4568.v451eb_61b_83ea_
+    - workflow-aggregator:608.v67378e9d3db_1
+    - git:5.11.1
+    - configuration-as-code:2160.v83dd55ee0c65
+  additionalPlugins:
+    - credentials-binding:728.v902a_273b_8947
+    - matrix-auth:3.3
+    - oic-auth:4.741.ve990de97ea_5b_
+    - prometheus:886.v7c990f6321f3
+    - audit-trail:472.vb_51e5934ec50
+  installLatestPlugins: false           # resolve dependencies to the minimum required versions
+  overwritePlugins: true                # this list, not the PVC, is the source of truth
+  existingSecret: "jenkins-casc-secrets" # key oidc-client-secret becomes ${oidc-client-secret}
+  resources:
+    requests: {cpu: "1", memory: 4Gi}
+    limits: {memory: 4Gi}
+  javaOpts: "-XX:MaxRAMPercentage=75"
+  prometheus:
+    enabled: true                       # creates a ServiceMonitor for /prometheus
+  JCasC:
+    defaultConfig: true                 # chart renders the cloud, location and agent port
+    securityRealm: |-
+      oic:
+        serverConfiguration:
+          wellKnown:
+            wellKnownOpenIDConfigurationUrl: "https://login.example.com/.well-known/openid-configuration"
+        clientId: "jenkins"
+        clientSecret: "${oidc-client-secret}"
+        userNameField: "preferred_username"
+        groupsFieldName: "groups"
+        properties:
+          - "pkce"
+    authorizationStrategy: |-
+      globalMatrix:
+        entries:
+          - group:
+              name: "jenkins-admins"
+              permissions:
+                - "Overall/Administer"
+          - group:
+              name: "engineering"
+              permissions:
+                - "Overall/Read"
+                - "Job/Read"
+                - "Job/Build"
+    configScripts:
+      libraries: |
+        unclassified:
+          globalLibraries:
+            libraries:
+              - name: "platform-lib"
+                defaultVersion: "v1.2.0"
+                retriever:
+                  modernSCM:
+                    scm:
+                      gitSource:
+                        remote: "https://git.example.com/platform/platform-lib.git"
+  ingress:
+    enabled: true
+    ingressClassName: "internal"        # your ingress controller's class
+    hostName: "ci.example.com"
+    tls:
+      - secretName: "ci-example-com-tls"
+        hosts: ["ci.example.com"]
+
+agent:
+  websocket: true                       # agents use the HTTPS URL, not port 50000
+  jenkinsUrl: "https://ci.example.com/"
+
+persistence:
+  enabled: true
+  size: "50Gi"
+
+networkPolicy:
+  enabled: true
+  internalAgents:
+    allowed: true
+</pre>
+        </div>
+        <p>The chart's <code>securityRealm</code> and <code>authorizationStrategy</code> values are YAML strings placed under those keys of the generated configuration; extra files go in <code>configScripts</code>, one ConfigMap each. Helm expands only <code>{{ }}</code> templates there, so <code>${...}</code> reaches JCasC untouched. If the cluster uses Gateway API instead of an Ingress controller, set <code>controller.ingress.enabled: false</code> and route to the <code>jenkins</code> Service (port 8080) with an HTTPRoute. Settings changed in the UI are overwritten the next time JCasC applies: treat the UI as read-only for anything JCasC manages.</p>
+
+        <!-- ============================================ -->
+        <!-- 7. Operating Jenkins -->
+        <!-- ============================================ -->
+        <h2 id="operating-jenkins">7. Operating Jenkins</h2>
+
+        <h3 id="backups">Backing up <code>JENKINS_HOME</code></h3>
+        <table>
+            <tr><th>Path</th><th>Back up?</th><th>Why</th></tr>
+            <tr><td><code>secrets/</code> (including <code>master.key</code>, <code>hudson.util.Secret</code>)</td><td>Yes, and store separately with tight access</td><td>Without these keys, every stored credential in the backup is unreadable. With them, anyone holding the backup can decrypt everything.</td></tr>
+            <tr><td><code>config.xml</code>, <code>*.xml</code> at the top level, <code>credentials.xml</code></td><td>Yes</td><td>Global and plugin configuration not covered by JCasC; encrypted credentials.</td></tr>
+            <tr><td><code>jobs/*/config.xml</code></td><td>Yes</td><td>Job definitions (unless generated by Job DSL or multibranch scans).</td></tr>
+            <tr><td><code>jobs/*/builds/</code></td><td>Usually</td><td>Build history, logs, test results; often needed for audit. Large.</td></tr>
+            <tr><td><code>users/</code>, <code>nodes/</code></td><td>Yes</td><td>User records and API tokens; static agent definitions.</td></tr>
+            <tr><td><code>plugins/</code></td><td>Optional</td><td>Rebuild from plugins.txt; keep a copy for a fast rollback.</td></tr>
+            <tr><td><code>workspace/</code>, <code>caches/</code>, <code>war/</code></td><td>No</td><td>Recreated automatically.</td></tr>
+        </table>
+        <p>On Kubernetes, the simplest consistent backup is a CSI VolumeSnapshot of the <code>JENKINS_HOME</code> PVC, taken while Jenkins is quiet (no running builds), plus a file-level copy of <code>secrets/</code> kept elsewhere. Test restores: a backup you have never restored is a hope, not a backup. A file-level backup from inside the pod:</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">backup-jenkins-home.sh</span><span class="tag tag-blue">Shell</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+NS=jenkins
+POD=jenkins-0
+STAMP=$(date +%Y%m%d-%H%M)
+
+# Stop new builds from starting, so the copy is consistent
+java -jar jenkins-cli.jar -s https://ci.example.com/ -webSocket quiet-down
+
+kubectl -n "$NS" exec "$POD" -c jenkins -- \
+  tar --exclude='./workspace' --exclude='./caches' --exclude='./war' \
+      -czf - -C /var/jenkins_home . &gt; "jenkins-home-$STAMP.tgz"
+
+java -jar jenkins-cli.jar -s https://ci.example.com/ -webSocket cancel-quiet-down
+echo "Wrote jenkins-home-$STAMP.tgz; copy it to backup storage and keep secrets/ access-controlled"
+</pre>
+        </div>
+        <p>The CLI reads the user and API token from the <code>JENKINS_USER_ID</code> and <code>JENKINS_API_TOKEN</code> environment variables, so the token is not on the command line.</p>
+
+        <h3 id="upgrades">Upgrading core and plugins safely</h3>
+        <ol>
+            <li><strong>Read</strong> the LTS changelog and the LTS upgrade guide for every release between your version and the target; note Java changes and removed features.</li>
+            <li><strong>Check plugins</strong>: <code>jenkins-plugin-cli --available-updates</code> against the target core; check each plugin's required core and open security warnings.</li>
+            <li><strong>Build</strong> a new image tag (core + updated plugins.txt) and run it against a copy of production <code>JENKINS_HOME</code> on a test controller. Run representative pipelines, including ones that use the shared library.</li>
+            <li><strong>Snapshot</strong> production <code>JENKINS_HOME</code>, put Jenkins into quiet-down, and wait for running builds to finish.</li>
+            <li><strong>Deploy</strong> the new image (one Helm release change). Watch the controller log for plugin load failures (<em>Manage Jenkins</em> also lists them) and run a smoke pipeline.</li>
+            <li><strong>Roll back</strong> by redeploying the previous image tag and plugins.txt; if the new version already migrated data on disk, restore the snapshot too.</li>
+        </ol>
+        <div class="card card-warning">
+            <h4>Do not click "Update all" in production</h4>
+            <p>The Plugin Manager installs the newest versions into the running controller's volume: untested combinations, not in Git, and lost or reverted on the next redeploy. Change versions only in plugins.txt (or the chart's plugin list) and roll them out like any other release.</p>
+        </div>
+
+        <h3 id="metrics">Metrics with the Prometheus plugin</h3>
+        <p>The Prometheus metrics plugin exposes metrics at <code>/prometheus/</code> with the <code>default_jenkins_</code> prefix; the chart's <code>controller.prometheus.enabled</code> creates a ServiceMonitor for it. See <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a> for scraping and dashboards.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">jenkins-alerts.yaml (Prometheus rules)</span><span class="tag tag-orange">Prometheus</span></div>
+<pre>
+groups:
+  - name: jenkins
+    rules:
+      - alert: JenkinsDown
+        expr: default_jenkins_up == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Jenkins controller is not serving"
+      - alert: JenkinsQueueBackingUp
+        expr: default_jenkins_executors_queue_length &gt; 10
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 10 builds have waited for 15 minutes: check labels, pod templates and the cloud cap"
+      - alert: JenkinsNoAgentsOnline
+        expr: default_jenkins_nodes_online == 0 and default_jenkins_executors_queue_length &gt; 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Builds are queued but no agent is online"
+</pre>
+        </div>
+        <p>Also watch the controller JVM: heap use and GC pauses (the plugin exports JVM metrics), and disk usage of the <code>JENKINS_HOME</code> volume. A full disk corrupts build records.</p>
+
+        <h3 id="hardening">Hardening checklist</h3>
+        <table>
+            <tr><th>Control</th><th>How</th><th>What it prevents</th></tr>
+            <tr><td><strong>SSO</strong></td><td>OIDC (or LDAP) security realm in JCasC; groups from the identity provider drive permissions. Keep one break-glass admin path (the OIDC plugin offers an "escape hatch" user) with its secret in a vault.</td><td>Local accounts that never get disabled when people leave.</td></tr>
+            <tr><td><strong>No anonymous read</strong></td><td>Matrix authorization with no permissions for anonymous; read access only for authenticated groups.</td><td>Leaking job names, build logs and parameters to the network.</td></tr>
+            <tr><td><strong>Least privilege</strong></td><td>Folders per team with folder-scoped credentials and permissions; only admins get <code>Overall/Administer</code>.</td><td>One team's pipeline using another team's production credentials.</td></tr>
+            <tr><td><strong>CSRF protection</strong></td><td>On by default with the default crumb issuer and no switch in the UI; only a startup system property (<code>hudson.security.csrf.GlobalCrumbIssuerConfiguration.DISABLE_CSRF_PROTECTION</code>) turns it off, so make sure nobody sets it. Scripts and API clients authenticate with API tokens, which are exempt from crumbs.</td><td>A malicious page making a logged-in admin's browser change Jenkins.</td></tr>
+            <tr><td><strong>Agent-to-controller security</strong></td><td>On by default: agents cannot read controller files or run code there. An admin can still disable it on the Security page or with a <code>slave-to-master-security-kill-switch</code> file (literal name) in <code>JENKINS_HOME/secrets/</code>; keep it on and alert if that file appears. Treat agents as untrusted and run zero executors on the controller.</td><td>A compromised build agent taking over the controller.</td></tr>
+            <tr><td><strong>Script approval</strong></td><td>Review <em>Manage Jenkins → In-process Script Approval</em>. Never approve signatures that reach the OS or Jenkins internals, such as <code>staticMethod org.codehaus.groovy.runtime.DefaultGroovyMethods execute java.lang.String</code> (runs a process on the controller). Move privileged logic into a reviewed trusted library step instead.</td><td>Sandboxed Jenkinsfiles escaping to the controller.</td></tr>
+            <tr><td><strong>Audit trail</strong></td><td>Audit Trail plugin logging configuration changes, logins and who started builds to a file or syslog shipped off the controller; <code>submitterParameter</code> on approvals.</td><td>"Who changed this job and when?" with no answer.</td></tr>
+            <tr><td><strong>Credentials hygiene</strong></td><td>Short-lived credentials where possible (OIDC federation to the cloud, Vault dynamic secrets); no legacy API tokens; rotate tokens of departed users.</td><td>Long-lived keys copied out of build logs or backups.</td></tr>
+            <tr><td><strong>Plugin hygiene</strong></td><td>Few plugins, pinned versions, security warnings checked on every release.</td><td>Known-vulnerable plugins in production.</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 8. Jenkins vs GitHub Actions vs GitLab CI -->
+        <!-- ============================================ -->
+        <h2 id="jenkins-vs-actions-gitlab">8. Jenkins vs GitHub Actions vs GitLab CI</h2>
+
+        <table>
+            <tr><th></th><th>Jenkins</th><th>GitHub Actions</th><th>GitLab CI</th></tr>
+            <tr><td><strong>Hosting</strong></td><td>Self-hosted only (vendors such as CloudBees sell managed or enterprise editions)</td><td>SaaS (github.com) or GitHub Enterprise Server</td><td>SaaS (gitlab.com) or self-managed</td></tr>
+            <tr><td><strong>Configuration</strong></td><td><code>Jenkinsfile</code> (Groovy DSL) + controller config (JCasC)</td><td>YAML workflows in <code>.github/workflows/</code></td><td><code>.gitlab-ci.yml</code> with <code>include:</code> and CI/CD components</td></tr>
+            <tr><td><strong>Extensions</strong></td><td>Plugins installed into the controller (trusted, global) and shared libraries</td><td>Actions pulled per workflow from repositories (pin to commit SHAs)</td><td>Includes, templates and CI/CD components; most features built in</td></tr>
+            <tr><td><strong>Agents</strong></td><td>Static agents or clouds (Kubernetes, EC2); you run them all</td><td>GitHub-hosted runners or self-hosted runners (Actions Runner Controller on Kubernetes)</td><td>Shared SaaS runners or self-managed GitLab Runner (Kubernetes executor)</td></tr>
+            <tr><td><strong>Security model</strong></td><td>Matrix/role permissions, credentials store, Groovy sandbox; you patch core and plugins</td><td>Repository permissions, scoped <code>GITHUB_TOKEN</code>, environments with required reviewers, OIDC to clouds</td><td>Project/group roles, protected branches and variables, environments, OIDC to clouds</td></tr>
+            <tr><td><strong>Cost</strong></td><td>Free software; you pay for infrastructure and the people who operate it</td><td>Hosted runner minutes beyond the plan's allowance; self-hosted runners use your infrastructure</td><td>Compute minutes on SaaS runners; self-managed runners use your infrastructure; some features need paid tiers</td></tr>
+            <tr><td><strong>Best fit</strong></td><td>Self-hosted, heterogeneous, heavily customized estates</td><td>Code already on GitHub; fast start, large marketplace</td><td>Code already on GitLab; one platform for SCM, CI, registry and security scanning</td></tr>
+        </table>
+
+        <h3 id="migration-checklist">Migration checklist (Jenkins to Actions or GitLab CI)</h3>
+        <ul>
+            <li><strong>Inventory</strong>: list jobs with last-run dates (archive the dead ones), plugins actually used per job, shared-library steps, credentials and who owns each job.</li>
+            <li><strong>Map concepts</strong>: stage → job; <code>parallel</code>/<code>matrix</code> → parallel jobs / <code>strategy.matrix</code> / <code>parallel:matrix</code>; <code>stash</code> → artifacts; <code>input</code> → environments with required reviewers / manual jobs; <code>when</code> → <code>if:</code> / <code>rules:</code>; shared library → reusable workflows and composite actions / CI/CD components.</li>
+            <li><strong>Credentials</strong>: move secrets to the new platform's secret store or, better, replace long-lived cloud keys with OIDC federation. Rotate everything Jenkins held.</li>
+            <li><strong>Runners</strong>: reproduce special agents (GPUs, macOS, network access to internal systems) as self-hosted runners before cutting over.</li>
+            <li><strong>Plugins with no equivalent</strong>: find a native feature, an action/component, or a script for each.</li>
+            <li><strong>Run in parallel</strong>: run both systems on the same commits until results match; compare duration and flakiness.</li>
+            <li><strong>Cut over per repository</strong>, set the old Jenkins job to disabled (not deleted), and keep the controller read-only for build history until retention requirements are met.</li>
+            <li><strong>Supply chain</strong>: pin third-party actions to full commit SHAs and restrict which actions may run (<a href="supply-chain-security.html">Supply-Chain Security</a>).</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 9. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">9. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128295;</span><span class="title">Builds queue forever ("Waiting for next available executor")</span></div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> Builds sit in the queue for 30+ minutes; <code>default_jenkins_executors_queue_length</code> climbs; some builds never start.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>Hover over the queued item (or open it): Jenkins says why it waits. "Waiting for next available executor on <em>label</em>" means capacity; a message that no node or cloud has the label (for example <code>maven</code>) means a label mismatch: nothing can ever run it.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Label mismatch:</strong> compare the Jenkinsfile's <code>label</code> or <code>inheritFrom</code> with the pod template names and labels in JCasC (<em>Manage Jenkins → Clouds → kubernetes → Pod templates</em>). A renamed template or a typo is the usual cause. Fix the template or the Jenkinsfile; with <code>nodeUsageMode: EXCLUSIVE</code>, only exact label requests use a template.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Executor starvation:</strong> count running agent pods against the cloud's <code>containerCapStr</code> and each template's <code>instanceCap</code>. Look for builds that hold executors while waiting (a global agent plus an <code>input</code>, or a stuck test with no <code>timeout</code>).</span></div>
+                <div class="cmd">kubectl -n jenkins-agents get pods -o wide</div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>Pods Pending:</strong> if agent pods exist but are <code>Pending</code>, the cluster is full or a ResourceQuota blocks them. <code>kubectl describe pod</code> shows "Insufficient cpu/memory" or "exceeded quota" in its events.</span></div>
+                <div class="cmd">kubectl -n jenkins-agents get events --sort-by=.lastTimestamp</div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Fix and prevent:</strong> add timeouts to every pipeline, move <code>input</code> to stages with <code>agent none</code> at the top, right-size requests, raise the cap or the node pool's max size together, and alert on queue length (section 7).</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128295;</span><span class="title">Kubernetes agent pods start but never connect</span></div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> Pods appear, run for a while, get deleted, and new ones appear; the build log repeats "Waiting for agent to connect" and finally fails.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>Keep a failed pod for inspection (<code>podRetention onFailure()</code> in the agent block, temporarily) and read the agent container's log. It names the URL it tried.</span></div>
+                <div class="code-block">
+                    <div class="code-header"><span class="filename">debug-agent.sh</span><span class="tag tag-blue">Shell</span></div>
+<pre>
+#!/usr/bin/env bash
+set -euo pipefail
+NS=jenkins-agents
+POD=$(kubectl -n "$NS" get pods -o name --sort-by=.metadata.creationTimestamp | tail -n 1)
+kubectl -n "$NS" describe "$POD" | tail -n 20
+kubectl -n "$NS" logs "$POD" -c jnlp --tail=50
+# From inside the cluster, can the agent namespace reach the controller URL?
+kubectl -n "$NS" run curl-test --rm -i --restart=Never \
+  --image=curlimages/curl:8.24.0 -- curl -sSI https://ci.example.com/login
+</pre>
+                </div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Wrong controller URL.</strong> The agent connects to the cloud's <code>jenkinsUrl</code> (or the Jenkins URL in <em>System</em> if that is empty). A URL that only resolves outside the cluster, a missing path prefix, or <code>https</code> with a certificate the agent image does not trust all fail here. For in-cluster agents, use the Service URL (<code>http://jenkins.jenkins.svc.cluster.local:8080/</code>); for remote agents, the public HTTPS URL.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Wrong transport.</strong> With TCP, the agent learns the port from the HTTP response, then connects to <code>jenkinsTunnel</code> or the advertised host on port 50000; a log line saying the port is not reachable means a Service, firewall or load balancer does not pass it. Either open 50000 to the <code>jenkins-agent</code> Service or switch the cloud to <code>webSocket: true</code>. With WebSocket through an ingress or proxy, the proxy must allow the <code>Upgrade</code> header and long-lived connections.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>NetworkPolicy.</strong> A default-deny policy in the controller's namespace drops agent traffic. Allow ingress from the agent namespace on 8080 (WebSocket and HTTP) and 50000 (TCP agents):</span></div>
+                <div class="code-block">
+                    <div class="code-header"><span class="filename">allow-jenkins-agents.yaml</span><span class="tag tag-blue">K8s</span></div>
+<pre>
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-jenkins-agents
+  namespace: jenkins
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: jenkins-controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: jenkins-agents
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 50000
+</pre>
+                </div>
+                <div class="scenario-step"><span class="step-num">5.</span><span>Also check the agent namespace's egress policy, and that the controller's own service account can create pods there (the controller log shows a 403 from the Kubernetes API otherwise). Check the controller pod's labels match the policy's <code>podSelector</code> with <code>kubectl -n jenkins get pods --show-labels</code>. Remove <code>podRetention</code> when done.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128295;</span><span class="title">A plugin upgrade breaks pipelines</span></div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> After a release that bumped plugins, many pipelines fail with errors such as <code>java.lang.NoSuchMethodError: No such DSL method</code>, a plugin listed as failed to load in <em>Manage Jenkins</em>, or a step that behaves differently.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span><strong>Stop the bleeding:</strong> put Jenkins into quiet-down so no more builds fail, and announce the incident.</span></div>
+                <div class="cmd">java -jar jenkins-cli.jar -s https://ci.example.com/ -webSocket quiet-down</div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Find the change:</strong> diff plugins.txt between the last good and the current release (<code>git diff v2026.12.1 v2026.12.2 -- plugins.txt</code>) and read the failing plugin's changelog. Dependencies resolved at build time also changed if they were not pinned; compare the <code>--list</code> output of both images.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Roll back the release</strong>, not individual plugins in the UI: redeploy the previous image tag or Helm values (the previous pinned plugin list). With the chart's <code>overwritePlugins: true</code>, a Helm rollback reinstalls the old versions on restart.</span></div>
+                <div class="cmd">helm -n jenkins history jenkins</div>
+                <div class="cmd">helm -n jenkins rollback jenkins 41</div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>If data was migrated:</strong> a newer plugin may have rewritten job or global XML that the old version cannot read. Then scale the StatefulSet to 0, restore the <code>JENKINS_HOME</code> snapshot taken before the upgrade, and start the old release.</span></div>
+                <div class="cmd">kubectl -n jenkins scale statefulset jenkins --replicas=0</div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Prevent:</strong> pin the full resolved plugin set, upgrade on a test controller with a copy of <code>JENKINS_HOME</code> and real pipelines first, upgrade plugins in small batches, and always snapshot before a release.</span></div>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 10. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">10. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: What is the difference between the controller, an agent and an executor?</div>
+            <div class="a"><p>The <strong>controller</strong> is the Jenkins server: UI, API, queue, configuration, plugins, and it runs the Pipeline Groovy itself. An <strong>agent</strong> is a machine or pod running <code>agent.jar</code> that executes steps such as <code>sh</code>. An <strong>executor</strong> is a slot on a node for one build at a time; a node with 4 executors runs 4 builds in parallel. Builds request <em>labels</em>, and wait in the queue until an executor with a matching label is free or a cloud can create one.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Why should the controller have zero executors?</div>
+            <div class="a"><p>A build on the controller runs as the controller's OS user and can read <code>JENKINS_HOME</code>, including <code>secrets/</code> and every encrypted credential with the key to decrypt it. Anyone who can change a Jenkinsfile becomes an admin. It also competes for CPU and memory with the JVM serving every user and build. Zero executors keeps all untrusted code on agents.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: Declarative or Scripted Pipeline: which do you use and when?</div>
+            <div class="a"><p>Declarative by default: fixed structure validated before the run, built-in <code>options</code>, <code>when</code>, <code>post</code>, <code>parallel</code>, <code>matrix</code>, restart from a stage, and readable by non-experts. Scripted (or a <code>script {}</code> block) when you need real programming: generating stages from data at run time, complex error handling, or the internals of shared-library steps. Either way, keep heavy logic out: Groovy runs on the controller, so loops over large files or JSON parsing belong in a shell script on the agent.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: How do you use credentials in a pipeline without leaking them?</div>
+            <div class="a"><p>Store them in Jenkins (or an external store via a plugin), refer to them by ID with <code>credentials()</code> in <code>environment</code> or with <code>withCredentials</code>, scoped to the stage that needs them. Pass them to shell steps in <strong>single-quoted</strong> strings so the shell expands <code>$TOKEN</code>; a double-quoted GString lets Groovy substitute the secret into the command line, where it shows in process lists, can break masking and can inject commands. Prefer tools that read secrets from environment variables or files, and short-lived credentials (OIDC, Vault) over static keys.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: What are shared libraries, and why does trusted vs untrusted matter?</div>
+            <div class="a"><p>A shared library is a Git repo with <code>vars/</code> (global steps), <code>src/</code> (classes) and <code>resources/</code> (files) that Jenkinsfiles load with <code>@Library('name@version') _</code>. Libraries configured globally are trusted: they run outside the Groovy sandbox with full access to the controller's Java APIs. Folder-level libraries are untrusted and sandboxed. So push access to a trusted library's repository, or the ability to move its tags, is equivalent to Jenkins admin: protect it with reviews and protected tags, and pin consumers to release tags.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: How do Kubernetes agents work, and what are common pod-template mistakes?</div>
+            <div class="a"><p>The Kubernetes plugin creates a pod per agent block from a pod template, the <code>jnlp</code> container connects back to the controller, steps run in the named containers sharing one workspace volume, and the pod is deleted afterwards. Common mistakes: no resource requests (evictions, OOM kills), tool containers without <code>command: [cat]</code>/<code>tty: true</code> so they exit, different UIDs across containers (permission errors in <code>@tmp</code>), a <code>ReadWriteOnce</code> cache PVC shared by concurrent pods (multi-attach errors), and expecting a declarative template to inherit from a parent without <code>inheritFrom</code>.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: How do you build container images in Jenkins on Kubernetes without Docker-in-Docker?</div>
+            <div class="a"><p>Use a daemonless or rootless builder in a build container: rootless BuildKit (<code>buildctl-daemonless.sh</code>, UID 1000, seccomp and AppArmor <code>Unconfined</code> rather than <code>privileged</code>), Buildah in rootless mode, or a shared remote BuildKit via <code>docker buildx</code>. Push credentials come from a mounted <code>dockerconfigjson</code> Secret, and the layer cache from the registry (<code>--export-cache type=registry</code>). Mounting the node's Docker socket or running privileged DinD gives builds root on the node. kaniko is archived, so it is no longer a good answer.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: What is JCasC, and how do you make a Jenkins controller reproducible?</div>
+            <div class="a"><p>Configuration as Code builds the controller's configuration (security realm, authorization, clouds, credentials, libraries) from YAML at startup. A reproducible controller is three versioned inputs: a pinned image (core and Java), a pinned plugins.txt installed at image build time with <code>jenkins-plugin-cli</code>, and JCasC YAML with secrets injected from mounted files or a vault. Jobs come from multibranch/organization folders or Job DSL. Then <code>JENKINS_HOME</code> holds mostly build history and secrets, and a lost controller is rebuilt from Git plus a restore of <code>secrets/</code>.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: How would you upgrade Jenkins and its plugins with minimal risk?</div>
+            <div class="a"><p>Stay on LTS. Read the changelogs and upgrade guide, check each plugin's minimum core and security warnings (<code>jenkins-plugin-cli --available-updates</code>, <code>--view-all-security-warnings</code>), build a new image, and test it on a staging controller with a copy of production <code>JENKINS_HOME</code> and real pipelines. In production: snapshot <code>JENKINS_HOME</code>, quiet down, deploy, smoke-test. Roll back by redeploying the previous image and plugin list, restoring the snapshot if data was migrated. Never "update all" in the production UI.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: Builds are stuck in the queue. How do you debug it?</div>
+            <div class="a"><p>Read the queue item's reason. A label no node or template provides is a configuration mismatch: fix the label or the pod template. "Waiting for next available executor" is capacity: check running pods against the cloud cap and template instance caps, look for builds holding executors (no timeout, <code>input</code> inside a held agent), and check whether agent pods are <code>Pending</code> on cluster capacity or quotas. If pods start but never go online, it is a connection problem (URL, port, NetworkPolicy). Prevent it with timeouts, right-sized requests and a queue-length alert.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: (Senior) You inherit a Jenkins with 300 plugins, 2,000 jobs and frequent outages. What is your plan?</div>
+            <div class="a"><p>First stabilise: back up and test a restore of <code>JENKINS_HOME</code>, move builds off the controller (zero executors, Kubernetes agents), add timeouts and build discarders, and monitor heap, disk and queue. Then make it reproducible: capture the current plugin set as a pinned plugins.txt, export configuration to JCasC, and move job definitions into Jenkinsfiles and organization folders. Then shrink: find jobs not run in 90 days and plugins no job uses, remove them in batches with a rollback ready. Finally split by blast radius (one controller per department or criticality) and decide per team whether some workloads should move to the SCM's built-in CI. Measure success by outage count, queue time and upgrade lead time.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: (Senior) When would you recommend migrating from Jenkins to GitHub Actions or GitLab CI, and when not?</div>
+            <div class="a"><p>Migrate when the code already lives on that platform, pipelines are mostly standard build-test-deploy, and the team spends real time patching Jenkins: you trade plugin and controller operations for a managed service, native pull-request integration and OIDC to clouds. Stay (or move slowly) when you need self-hosting in a restricted network, unusual agents, heavy cross-repository orchestration, or have a large, working shared library whose rewrite costs more than its upkeep. Either way, migrate per repository, run both in parallel until results match, and use the move to remove long-lived credentials.</p></div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 11. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">11. Official Documentation</h2>
+        <ul>
+            <li><a href="https://www.jenkins.io/doc/book/pipeline/syntax/">Pipeline Syntax</a>: every Declarative directive (agent, options, when, input, parallel, matrix, post)</li>
+            <li><a href="https://www.jenkins.io/doc/book/pipeline/jenkinsfile/">Using a Jenkinsfile</a>: string interpolation, credentials handling, stash and unstash</li>
+            <li><a href="https://www.jenkins.io/doc/book/pipeline/shared-libraries/">Extending with Shared Libraries</a>: library layout, custom steps, libraryResource</li>
+            <li><a href="https://plugins.jenkins.io/kubernetes/">Kubernetes plugin</a>: pod templates, WebSocket agents, workspace volumes, troubleshooting</li>
+            <li><a href="https://github.com/jenkinsci/configuration-as-code-plugin">Configuration as Code plugin</a>: JCasC concepts, secret sources, demos for many plugins</li>
+            <li><a href="https://github.com/jenkinsci/helm-charts">Jenkins Helm charts</a>: chart source and the full values reference</li>
+            <li><a href="https://github.com/jenkinsci/plugin-installation-manager-tool">Plugin Installation Manager (jenkins-plugin-cli)</a>: plugins.txt format and CLI flags</li>
+            <li><a href="https://www.jenkins.io/doc/book/platform-information/support-policy-java/">Java Support Policy</a>: which Jenkins versions run on Java 21 and 25</li>
+            <li><a href="https://www.jenkins.io/changelog-stable/">LTS Changelog</a>: changes and upgrade notes per LTS release</li>
+            <li><a href="https://www.jenkins.io/doc/book/security/">Securing Jenkins</a>: access control, CSRF, agent-to-controller security, script approval</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

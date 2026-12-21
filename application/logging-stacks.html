@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Logging Stacks - DevOps/SRE Reference</title>
+    <meta name="description" content="Logging stacks for Kubernetes: ELK and OpenSearch, Fluentd and Fluent Bit, Loki 3 with Grafana Alloy, LogQL, OpenTelemetry, ILM retention, interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/logging-stacks.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Logging Stacks">
+    <meta property="og:description" content="Logging stacks for Kubernetes: ELK and OpenSearch, Fluentd and Fluent Bit, Loki 3 with Grafana Alloy, LogQL, OpenTelemetry, ILM retention, interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/logging-stacks.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,16 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / <a href="../index.html">Application</a> / Logging Stacks
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Application</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Logging Stacks</span></nav>
 
         <h1>Logging Stacks</h1>
         <p class="subtitle">ELK, EFK, Loki - log collection, aggregation, querying, and operational patterns for Kubernetes environments</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Elasticsearch 9.6 · Fluentd 1.20 · Fluent Bit 5.2 · Loki 3.7 · Grafana Alloy 1.23 · OpenTelemetry Collector 0.167</p>
 
         <!-- ============================================ -->
         <!-- 1. Logging Architecture -->
         <!-- ============================================ -->
-        <h2>1. Logging Architecture</h2>
+        <h2 id="logging-architecture">1. Logging Architecture</h2>
 
         <div class="diagram">
             <div class="diagram-label">Kubernetes Logging Pipeline</div>
@@ -84,12 +92,12 @@
         </div>
 
         <div class="card card-info">
-            <h4>K8s Logging Fundamentals</h4>
+            <h3 id="k8s-logging-fundamentals" class="heading-sm">K8s Logging Fundamentals</h3>
             <ul>
                 <li><strong>stdout/stderr:</strong> Container runtime (containerd/CRI-O) captures stdout/stderr and writes them to log files on the node in CRI format: timestamp, stream, partial/full tag (P/F), message</li>
                 <li><strong>Log rotation:</strong> kubelet manages log rotation (default: 10MB per file, 5 files per container)</li>
                 <li><strong>Node path:</strong> <code>/var/log/containers/</code> contains symlinks to <code>/var/log/pods/</code></li>
-                <li><strong>kubectl logs:</strong> Reads from the container runtime API (only shows current/previous container logs)</li>
+                <li><strong>kubectl logs:</strong> The API server proxies the request to the kubelet, which serves the CRI log files on the node (only the current and previous container's logs)</li>
                 <li><strong>Log lifecycle:</strong> Logs are lost when a pod is deleted (unless collected by an external system)</li>
                 <li><strong>Multi-line:</strong> Stack traces appear as multiple log entries unless the application uses structured logging</li>
             </ul>
@@ -98,11 +106,11 @@
         <!-- ============================================ -->
         <!-- 2. Structured Logging -->
         <!-- ============================================ -->
-        <h2>2. Structured Logging</h2>
+        <h2 id="structured-logging">2. Structured Logging</h2>
 
         <div class="grid-2">
             <div class="card card-danger">
-                <h4>Unstructured (Bad)</h4>
+                <h3 id="unstructured-bad" class="heading-sm">Unstructured (Bad)</h3>
                 <pre style="color: var(--text); font-size: 0.8rem; white-space: pre-wrap;">
 2024-03-15 10:23:45 ERROR Failed to process payment for user 12345: connection timeout to payment-gateway:443 after 30s
 2024-03-15 10:23:45 WARN Retrying payment for order #98765 (attempt 2/3)
@@ -111,7 +119,7 @@
             </div>
 
             <div class="card card-success">
-                <h4>Structured JSON (Good)</h4>
+                <h3 id="structured-json-good" class="heading-sm">Structured JSON (Good)</h3>
                 <pre style="color: var(--text); font-size: 0.8rem; white-space: pre-wrap;">
 {"timestamp":"2024-03-15T10:23:45.123Z","level":"ERROR","service":"payment-api","trace_id":"abc123def456","span_id":"789xyz","message":"Failed to process payment","user_id":"12345","order_id":"98765","error":"connection timeout","target":"payment-gateway:443","timeout_ms":30000,"attempt":1,"max_attempts":3}
                 </pre>
@@ -120,7 +128,7 @@
         </div>
 
         <div class="card">
-            <h4>Essential Structured Log Fields</h4>
+            <h3 id="essential-structured-log-fields" class="heading-sm">Essential Structured Log Fields</h3>
             <table>
                 <thead>
                     <tr><th>Field</th><th>Purpose</th><th>Example</th></tr>
@@ -143,7 +151,7 @@
         <!-- ============================================ -->
         <!-- 3. ELK Stack -->
         <!-- ============================================ -->
-        <h2>3. ELK Stack (Elasticsearch + Logstash + Kibana)</h2>
+        <h2 id="elk-stack-elasticsearch-logstash-kibana">3. ELK Stack (Elasticsearch + Logstash + Kibana)</h2>
 
         <div class="diagram">
             <div class="diagram-label">ELK Architecture</div>
@@ -194,9 +202,9 @@
         </div>
 
         <div class="card">
-            <h4>Elasticsearch Concepts</h4>
+            <h3 id="elasticsearch-concepts" class="heading-sm">Elasticsearch Concepts</h3>
             <ul>
-                <li><strong>Index:</strong> Collection of documents (like a database table). Typically one index per day: <code>logs-2024.03.15</code></li>
+                <li><strong>Index:</strong> Collection of documents (like a database table). For logs, use a <strong>data stream</strong> (for example <code>logs-k8s-production</code>): an append-only alias over hidden backing indices that ILM rolls over by size and age. Daily indices (<code>logs-2024.03.15</code>) are the legacy pattern</li>
                 <li><strong>Shard:</strong> Subdivision of an index. Each shard is a Lucene instance. Primary + Replica shards</li>
                 <li><strong>Replica:</strong> Copy of a primary shard on a different node for HA and read scaling</li>
                 <li><strong>Mapping:</strong> Schema defining field types (text, keyword, date, integer). Dynamic mapping auto-detects</li>
@@ -242,8 +250,11 @@ filter {
       add_field => {
         "environment" => "%{[kubernetes][namespace]}"
         "service" => "%{[kubernetes][labels][app]}"
+        "[@metadata][ns]" => "%{[kubernetes][namespace]}"
       }
     }
+  } else {
+    mutate { add_field => { "[@metadata][ns]" => "unknown" } }
   }
 
   # Parse timestamps
@@ -269,7 +280,18 @@ filter {
 output {
   elasticsearch {
     hosts => ["https://es-cluster:9200"]
-    index => "logs-%{[kubernetes][namespace]}-%{+YYYY.MM.dd}"
+    # Write to a data stream: logs-&lt;dataset&gt;-&lt;namespace&gt;.
+    # The built-in "logs" template matches logs-*-*, so a
+    # classic index => "logs-...-%{+YYYY.MM.dd}" name is turned
+    # into a data stream and the default "index" action fails.
+    data_stream => "true"
+    data_stream_type => "logs"
+    data_stream_dataset => "k8s"
+    data_stream_namespace => "production"
+    # Or a classic index outside logs-*-*, with a fallback
+    # when the field is missing (else the literal %{...} ends
+    # up in the index name):
+    # index => "k8s-%{[@metadata][ns]}-%{+YYYY.MM.dd}"
     user => "logstash_writer"
     password => "${ES_PASSWORD}"
     ssl_enabled => true
@@ -285,19 +307,19 @@ output {
         <!-- ============================================ -->
         <!-- 4. EFK Stack -->
         <!-- ============================================ -->
-        <h2>4. EFK Stack (Elasticsearch + Fluentd + Kibana)</h2>
+        <h2 id="efk-stack-elasticsearch-fluentd-kibana">4. EFK Stack (Elasticsearch + Fluentd + Kibana)</h2>
 
         <div class="card card-info">
-            <h4>Fluentd vs Logstash</h4>
+            <h3 id="fluentd-vs-logstash" class="heading-sm">Fluentd vs Logstash</h3>
             <table>
                 <thead>
                     <tr><th>Feature</th><th>Fluentd</th><th>Logstash</th></tr>
                 </thead>
                 <tbody>
                     <tr><td>Language</td><td>Ruby + C</td><td>JRuby (JVM)</td></tr>
-                    <tr><td>Memory</td><td>~40MB (Fluent Bit: ~5MB)</td><td>~500MB-1GB (JVM)</td></tr>
+                    <tr><td>Memory</td><td>Over 60MB (Fluent Bit: about 450KB at idle, per its docs)</td><td>~500MB-1GB (JVM)</td></tr>
                     <tr><td>Buffering</td><td>Built-in (memory + file)</td><td>In-memory (persistent queues optional)</td></tr>
-                    <tr><td>Plugin ecosystem</td><td>700+ plugins</td><td>200+ plugins</td></tr>
+                    <tr><td>Plugin ecosystem</td><td>1,000+ external plugins</td><td>200+ plugins</td></tr>
                     <tr><td>K8s native</td><td>CNCF graduated project</td><td>Elastic ecosystem</td></tr>
                     <tr><td>Config format</td><td>Tag-based routing</td><td>Pipeline (input->filter->output)</td></tr>
                     <tr><td>Backpressure</td><td>Built-in with retry/buffer</td><td>Requires tuning</td></tr>
@@ -316,7 +338,7 @@ output {
 &lt;source&gt;
   @type tail
   path /var/log/containers/*.log
-  pos_file /var/log/fluentd-buffers/fluentd-containers.pos
+  pos_file /var/lib/fluentd-buffers/fluentd-containers.pos
   tag kubernetes.*
   read_from_head true
   # containerd/CRI-O write CRI format, not Docker JSON (needs fluent-plugin-parser-cri)
@@ -338,8 +360,11 @@ output {
 &lt;filter kubernetes.**&gt;
   @type parser
   key_name message
-  reserve_data true
+  reserve_data true             # keep non-JSON lines as they are
   remove_key_name_field true
+  # Non-JSON lines are not dropped (reserve_data), but by default each
+  # one is also emitted to @ERROR, which logs a warning per line
+  emit_invalid_record_to_error false
   &lt;parse&gt;
     @type json
     json_parser json
@@ -375,7 +400,7 @@ output {
 
   &lt;buffer&gt;
     @type file
-    path /var/log/fluentd-buffers/es-buffer
+    path /var/lib/fluentd-buffers/es-buffer
     flush_mode interval
     flush_interval 5s
     flush_thread_count 2
@@ -419,7 +444,10 @@ spec:
           effect: NoSchedule
       containers:
         - name: fluentd
-          image: fluent/fluentd-kubernetes-daemonset:v1.16-debian-elasticsearch8
+          # v1.20.1 as of December 2026. Pick the variant that matches your
+          # cluster's major version: -elasticsearch8 here, -elasticsearch9
+          # for Elasticsearch 9.x, -opensearch for OpenSearch
+          image: fluent/fluentd-kubernetes-daemonset:v1.20.1-debian-elasticsearch8-1.1
           env:
             - name: FLUENT_ELASTICSEARCH_HOST
               value: "elasticsearch.monitoring.svc"
@@ -443,8 +471,10 @@ spec:
               readOnly: true
             - name: fluentd-config
               mountPath: /fluentd/etc
+            # Outside the read-only /var/log mount: a mount point nested
+            # in a read-only bind mount may not be creatable
             - name: buffer
-              mountPath: /var/log/fluentd-buffers
+              mountPath: /var/lib/fluentd-buffers
       volumes:
         - name: varlog
           hostPath:
@@ -488,17 +518,17 @@ subjects:
         </div>
 
         <!-- ============================================ -->
-        <!-- 5. Loki + Promtail + Grafana -->
+        <!-- 5. Loki + Alloy + Grafana -->
         <!-- ============================================ -->
-        <h2>5. Loki + Promtail + Grafana</h2>
+        <h2 id="loki-alloy-grafana">5. Loki + Alloy + Grafana</h2>
 
-        <p><strong>Note:</strong> Promtail reached end of life on March 2, 2026 and gets no further updates. Use <strong>Grafana Alloy</strong> as the Loki collector for new deployments. Existing Promtail configs can be converted with <code>alloy convert --source-format=promtail</code>. The Promtail config below is kept for reference, since many clusters still run it.</p>
+        <p><strong>Grafana Alloy</strong> is Grafana's collector for logs, metrics and traces (v1.23 as of December 2026). It replaces Promtail and Grafana Agent. See <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> for Alloy's metrics and traces pipelines and for the OpenTelemetry Collector's <code>filelog</code> receiver as another log collector.</p>
 
         <div class="diagram">
             <div class="diagram-label">Loki Architecture (Like Prometheus, But for Logs)</div>
             <pre>
   +----------+     +----------+     +----------+
-  | Promtail |     | Promtail |     | Promtail |     (DaemonSet on each node)
+  |  Alloy   |     |  Alloy   |     |  Alloy   |     (DaemonSet on each node)
   | (Agent)  |     | (Agent)  |     | (Agent)  |     Tails log files, adds labels
   +----+-----+     +----+-----+     +----+-----+
        |                |                |
@@ -521,8 +551,8 @@ subjects:
           |  |    indexed, NOT     |  |
           |  |    log content!)    |  |
           |  +---------------------+  |
-          |  |   Index (BoltDB/    |  |
-          |  |   TSDB)             |  |
+          |  |   Index (TSDB)      |  |
+          |  |   (BoltDB: legacy)  |  |
           |  +---------------------+  |
           |  |      Querier        |  |   Executes LogQL queries
           |  +---------------------+  |
@@ -547,7 +577,7 @@ subjects:
             </pre>
         </div>
 
-        <h3>LogQL Query Examples</h3>
+        <h3 id="logql-query-examples">LogQL Query Examples</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -574,14 +604,20 @@ subjects:
   | status >= 500
 
 # Metrics from logs (like recording rules)
-# Count errors per minute
-sum(rate({app="payment-api"} |= "error" [1m])) by (namespace)
+# Count errors per minute (count_over_time counts lines in
+# the window; rate() would give lines per SECOND)
+sum by (namespace) (count_over_time({app="payment-api"} |= "error" [1m]))
 
-# Error rate percentage
-sum(rate({app="payment-api"} | json | level="ERROR" [5m])) by (service)
+# Error rate percentage. Group both sides by a STREAM label
+# (app): a field parsed by | json on one side only would be
+# empty on the other, and the division would match nothing
+sum by (app) (rate({app="payment-api"} | json | level="ERROR" [5m]))
 /
-sum(rate({app="payment-api"} [5m])) by (service)
+sum by (app) (rate({app="payment-api"} [5m]))
 * 100
+
+# Filter on structured metadata (Loki 3): no parser needed
+{app="payment-api"} | trace_id="abc123def456"
 
 # P99 latency from log fields
 quantile_over_time(0.99,
@@ -596,88 +632,168 @@ topk(5, sum(rate({namespace="production"}[1h])) by (app))
             </pre>
         </div>
 
+        <h3 id="collecting-pod-logs-with-grafana-alloy">Collecting Pod Logs with Grafana Alloy</h3>
+
+        <p>Alloy is configured with pipelines of named components: each one exports values (targets, receivers) that the next one references. This config runs as a DaemonSet, tails the CRI log files of the pods on its own node, and pushes them to Loki.</p>
+
         <div class="code-block">
             <div class="code-header">
-                <span class="filename">promtail-config.yaml</span>
-                <span class="tag tag-green">Promtail</span>
+                <span class="filename">config.alloy</span>
+                <span class="tag tag-green">Alloy</span>
             </div>
             <pre>
-server:
-  http_listen_port: 3101
-  grpc_listen_port: 0
+// 1. Find the pods on THIS node (the Helm chart sets
+//    HOSTNAME to the node name)
+discovery.kubernetes "pods" {
+  role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("HOSTNAME")
+  }
+}
 
-positions:
-  filename: /tmp/positions.yaml
+// 2. Turn Kubernetes metadata into a few low-cardinality labels
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
 
-clients:
-  - url: http://loki.monitoring.svc:3100/loki/api/v1/push
-    tenant_id: default
-    batchwait: 1s
-    batchsize: 1048576   # 1MB
-    backoff_config:
-      min_period: 500ms
-      max_period: 5m
-      max_retries: 10
+  // Collect every pod EXCEPT those annotated logging/enabled: "false"
+  rule {
+    source_labels = ["__meta_kubernetes_pod_annotation_logging_enabled"]
+    regex         = "false"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    target_label  = "app"
+  }
+  // Path of the container's log files on the node
+  rule {
+    source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    replacement   = "/var/log/pods/*$1/*.log"
+    target_label  = "__path__"
+  }
+}
 
-scrape_configs:
-  # Scrape all K8s pod logs
-  - job_name: kubernetes-pods
-    kubernetes_sd_configs:
-      - role: pod
-    relabel_configs:
-      # Only scrape pods with annotation
-      - source_labels: [__meta_kubernetes_pod_annotation_promtail_io_scrape]
-        action: drop
-        regex: false
-      # Use pod name as label
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
-      # Use namespace
-      - source_labels: [__meta_kubernetes_namespace]
-        target_label: namespace
-      # Use container name
-      - source_labels: [__meta_kubernetes_pod_container_name]
-        target_label: container
-      # Use app label
-      - source_labels: [__meta_kubernetes_pod_label_app]
-        target_label: app
-      # Set log path
-      - replacement: /var/log/pods/*$1/*.log
-        separator: /
-        source_labels:
-          - __meta_kubernetes_pod_uid
-          - __meta_kubernetes_pod_container_name
-        target_label: __path__
+// 3. Expand the path globs and tail the files
+local.file_match "pods" {
+  path_targets = discovery.relabel.pods.output
+}
 
-    pipeline_stages:
-      # Parse container runtime log format
-      - cri: {}
-      # Parse JSON application logs
-      - json:
-          expressions:
-            level: level
-            message: message
-            trace_id: trace_id
-      # Set level as label (low cardinality)
-      - labels:
-          level:
-      # Drop debug logs in production
-      - match:
-          selector: '{namespace="production"}'
-          stages:
-            - drop:
-                expression: ".*level.*DEBUG.*"
-      # Add timestamp from log
-      - timestamp:
-          source: timestamp
-          format: RFC3339Nano
+loki.source.file "pods" {
+  targets    = local.file_match.pods.targets
+  forward_to = [loki.process.pods.receiver]
+}
+
+// 4. Parse and enrich each line
+loki.process "pods" {
+  // CRI line format: timestamp, stream, P/F flag, message
+  stage.cri {}
+
+  // Fields from JSON application logs ("" = same name)
+  stage.json {
+    expressions = {
+      level     = "",
+      trace_id  = "",
+      timestamp = "",
+    }
+  }
+
+  // level is a label (a handful of values); trace_id is
+  // structured metadata: high cardinality, never a label
+  stage.labels {
+    values = { level = "" }
+  }
+  stage.structured_metadata {
+    values = { trace_id = "" }
+  }
+
+  // Use the application's own timestamp
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+
+  // Drop debug logs in production
+  stage.match {
+    selector            = "{namespace=\"production\", level=\"DEBUG\"}"
+    action              = "drop"
+    drop_counter_reason = "debug_in_production"
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+// 5. Push to Loki (batches, retries and a WAL are built in)
+loki.write "default" {
+  endpoint {
+    url       = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+    tenant_id = "default"
+  }
+}
             </pre>
         </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Install Alloy as a DaemonSet</span>
+                <span class="tag tag-green">Helm</span>
+            </div>
+            <pre>
+helm repo add grafana https://grafana.github.io/helm-charts
+helm repo update
+
+# Chart 1.17.0 ships Alloy v1.23 (December 2026). The chart
+# runs a DaemonSet by default; mounts.varlog mounts the node's
+# /var/log read-only so loki.source.file can read it
+helm install alloy grafana/alloy --version 1.17.0 \
+  --namespace logging --create-namespace \
+  --set alloy.mounts.varlog=true \
+  --set-file alloy.configMap.content=config.alloy
+            </pre>
+        </div>
+
+        <div class="card card-info">
+            <h4>File tailing or the Kubernetes API?</h4>
+            <p>The config above tails node files, which needs a DaemonSet and a <code>hostPath</code> mount. Alloy's <code>loki.source.kubernetes</code> component instead reads logs through the Kubernetes API: no DaemonSet or host access, and a clustered Alloy Deployment can share the work, but it uses more network and kubelet CPU than reading files, so file tailing is the usual choice for large clusters.</p>
+        </div>
+
+        <div class="card card-warning">
+            <h4>Still running Promtail?</h4>
+            <p>Promtail reached end of life on March 2, 2026 and gets no further updates or security fixes. Convert an existing config with <code>alloy convert --source-format=promtail --output=config.alloy promtail.yaml</code>, review the output (each Promtail <code>pipeline_stages</code> entry becomes a <code>stage.*</code> block), then replace the Promtail DaemonSet with the Alloy chart.</p>
+        </div>
+
+        <h3 id="loki-3-labels-structured-metadata-and-otlp">Loki 3: Labels, Structured Metadata and OTLP</h3>
+
+        <table>
+            <thead>
+                <tr><th>Where data goes</th><th>Use for</th><th>Examples</th><th>Rule</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Labels</strong> (indexed)</td><td>Choosing which streams to read</td><td><code>namespace</code>, <code>app</code>, <code>container</code>, <code>level</code>, <code>cluster</code></td><td>Few values each; every unique label set is a separate stream. Loki rejects more than 15 labels per stream by default (<code>max_label_names_per_series</code>)</td></tr>
+                <tr><td><strong>Structured metadata</strong> (stored with each line, not indexed)</td><td>High-cardinality values you still filter on</td><td><code>trace_id</code>, <code>pod</code> UID, <code>user_id</code></td><td>Needs the TSDB index and schema v13 (Loki 3 defaults). Query with <code>| trace_id="..."</code>, no parser</td></tr>
+                <tr><td><strong>Log line</strong></td><td>Everything else</td><td>message, request body fields</td><td>Parse at query time with <code>| json</code> or <code>| logfmt</code></td></tr>
+            </tbody>
+        </table>
+
+        <p><strong>Native OTLP ingest:</strong> Loki 3 accepts OpenTelemetry logs at <code>/otlp/v1/logs</code>, so an OpenTelemetry Collector or Alloy can send OTLP straight to Loki (exporter endpoint <code>http://loki:3100/otlp</code>, as in section 9). Loki turns a short default list of resource attributes (such as <code>service.name</code>, <code>k8s.namespace.name</code>, <code>k8s.deployment.name</code>) into labels and stores the other attributes as structured metadata. Change the list per tenant with <code>limits_config.otlp_config</code>.</p>
 
         <!-- ============================================ -->
         <!-- 6. ELK vs Loki Comparison -->
         <!-- ============================================ -->
-        <h2>6. ELK vs Loki Comparison</h2>
+        <h2 id="elk-vs-loki-comparison">6. ELK vs Loki Comparison</h2>
 
         <table>
             <thead>
@@ -689,7 +805,7 @@ scrape_configs:
                 <tr><td><strong>Query speed (known fields)</strong></td><td>Fast (already indexed)</td><td>Fast (label-based selection)</td></tr>
                 <tr><td><strong>Query speed (grep/search)</strong></td><td>Fast (full-text search is native)</td><td>Slower (must scan chunks with matching labels)</td></tr>
                 <tr><td><strong>Resource usage</strong></td><td>High (JVM heap, CPU for indexing)</td><td>Low (2-10x less memory/CPU)</td></tr>
-                <tr><td><strong>Scalability</strong></td><td>Complex (shard management, split-brain)</td><td>Simpler (microservices, object storage)</td></tr>
+                <tr><td><strong>Scalability</strong></td><td>Complex (shard sizing and balancing, JVM heap; split-brain was a pre-7.x risk)</td><td>Simpler (microservices, object storage)</td></tr>
                 <tr><td><strong>Operational complexity</strong></td><td>High (cluster management, JVM tuning)</td><td>Low-Medium (especially with object storage)</td></tr>
                 <tr><td><strong>Multi-tenancy</strong></td><td>Index/alias based</td><td>Native tenant ID support</td></tr>
                 <tr><td><strong>Alerting on logs</strong></td><td>Elasticsearch Watcher / Kibana Alerts</td><td>Loki Ruler (PromQL-style alerting on log metrics)</td></tr>
@@ -700,21 +816,40 @@ scrape_configs:
         </table>
 
         <div class="card card-info">
-            <h4>When to Choose Which</h4>
+            <h3 id="when-to-choose-which" class="heading-sm">When to Choose Which</h3>
             <ul>
                 <li><strong>Choose Loki when:</strong> Already using Grafana/Prometheus, cost-sensitive, K8s-native, logs are well-labeled, grep-style search is acceptable</li>
                 <li><strong>Choose ELK when:</strong> Need full-text search (security/SIEM), complex log analytics, existing Elastic expertise, need to search unknown patterns across all logs</li>
+                <li><strong>Choose OpenSearch when:</strong> You want the Elasticsearch model under the Apache 2.0 licence, or you run on Amazon OpenSearch Service</li>
             </ul>
         </div>
+
+        <h3 id="opensearch-and-elasticsearch-licensing">OpenSearch and Elasticsearch Licensing</h3>
+
+        <table>
+            <thead>
+                <tr><th></th><th>Elasticsearch</th><th>OpenSearch</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Current (December 2026)</td><td>9.6 (8.19 still supported; 7.17 end of life since January 2026)</td><td>3.10 (2.x is maintenance-only)</td></tr>
+                <tr><td>Licence</td><td>Choice of AGPLv3, SSPL or Elastic License 2.0 (AGPL added in 2024); some features need a paid subscription</td><td>Apache 2.0</td></tr>
+                <tr><td>Origin and governance</td><td>Elastic</td><td>Fork of Elasticsearch 7.10.2 (2021), now run by the OpenSearch Software Foundation under the Linux Foundation</td></tr>
+                <tr><td>UI</td><td>Kibana</td><td>OpenSearch Dashboards</td></tr>
+                <tr><td>Lifecycle policies</td><td>ILM (index lifecycle management)</td><td>ISM (index state management), similar ideas, different API</td></tr>
+                <tr><td>Managed</td><td>Elastic Cloud</td><td>Amazon OpenSearch Service (and Serverless)</td></tr>
+            </tbody>
+        </table>
+
+        <p>The two APIs have drifted since the fork: clients, index templates and lifecycle policies are not interchangeable, so pick one and use its own client and docs. Fluent Bit and Fluentd ship separate <code>opensearch</code> outputs.</p>
 
         <!-- ============================================ -->
         <!-- 7. Log Collection in K8s -->
         <!-- ============================================ -->
-        <h2>7. Log Collection in Kubernetes</h2>
+        <h2 id="log-collection-in-kubernetes">7. Log Collection in Kubernetes</h2>
 
         <div class="grid-2">
             <div class="card">
-                <h4>DaemonSet Pattern</h4>
+                <h3 id="daemonset-pattern" class="heading-sm">DaemonSet Pattern</h3>
                 <ul>
                     <li><strong>How:</strong> One collector pod per node, reads all container logs from host filesystem</li>
                     <li><strong>Pros:</strong> Low resource overhead, single config for all pods, no app changes needed</li>
@@ -725,7 +860,7 @@ scrape_configs:
             </div>
 
             <div class="card">
-                <h4>Sidecar Pattern</h4>
+                <h3 id="sidecar-pattern" class="heading-sm">Sidecar Pattern</h3>
                 <ul>
                     <li><strong>How:</strong> Dedicated logging container in each pod, shares volume with app container</li>
                     <li><strong>Pros:</strong> Per-app config, can read file-based logs (not just stdout), isolation</li>
@@ -737,27 +872,28 @@ scrape_configs:
         </div>
 
         <div class="card">
-            <h4>Fluent Bit vs Fluentd</h4>
+            <h3 id="fluent-bit-vs-fluentd" class="heading-sm">Fluent Bit vs Fluentd</h3>
             <table>
                 <thead>
                     <tr><th>Feature</th><th>Fluent Bit</th><th>Fluentd</th></tr>
                 </thead>
                 <tbody>
                     <tr><td>Language</td><td>C</td><td>Ruby + C</td></tr>
-                    <tr><td>Memory</td><td>~5-15MB</td><td>~40-100MB</td></tr>
-                    <tr><td>Plugins</td><td>~80 built-in</td><td>700+ (gem-based)</td></tr>
-                    <tr><td>Role</td><td>Lightweight forwarder (DaemonSet)</td><td>Aggregator (Deployment)</td></tr>
-                    <tr><td>Processing</td><td>Basic parsing, filtering</td><td>Complex transformations, routing</td></tr>
-                    <tr><td>Buffering</td><td>Memory + limited file</td><td>Memory + file (robust)</td></tr>
+                    <tr><td>Memory</td><td>About 450KB at idle (official docs); tens of MB under real load with buffers</td><td>Over 60MB</td></tr>
+                    <tr><td>Plugins</td><td>100+ built-in, zero dependencies</td><td>1,000+ external (Ruby gems)</td></tr>
+                    <tr><td>Role</td><td>Default node collector (DaemonSet)</td><td>Mainly an aggregator (Deployment) today</td></tr>
+                    <tr><td>Processing</td><td>Parsers, filters, Lua scripts, processors</td><td>Complex transformations, routing</td></tr>
+                    <tr><td>Buffering</td><td>Memory + full filesystem buffering</td><td>Memory + file</td></tr>
+                    <tr><td>OpenTelemetry</td><td>Native OTLP input and output</td><td>Through plugins</td></tr>
                 </tbody>
             </table>
-            <p><strong>Common pattern:</strong> Fluent Bit as DaemonSet (lightweight collector) -> Fluentd as Deployment (aggregation/transformation) -> Elasticsearch/Loki</p>
+            <p><strong>Common pattern (as of December 2026):</strong> Fluent Bit 5.x as the DaemonSet collector, sending straight to Elasticsearch/OpenSearch/Loki, with Fluentd (or Vector, Logstash) as a Deployment only when you need a central aggregation and transformation tier. Grafana Alloy and the OpenTelemetry Collector fill the same collector role.</p>
         </div>
 
         <!-- ============================================ -->
         <!-- 8. Log Levels -->
         <!-- ============================================ -->
-        <h2>8. Log Levels</h2>
+        <h2 id="log-levels">8. Log Levels</h2>
 
         <table>
             <thead>
@@ -798,7 +934,7 @@ scrape_configs:
         </table>
 
         <div class="card card-warning">
-            <h4>Production Log Level Best Practices</h4>
+            <h3 id="production-log-level-best-practices" class="heading-sm">Production Log Level Best Practices</h3>
             <ul>
                 <li><strong>Default to INFO:</strong> Production services should log at INFO level minimum</li>
                 <li><strong>Dynamic log levels:</strong> Implement ability to change log level at runtime (for debugging without redeploy)</li>
@@ -812,7 +948,7 @@ scrape_configs:
         <!-- ============================================ -->
         <!-- 9. Correlation -->
         <!-- ============================================ -->
-        <h2>9. Correlation: Logs + Traces + Metrics</h2>
+        <h2 id="correlation-logs-traces-metrics">9. Correlation: Logs + Traces + Metrics</h2>
 
         <div class="diagram">
             <div class="diagram-label">Three Pillars of Observability - Correlation</div>
@@ -848,7 +984,7 @@ scrape_configs:
         </div>
 
         <div class="card">
-            <h4>Trace ID Propagation</h4>
+            <h3 id="trace-id-propagation" class="heading-sm">Trace ID Propagation</h3>
             <ul>
                 <li><strong>W3C TraceContext:</strong> Standard header <code>traceparent: 00-{trace_id}-{span_id}-{flags}</code></li>
                 <li><strong>B3 (Zipkin):</strong> Headers <code>X-B3-TraceId</code>, <code>X-B3-SpanId</code>, <code>X-B3-ParentSpanId</code></li>
@@ -873,9 +1009,6 @@ receivers:
         endpoint: 0.0.0.0:4318
 
 processors:
-  batch:
-    timeout: 5s
-    send_batch_size: 1000
   memory_limiter:
     check_interval: 1s
     limit_mib: 512
@@ -885,75 +1018,83 @@ processors:
         value: production
         action: upsert
 
+# Collector 0.144+ renamed the exporters: otlphttp -&gt; otlp_http,
+# otlp -&gt; otlp_grpc (the old names still work as deprecated aliases).
+# The batch processor is deprecated (0.167): batch on each exporter instead.
 exporters:
-  prometheusremotewrite:
-    endpoint: "http://prometheus:9090/api/v1/write"
-  otlphttp/loki:
+  # Prometheus 3 native OTLP ingest; start Prometheus with
+  # --web.enable-otlp-receiver. (prometheusremotewrite to
+  # /api/v1/write needs --web.enable-remote-write-receiver)
+  otlp_http/prometheus:
+    endpoint: "http://prometheus:9090/api/v1/otlp"
+    sending_queue:
+      batch:
+        enabled: true
+  otlp_http/loki:
     endpoint: "http://loki:3100/otlp"
-  otlp/tempo:
+    sending_queue:
+      batch:
+        enabled: true
+  otlp_grpc/tempo:
     endpoint: "http://tempo:4317"
     tls:
       insecure: true
+    sending_queue:
+      batch:
+        enabled: true
 
 service:
   pipelines:
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [prometheusremotewrite]
+      processors: [memory_limiter]
+      exporters: [otlp_http/prometheus]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, batch, resource]
-      exporters: [otlphttp/loki]
+      processors: [memory_limiter, resource]
+      exporters: [otlp_http/loki]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlp/tempo]
+      processors: [memory_limiter]
+      exporters: [otlp_grpc/tempo]
             </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 10. Retention & Cost -->
         <!-- ============================================ -->
-        <h2>10. Retention & Cost Optimization</h2>
+        <h2 id="retention-cost-optimization">10. Retention & Cost Optimization</h2>
 
         <div class="diagram">
             <div class="diagram-label">Hot/Warm/Cold Architecture (Elasticsearch)</div>
             <pre>
-  Time:  Today    -7 days     -30 days      -90 days     -1 year
-         |         |            |              |             |
-         v         v            v              v             v
-  +------+---------+            |              |             |
-  |     HOT TIER   |            |              |             |
-  | (SSD, high CPU)|            |              |             |
-  | Recent data    |            |              |             |
-  | Fast queries   |            |              |             |
-  +--------+-------+            |              |             |
-           |                    |              |             |
-           | (ILM rollover     |              |             |
-           |  after 7 days)    |              |             |
-           v                    |              |             |
-  +--------+-------------------+|              |             |
-  |       WARM TIER             |              |              |
-  | (HDD, less CPU)            |              |             |
-  | Read-only, force-merged    |              |             |
-  | Fewer replicas (1 -> 0)    |              |             |
-  +--------+--------------------+              |             |
-           |                                   |             |
-           | (After 30 days)                   |             |
-           v                                   |             |
-  +--------+-----------------------------------+             |
-  |       COLD TIER (or Frozen)                |             |
-  | (Cheapest storage)                         |             |
-  | Searchable snapshots from S3               |             |
-  | Very slow queries (acceptable)             |             |
-  +--------+-------------------------------------+-----------+
-           |                                                 |
-           | (After 1 year)                                  |
-           v                                                 v
-  +--------+-------------------------------------------------+
-  |       DELETE or ARCHIVE to S3 Glacier                     |
-  +----------------------------------------------------------+
+  Age (since rollover):  0 ------- 7 days ------- 30 days ------- 90 days
+
+  +---------------------------+
+  |        HOT TIER           |  SSD, high CPU; receives all writes
+  | Rollover daily (max_age   |  New backing index every 1d
+  | 1d) or at 50GB per shard  |  or 50GB primary shard
+  +-------------+-------------+
+                | min_age 7d
+                v
+  +---------------------------+
+  |        WARM TIER          |  Cheaper disks, less CPU
+  | Shrink, force-merge,      |  Read-only
+  | replicas 1 -&gt; 0           |
+  +-------------+-------------+
+                | min_age 30d
+                v
+  +---------------------------+
+  |        COLD TIER          |  Cheapest disks; slow queries OK
+  | (searchable snapshots on  |  (searchable snapshots need an
+  |  S3 optional)             |   Enterprise licence)
+  +-------------+-------------+
+                | min_age 90d
+                v
+  +---------------------------+
+  |   DELETE (keep snapshots  |
+  |   in S3/Glacier if needed)|
+  +---------------------------+
             </pre>
         </div>
 
@@ -982,19 +1123,13 @@ PUT _ilm/policy/logs-lifecycle
         "actions": {
           "shrink": { "number_of_shards": 1 },
           "forcemerge": { "max_num_segments": 1 },
-          "allocate": {
-            "require": { "data": "warm" },
-            "number_of_replicas": 0
-          },
+          "allocate": { "number_of_replicas": 0 },
           "set_priority": { "priority": 50 }
         }
       },
       "cold": {
         "min_age": "30d",
         "actions": {
-          "allocate": {
-            "require": { "data": "cold" }
-          },
           "set_priority": { "priority": 0 }
         }
       },
@@ -1010,8 +1145,13 @@ PUT _ilm/policy/logs-lifecycle
             </pre>
         </div>
 
+        <div class="card card-info">
+            <h3 id="data-tiers-not-custom-attributes" class="heading-sm">Data tiers, not custom attributes</h3>
+            <p>On clusters that use data tiers (<code>node.roles: [data_hot]</code>, <code>[data_warm]</code>, <code>[data_cold]</code>; Elasticsearch 7.10+), ILM's implicit <code>migrate</code> action moves indices to the matching tier when they enter the warm or cold phase, so the policy needs no <code>allocate.require</code>. The older <code>"require": { "data": "warm" }</code> pattern only works with a custom <code>node.attr.data</code> attribute; on a tiered cluster it leaves shards unassigned. To keep cold data on S3, add a <code>searchable_snapshot</code> action to the cold phase (needs an Enterprise licence).</p>
+        </div>
+
         <div class="card">
-            <h4>Cost Optimization Strategies</h4>
+            <h3 id="cost-optimization-strategies" class="heading-sm">Cost Optimization Strategies</h3>
             <ul>
                 <li><strong>Drop debug logs in prod:</strong> Filter at collector level (save 50-80% volume)</li>
                 <li><strong>Sample verbose logs:</strong> Keep 1/10 of health check logs, all error logs</li>
@@ -1027,52 +1167,52 @@ PUT _ilm/policy/logs-lifecycle
         <!-- ============================================ -->
         <!-- 11. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>11. Interview Q&A</h2>
+        <h2 id="interview-q-a">11. Interview Q&A</h2>
 
         <div class="qa">
-            <div class="q">Q: When would you choose ELK over Loki (or vice versa)?</div>
-            <div class="a"><strong>A:</strong> Choose <strong>ELK when:</strong> (1) Need powerful full-text search across unknown patterns (security/SIEM use cases), (2) Complex log analytics with aggregations and visualizations, (3) Team already has Elastic expertise, (4) Regulatory requirements mandate searchable audit logs. Choose <strong>Loki when:</strong> (1) Already invested in Grafana/Prometheus ecosystem, (2) Cost is a primary concern (Loki is 5-10x cheaper at scale), (3) Logs are well-structured with good labels, (4) K8s-native deployment preferred, (5) Acceptable to query by known labels rather than arbitrary text search. Key insight: Loki trades query flexibility for dramatic cost reduction by not indexing log content.</div>
+            <div class="q">Q1: When would you choose ELK over Loki (or vice versa)?</div>
+            <div class="a"><p>Choose <strong>ELK when:</strong> (1) Need powerful full-text search across unknown patterns (security/SIEM use cases), (2) Complex log analytics with aggregations and visualizations, (3) Team already has Elastic expertise, (4) Regulatory requirements mandate searchable audit logs. Choose <strong>Loki when:</strong> (1) Already invested in Grafana/Prometheus ecosystem, (2) Cost is a primary concern (Loki is 5-10x cheaper at scale), (3) Logs are well-structured with good labels, (4) K8s-native deployment preferred, (5) Acceptable to query by known labels rather than arbitrary text search. Key insight: Loki trades query flexibility for dramatic cost reduction by not indexing log content. If you want the Elasticsearch model under Apache 2.0, OpenSearch is the fork to name.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What are the benefits of structured logging?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Machine-parseable:</strong> No regex/grok needed - JSON fields are immediately queryable, (2) <strong>Consistent schema:</strong> Every log has same fields enabling aggregation (count errors by service), (3) <strong>Correlation:</strong> trace_id field enables linking logs to traces to metrics, (4) <strong>Reduced storage:</strong> Parsers don't need to run on every query (Loki can filter on parsed fields), (5) <strong>Better alerting:</strong> Can alert on specific field values (<code>| json | latency_ms > 1000</code>), (6) <strong>Developer experience:</strong> No need to write grok patterns - just access fields. Trade-off: slightly more work at application level (use a structured logging library).</div>
+            <div class="q">Q2: What are the benefits of structured logging?</div>
+            <div class="a"><p>(1) <strong>Machine-parseable:</strong> No regex/grok needed - JSON fields are immediately queryable, (2) <strong>Consistent schema:</strong> Every log has same fields enabling aggregation (count errors by service), (3) <strong>Correlation:</strong> trace_id field enables linking logs to traces to metrics, (4) <strong>Cheaper queries:</strong> No fragile regex to run on every query; <code>| json</code> extracts fields directly, and fields promoted to labels or structured metadata need no parsing at all, (5) <strong>Better alerting:</strong> Can alert on specific field values (<code>| json | latency_ms > 1000</code>), (6) <strong>Developer experience:</strong> No need to write grok patterns - just access fields. Trade-off: slightly more work at application level (use a structured logging library).</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: DaemonSet vs Sidecar for log collection - when would you use each?</div>
-            <div class="a"><strong>A:</strong> <strong>DaemonSet (default choice):</strong> One collector per node tails <code>/var/log/containers/</code>. Pros: minimal resource overhead (one pod per node vs per application pod), simpler management, no app changes needed. Works when apps write to stdout/stderr. <strong>Sidecar:</strong> Collector container in each pod sharing a volume. Use when: (1) App writes logs to files not stdout (legacy apps), (2) Need per-app custom parsing that varies significantly between apps, (3) Multi-tenant environment where teams need isolated log configs, (4) Need to process logs before they leave the pod (sensitive data scrubbing). Rule: start with DaemonSet, add sidecars only for specific apps that need it.</div>
+            <div class="q">Q3: DaemonSet vs Sidecar for log collection - when would you use each?</div>
+            <div class="a"><p><strong>DaemonSet (default choice):</strong> One collector per node tails <code>/var/log/containers/</code>. Pros: minimal resource overhead (one pod per node vs per application pod), simpler management, no app changes needed. Works when apps write to stdout/stderr. <strong>Sidecar:</strong> Collector container in each pod sharing a volume. Use when: (1) App writes logs to files not stdout (legacy apps), (2) Need per-app custom parsing that varies significantly between apps, (3) Multi-tenant environment where teams need isolated log configs, (4) Need to process logs before they leave the pod (sensitive data scrubbing). Rule: start with DaemonSet, add sidecars only for specific apps that need it.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What log level strategy do you recommend for production?</div>
-            <div class="a"><strong>A:</strong> Production default should be <strong>INFO</strong>. Strategy: (1) INFO for request lifecycle (started, completed), service events (connected, disconnected), business events (order placed), (2) WARN for recoverable issues (retry succeeded, circuit breaker opened, slow dependency), (3) ERROR for failed operations that need investigation (payment failed, data inconsistency), (4) Never DEBUG in production by default. Critical additions: implement <strong>dynamic log levels</strong> (change at runtime via config map or API for debugging), <strong>rate-limit repetitive errors</strong>, and <strong>always include context</strong> (request_id, user_id, trace_id) so a single log line is enough to begin investigation.</div>
+            <div class="q">Q4: What log level strategy do you recommend for production?</div>
+            <div class="a"><p>Production default should be <strong>INFO</strong>. Strategy: (1) INFO for request lifecycle (started, completed), service events (connected, disconnected), business events (order placed), (2) WARN for recoverable issues (retry succeeded, circuit breaker opened, slow dependency), (3) ERROR for failed operations that need investigation (payment failed, data inconsistency), (4) Never DEBUG in production by default. Critical additions: implement <strong>dynamic log levels</strong> (change at runtime via config map or API for debugging), <strong>rate-limit repetitive errors</strong>, and <strong>always include context</strong> (request_id, user_id, trace_id) so a single log line is enough to begin investigation.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How do you implement correlation IDs across microservices?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Generate at ingress:</strong> API gateway/load balancer generates a unique trace_id (or use W3C TraceContext from client), (2) <strong>Propagate via headers:</strong> Every service extracts trace_id from incoming request headers and passes it to downstream calls, (3) <strong>Include in all logs:</strong> Structured logging middleware adds trace_id to every log statement automatically, (4) <strong>Include in metrics:</strong> Use Prometheus exemplars to link metric samples to trace_ids, (5) <strong>Implementation:</strong> Use OpenTelemetry SDK for automatic propagation, or middleware that extracts/injects <code>traceparent</code> header. This enables: searching all logs for one request across all services, linking a metric spike to the specific requests that caused it, viewing end-to-end trace timeline.</div>
+            <div class="q">Q5: How do you implement correlation IDs across microservices?</div>
+            <div class="a"><p>(1) <strong>Generate at ingress:</strong> API gateway/load balancer generates a unique trace_id (or use W3C TraceContext from client), (2) <strong>Propagate via headers:</strong> Every service extracts trace_id from incoming request headers and passes it to downstream calls, (3) <strong>Include in all logs:</strong> Structured logging middleware adds trace_id to every log statement automatically, (4) <strong>Include in metrics:</strong> Use Prometheus exemplars to link metric samples to trace_ids, (5) <strong>Implementation:</strong> Use OpenTelemetry SDK for automatic propagation, or middleware that extracts/injects <code>traceparent</code> header. This enables: searching all logs for one request across all services, linking a metric spike to the specific requests that caused it, viewing end-to-end trace timeline. In Loki 3, store <code>trace_id</code> as structured metadata, never as a label.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How do you determine log retention strategy?</div>
-            <div class="a"><strong>A:</strong> Consider: (1) <strong>Compliance:</strong> Regulatory requirements (PCI: 1 year, SOX: 7 years, GDPR: minimize). These override all other factors. (2) <strong>Cost vs value:</strong> Most debugging happens within 7 days. After 30 days, logs rarely accessed. Use tiered storage. (3) <strong>Environment-based:</strong> Dev: 3 days, Staging: 7 days, Production: 30-90 days hot, 1 year cold/archived. (4) <strong>Log level based:</strong> ERROR logs retained longer (90 days), INFO shorter (14 days), DEBUG never in prod. (5) <strong>Implementation:</strong> Elasticsearch ILM with hot/warm/cold tiers, Loki retention policies per tenant, S3 lifecycle rules for archived data. Always monitor storage costs and log volume growth.</div>
+            <div class="q">Q6: How do you determine log retention strategy?</div>
+            <div class="a"><p>Consider: (1) <strong>Compliance:</strong> Regulatory requirements (PCI: 1 year, SOX: 7 years, GDPR: minimize). These override all other factors. (2) <strong>Cost vs value:</strong> Most debugging happens within 7 days. After 30 days, logs rarely accessed. Use tiered storage. (3) <strong>Environment-based:</strong> Dev: 3 days, Staging: 7 days, Production: 30-90 days hot, 1 year cold/archived. (4) <strong>Log level based:</strong> ERROR logs retained longer (90 days), INFO shorter (14 days), DEBUG never in prod. (5) <strong>Implementation:</strong> Elasticsearch ILM with hot/warm/cold tiers, Loki retention policies per tenant, S3 lifecycle rules for archived data. Always monitor storage costs and log volume growth.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How would you scale Elasticsearch for a high-volume logging cluster?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Separate node roles:</strong> Dedicated master (3, small), hot data (SSD, high CPU), warm data (HDD, large), coordinating (query routing). (2) <strong>Shard sizing:</strong> Target 30-50GB per shard, avoid too many shards (1000s per node causes overhead). Use ILM rollover by size. (3) <strong>Index per day + rollover:</strong> Don't keep growing one index. (4) <strong>Reduce replicas in warm/cold:</strong> 1 replica in hot, 0 in warm (use snapshots for durability). (5) <strong>Tune indexing:</strong> Increase refresh_interval (30s vs 1s), bulk indexing, reduce field mappings. (6) <strong>Memory:</strong> 50% of RAM to JVM heap (max 31GB), rest for filesystem cache. (7) <strong>Horizontal scaling:</strong> Add data nodes for throughput, use cross-cluster search for multi-cluster.</div>
+            <div class="q">Q7: How would you scale Elasticsearch for a high-volume logging cluster?</div>
+            <div class="a"><p>(1) <strong>Separate node roles:</strong> Dedicated master (3, small), hot data (SSD, high CPU), warm data (HDD, large), coordinating (query routing). (2) <strong>Shard sizing:</strong> Target 30-50GB per shard, avoid too many shards (1000s per node causes overhead). Use ILM rollover by size. (3) <strong>Data streams + ILM rollover:</strong> Write to a data stream and let ILM roll over by size and age; daily indices are the legacy pattern. Don't keep growing one index. (4) <strong>Reduce replicas in warm/cold:</strong> 1 replica in hot, 0 in warm (use snapshots for durability). (5) <strong>Tune indexing:</strong> Increase refresh_interval (30s vs 1s), bulk indexing, reduce field mappings. (6) <strong>Memory:</strong> 50% of RAM to JVM heap (max 31GB), rest for filesystem cache. (7) <strong>Horizontal scaling:</strong> Add data nodes for throughput, use cross-cluster search for multi-cluster.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: A team reports they cannot find logs for their pods in Kibana. How do you troubleshoot?</div>
-            <div class="a"><strong>A:</strong> Systematic approach: (1) <strong>Verify pod is logging:</strong> <code>kubectl logs &lt;pod&gt;</code> - confirm stdout has output. (2) <strong>Check log collector:</strong> Is Fluentd/Fluent Bit DaemonSet running on that node? Check its logs for errors. (3) <strong>Check node log files:</strong> <code>/var/log/containers/</code> - are log files being written? (4) <strong>Check collector config:</strong> Is the namespace/label excluded by a filter? Check <code>exclude</code> directives. (5) <strong>Check pipeline:</strong> Are logs reaching Elasticsearch? Check Logstash/Fluentd output metrics for rejected/errored events. (6) <strong>Check ES index:</strong> Is the index pattern in Kibana matching the actual index name? (7) <strong>Check time range:</strong> Is Kibana query time range correct? Timezone mismatch? (8) <strong>Check mapping conflicts:</strong> A field type conflict can cause documents to be rejected.</div>
+            <div class="q">Q8: A team reports they cannot find logs for their pods in Kibana. How do you troubleshoot?</div>
+            <div class="a"><p>Systematic approach: (1) <strong>Verify pod is logging:</strong> <code>kubectl logs &lt;pod&gt;</code> - confirm stdout has output. (2) <strong>Check log collector:</strong> Is Fluentd/Fluent Bit DaemonSet running on that node? Check its logs for errors. (3) <strong>Check node log files:</strong> <code>/var/log/containers/</code> - are log files being written? (4) <strong>Check collector config:</strong> Is the namespace/label excluded by a filter? Check <code>exclude</code> directives. (5) <strong>Check pipeline:</strong> Are logs reaching Elasticsearch? Check Logstash/Fluentd output metrics for rejected/errored events. (6) <strong>Check ES index:</strong> Is the index pattern in Kibana matching the actual index name? (7) <strong>Check time range:</strong> Is Kibana query time range correct? Timezone mismatch? (8) <strong>Check mapping conflicts:</strong> A field type conflict can cause documents to be rejected.</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 12. Scenarios -->
         <!-- ============================================ -->
-        <h2>12. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">12. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1087,9 +1227,9 @@ PUT _ilm/policy/logs-lifecycle
                 <div class="scenario-step"><span class="step-num">3.</span> <span>Check allocation explanation: <code>GET _cluster/allocation/explain</code> - tells WHY shard cannot be allocated</span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Common causes:</strong> (a) Disk full (>85% watermark blocks allocation), (b) Node left cluster, (c) Allocation filtering rules, (d) Too many shards per node</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Disk full fix:</strong> Delete old indices, increase disk, or temporarily raise the watermarks (defaults: low 85%, high 90%, flood_stage 95%), then revert: <code>PUT _cluster/settings {"persistent":{"cluster.routing.allocation.disk.watermark.low":"90%","cluster.routing.allocation.disk.watermark.high":"95%"}}</code></span></div>
-                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Node down fix:</strong> If node returns, shards auto-recover. If node permanently gone, reduce replica count or wait for timeout</span></div>
-                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Force allocate (last resort):</strong> <code>POST _cluster/reroute {"commands":[{"allocate_stale_primary":{"index":"...","shard":0,"node":"...","accept_data_loss":true}}]}</code></span></div>
-                <div class="scenario-step"><span class="step-num">8.</span> <span><strong>Prevention:</strong> Monitor disk usage, set ILM policies, alert on <code>elasticsearch_cluster_health_status{color="red"}</code></span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Node down fix:</strong> If node returns, shards auto-recover. If the node is permanently gone: RED means a <em>primary</em> shard has no copy left, so lowering replicas or waiting does not help (<code>index.unassigned.node_left.delayed_timeout</code> only delays re-allocating replicas, the YELLOW case). Restore the index from a snapshot</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Force allocate (last resort, loses data):</strong> <code>allocate_stale_primary</code> (an out-of-date copy exists) or <code>allocate_empty_primary</code> (no copy; empty shard): <code>POST _cluster/reroute {"commands":[{"allocate_stale_primary":{"index":"...","shard":0,"node":"...","accept_data_loss":true}}]}</code></span></div>
+                <div class="scenario-step"><span class="step-num">8.</span> <span><strong>Prevention:</strong> Monitor disk usage, set ILM policies, alert on <code>elasticsearch_cluster_health_status{color="red"} == 1</code> (the exporter emits a 0/1 series for every colour, so the selector alone always returns a series)</span></div>
             </div>
         </div>
 
@@ -1103,9 +1243,9 @@ PUT _ilm/policy/logs-lifecycle
 
                 <div class="scenario-step"><span class="step-num">1.</span> <span>Check Fluentd logs: <code>kubectl logs -n logging daemonset/fluentd | grep -i "overflow\|error\|retry"</code></span></div>
                 <div class="scenario-step"><span class="step-num">2.</span> <span>Identify bottleneck: Is the output (ES/Loki) slow to ingest? Check output latency metrics</span></div>
-                <div class="scenario-step"><span class="step-num">3.</span> <span>Check buffer status: Fluentd exposes <code>/api/plugins.json</code> - check buffer queue length and retry count</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span>Check buffer status: with the <code>monitor_agent</code> input configured (<code>&lt;source&gt; @type monitor_agent &lt;/source&gt;</code>, port 24220), Fluentd serves <code>/api/plugins.json</code> - check buffer queue length and retry count</span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Immediate fix:</strong> Increase buffer limits: <code>chunk_limit_size 16MB</code>, <code>queue_limit_length 64</code></span></div>
-                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Use file buffer:</strong> Switch from memory buffer to file buffer: <code>@type file</code> with <code>path /var/log/fluentd-buffers/</code></span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Use file buffer:</strong> Switch from memory buffer to file buffer: <code>@type file</code> with <code>path /var/lib/fluentd-buffers/</code> on a hostPath volume</span></div>
                 <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Set overflow_action:</strong> <code>overflow_action block</code> (blocks input, preserves logs) vs <code>drop_oldest_chunk</code> (loses old data)</span></div>
                 <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Scale output:</strong> Increase <code>flush_thread_count</code>, add more ES data nodes, or reduce log volume at source</span></div>
                 <div class="scenario-step"><span class="step-num">8.</span> <span><strong>Long-term:</strong> Add aggregation layer (Fluent Bit -> Fluentd aggregator -> ES), filter unnecessary logs earlier</span></div>
@@ -1126,7 +1266,7 @@ PUT _ilm/policy/logs-lifecycle
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check cardinality: Too many label values (like pod names) creates too many streams. Check <code>/loki/api/v1/series</code></span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span>Increase limits: <code>query_timeout: 5m</code> in Loki config, <code>max_query_length: 720h</code></span></div>
                 <div class="scenario-step"><span class="step-num">6.</span> <span>Check querier resources: Loki queriers need CPU/memory to decompress and scan chunks. Scale horizontally</span></div>
-                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Long-term:</strong> Add better labels at ingestion, use recording rules for frequently-needed log metrics, consider bloom filters (Loki 3.0+)</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Long-term:</strong> Add better labels at ingestion, use recording rules for frequently-needed log metrics, move high-cardinality fields such as <code>trace_id</code> to structured metadata. Bloom filters (Loki 3.0+) are still experimental as of December 2026 and only speed up structured metadata queries at very large scale</span></div>
             </div>
         </div>
 
@@ -1138,8 +1278,8 @@ PUT _ilm/policy/logs-lifecycle
             <div class="scenario-body">
                 <p><strong>Symptoms:</strong> Node disk at 100%, pods evicted with "DiskPressure", kubelet taint applied, new pods cannot schedule.</p>
 
-                <div class="scenario-step"><span class="step-num">1.</span> <span>Identify largest log files: <code>du -sh /var/log/containers/* | sort -rh | head -20</code></span></div>
-                <div class="scenario-step"><span class="step-num">2.</span> <span>Find the culprit pod: File name format is <code>&lt;pod&gt;_&lt;namespace&gt;_&lt;container&gt;-&lt;id&gt;.log</code></span></div>
+                <div class="scenario-step"><span class="step-num">1.</span> <span>Identify largest log files: <code>du -sh /var/log/pods/*/*/ | sort -rh | head -20</code> (<code>/var/log/containers/</code> holds only symlinks, so <code>du</code> there reports almost nothing)</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span>Find the culprit pod: directories are <code>/var/log/pods/&lt;namespace&gt;_&lt;pod&gt;_&lt;uid&gt;/&lt;container&gt;/</code></span></div>
                 <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Immediate fix:</strong> Truncate the log file (not delete - container runtime still has handle): <code>truncate -s 0 /var/log/containers/culprit-pod*.log</code></span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check kubelet config: <code>containerLogMaxSize</code> (default 10Mi) and <code>containerLogMaxFiles</code> (default 5). These defaults (10Mi x 5 per container) apply when unset; tune them down if many containers share a small disk</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Fix the application:</strong> Investigate why it is logging so much. Stack trace in a loop? Debug logging enabled? Infinite retry with logging?</span></div>

@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AWS Organizations &amp; Guardrails - DevOps/SRE Reference</title>
+    <meta name="description" content="AWS multi-account setup: OUs, SCPs, RCPs, declarative policies, Control Tower, IAM Identity Center, data perimeters and safe guardrail rollout.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/aws-organizations.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="AWS Organizations &amp; Guardrails">
+    <meta property="og:description" content="AWS multi-account setup: OUs, SCPs, RCPs, declarative policies, Control Tower, IAM Identity Center, data perimeters and safe guardrail rollout.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/aws-organizations.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">AWS Organizations &amp; Guardrails</span></nav>
+
+        <h1>AWS Organizations &amp; Guardrails</h1>
+        <p class="subtitle">How to split AWS into many accounts, put hard limits on every account with organization policies, and run identity, logging and security from the center without slowing teams down.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: AWS Organizations · Control Tower · IAM Identity Center · AWS CLI 2.x</p>
+
+        <!-- ============================================ -->
+        <!-- 1. Why multiple accounts -->
+        <!-- ============================================ -->
+        <h2 id="why-multiple-accounts">1. Why multiple accounts</h2>
+
+        <p>An AWS account is the strongest isolation boundary AWS gives you. IAM permissions, service quotas, billing and most resources stop at the account edge unless you open a path on purpose. So the default for any company past a handful of engineers is many small accounts grouped into an organization, not one big account with clever IAM. This page assumes you know IAM roles, policies and VPCs; see <a href="aws-cloud.html">AWS Cloud</a> for those.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="what-an-account-boundary-buys-you" class="heading-sm">What an account boundary buys you</h3>
+                <ul>
+                    <li><strong>Blast radius:</strong> a leaked key, a bad <code>terraform destroy</code> or a runaway Lambda only reaches one account.</li>
+                    <li><strong>Security boundary:</strong> nothing in account A can touch account B unless a role trust policy or a resource policy says so.</li>
+                    <li><strong>Billing boundary:</strong> cost per account is exact, with no tag hygiene needed. Tags then split costs inside an account.</li>
+                    <li><strong>Quotas:</strong> most service quotas are per account and per Region, so one team cannot eat another team's EC2 vCPU or Lambda concurrency limit.</li>
+                    <li><strong>Environment isolation:</strong> dev, staging and prod in separate accounts means a dev role cannot reach prod data, by construction.</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h3 id="what-it-costs-you" class="heading-sm">What it costs you</h3>
+                <ul>
+                    <li>Cross-account access needs roles, resource policies and sometimes RAM shares.</li>
+                    <li>Networking between accounts needs Transit Gateway, VPC sharing or PrivateLink.</li>
+                    <li>Every security service has to be turned on everywhere, which is why delegated administrators and Control Tower exist.</li>
+                    <li>Account creation must be automated, or teams will share accounts again.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="recommended-ou-structure">Recommended OU structure</h3>
+        <p>AWS's whitepaper <em>Organizing Your AWS Environment Using Multiple Accounts</em> groups accounts into organizational units (OUs) by function and by the policies they need, not by the company org chart. The names below are the ones the whitepaper uses.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>OU</th>
+                    <th>Group</th>
+                    <th>What goes in it</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Security</strong></td><td>Foundational</td><td>Accounts that run security, governance and compliance tooling for the whole organization: the log archive and security tooling (audit) accounts.</td></tr>
+                <tr><td><strong>Infrastructure</strong></td><td>Foundational</td><td>Shared infrastructure and networking: network hub (Transit Gateway, DNS), shared services.</td></tr>
+                <tr><td><strong>Workloads</strong></td><td>Additional (application)</td><td>Business workloads, prod and non-prod. Usually split into child OUs such as Prod and SDLC so prod gets stricter policies.</td></tr>
+                <tr><td><strong>Sandbox</strong></td><td>Additional (experimental)</td><td>Experiments, with a spending budget and no path to production or internal networks.</td></tr>
+                <tr><td><strong>Exceptions</strong></td><td>Additional (procedural)</td><td>Workloads that need a policy the standard OUs forbid. Small and reviewed often.</td></tr>
+                <tr><td><strong>Transitional</strong></td><td>Additional (procedural)</td><td>Temporary home for accounts joining from an acquisition or migration before they meet your standards.</td></tr>
+                <tr><td><strong>Suspended</strong></td><td>Additional (procedural)</td><td>Accounts that are closed, compromised or under investigation. Gets a deny-almost-everything SCP.</td></tr>
+                <tr><td><strong>Policy Staging</strong></td><td>Additional (procedural)</td><td>Test accounts where new or changed organization policies are tried before they go to real OUs.</td></tr>
+                <tr><td><strong>Individual Business Users</strong></td><td>Advanced</td><td>Accounts for individual people or small business teams.</td></tr>
+                <tr><td><strong>Deployments</strong></td><td>Advanced</td><td>CI/CD accounts that deploy into workload accounts.</td></tr>
+                <tr><td><strong>Business Continuity</strong></td><td>Advanced</td><td>Backup vaults and disaster recovery accounts, isolated from the accounts they protect.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="diagram">
+            <div class="diagram-label">A typical starting layout</div>
+            <pre>
+Root (r-xxxx)  &lt;- management account sits here: billing and org admin only
+ |
+ +-- Security OU
+ |     +-- Log Archive account      (org CloudTrail, Config, VPC flow logs; S3 Object Lock)
+ |     +-- Security Tooling / Audit (delegated admin for GuardDuty, Security Hub CSPM, ...)
+ |
+ +-- Infrastructure OU
+ |     +-- Network account          (Transit Gateway, Route 53 Resolver, egress)
+ |     +-- Shared Services account  (CI runners, artifact registry)
+ |
+ +-- Workloads OU
+ |     +-- Prod OU   -&gt; payments-prod, search-prod, ...
+ |     +-- SDLC OU   -&gt; payments-dev, payments-staging, ...
+ |
+ +-- Sandbox OU      -&gt; one account per engineer or team
+ +-- Policy Staging OU
+ +-- Suspended OU
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 2. Organizations basics -->
+        <!-- ============================================ -->
+        <h2 id="organizations-basics">2. Organizations basics</h2>
+
+        <div class="grid-2">
+            <div class="card">
+                <h3 id="building-blocks" class="heading-sm">Building blocks</h3>
+                <ul>
+                    <li><strong>Management account:</strong> the account that created the organization. It pays the bill and owns the organization. <strong>SCPs and RCPs do not apply to it</strong>, so a guardrail can never protect it. Run no workloads there and give very few people access.</li>
+                    <li><strong>Member accounts:</strong> every other account. Each belongs to exactly one organization at a time.</li>
+                    <li><strong>Root:</strong> the top container. Policies attached to it reach every member account.</li>
+                    <li><strong>OUs:</strong> containers for accounts and other OUs, nested up to five levels under the root. An account sits in exactly one OU (or directly under the root) and inherits every policy above it.</li>
+                    <li><strong>All features vs consolidated billing only:</strong> organization policies (SCPs, RCPs and the rest) need <em>all features</em> enabled.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h3 id="working-with-other-aws-services" class="heading-sm">Working with other AWS services</h3>
+                <ul>
+                    <li><strong>Trusted access:</strong> lets a service (CloudTrail, Config, GuardDuty, IAM Identity Center, ...) create roles and act across all accounts. Enable it with <code>aws organizations enable-aws-service-access --service-principal &lt;service&gt;.amazonaws.com</code>, or through the service's own console, which also sets up what it needs.</li>
+                    <li><strong>Delegated administrator:</strong> a member account (usually Security Tooling) that runs a service's organization-wide features, so people do not need the management account. Registered per service with <code>aws organizations register-delegated-administrator</code> or the service's own API.</li>
+                    <li><strong>Consolidated billing:</strong> one payer for all accounts. Usage is added up for volume pricing tiers, and Reserved Instance and Savings Plans discounts are shared across accounts by default (you can turn sharing off). See <a href="cost-finops.html">Cost &amp; FinOps</a>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="centralized-root-access-for-member-accounts">Centralized root access for member accounts</h3>
+        <p>Every AWS account has a root user that ignores IAM policies. SCPs do restrict a member account's root user, but the password and any root access keys are still long-lived credentials someone has to guard. IAM's <strong>centralized root access</strong> feature (the IAM docs call it "centrally manage root access for member accounts") fixes that. It has two parts:</p>
+        <ul>
+            <li><strong>Root credentials management:</strong> the management account, or the delegated administrator for IAM, can delete root passwords, access keys and signing certificates and deactivate MFA on member accounts. New accounts created in the organization then have no root credentials by default.</li>
+            <li><strong>Privileged root actions in member accounts:</strong> the same admins can run the few tasks that truly need root through short root sessions (<code>sts:AssumeRoot</code>), such as deleting an S3 bucket policy or an SQS queue policy that denies everyone, or allowing password recovery for one account.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">enable-centralized-root-access.sh</span>
+                <span class="tag tag-blue">AWS CLI</span>
+            </div>
+            <pre>
+# Run in the management account
+aws organizations enable-aws-service-access --service-principal iam.amazonaws.com
+aws iam enable-organizations-root-credentials-management
+aws iam enable-organizations-root-sessions
+
+# Optional: let the Security Tooling account run these tasks instead
+aws organizations register-delegated-administrator \
+    --service-principal iam.amazonaws.com \
+    --account-id 111111111111
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 3. Policy types -->
+        <!-- ============================================ -->
+        <h2 id="policy-types">3. Policy types</h2>
+
+        <p>The AWS Organizations docs now sort organization policies into two families. <strong>Authorization policies</strong> (SCPs and RCPs) limit what an API call is allowed to do. <strong>Declarative policies</strong> set how a service is configured, and the service enforces that setting itself. The Amazon EC2 kind launched on 2024-12-01 as "declarative policies for EC2", and the docs now list it as <strong>Amazon EC2 policies</strong>. The other configuration types (tag, backup, AI services opt-out and so on) were long called "management policies" and now sit in the same declarative family.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Policy</th>
+                    <th>Acts on</th>
+                    <th>Grants access?</th>
+                    <th>Typical use</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>SCP</strong> (service control policy)</td><td>IAM users and roles in member accounts, including the member root user</td><td>Never</td><td>"No one in Sandbox can leave the org, use other Regions or turn off CloudTrail."</td></tr>
+                <tr><td><strong>RCP</strong> (resource control policy)</td><td>Resources in member accounts, whoever calls them</td><td>Never</td><td>"No one outside our org can read our S3 buckets or use our KMS keys."</td></tr>
+                <tr><td><strong>Amazon EC2 policy</strong> (declarative)</td><td>EC2 account-level settings</td><td>Not an access policy</td><td>"IMDSv2 by default, VPC Block Public Access on, only approved AMIs."</td></tr>
+                <tr><td><strong>Other declarative policies</strong></td><td>One service's settings each</td><td>Not an access policy</td><td>Tag rules, backup plans, AI data opt-out, Security Hub, Inspector, GuardDuty, S3 and more.</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="service-control-policies-scps">Service control policies (SCPs)</h3>
+        <ul>
+            <li>An SCP sets the <strong>maximum permissions</strong> for IAM users and roles in the accounts below it. It never grants anything: a role still needs an identity policy that allows the action.</li>
+            <li><strong>Inheritance:</strong> for an action to be allowed, an SCP must allow it at <em>every</em> level from the root down to the account. A deny at <em>any</em> level wins. That is why Organizations attaches the AWS managed <code>FullAWSAccess</code> SCP to every root, OU and account: remove it without a replacement and everything below loses all access.</li>
+            <li><strong>Not affected:</strong> the management account, service-linked roles, and principals from outside the organization who reach your resources through a resource-based policy (that last gap is what RCPs close).</li>
+            <li><strong>Full IAM policy language since 2025-09-19:</strong> SCPs can now use conditions in Allow statements, individual resource ARNs, <code>NotAction</code> with Allow, <code>NotResource</code>, and wildcards at the start or middle of action names. <code>Principal</code> and <code>NotPrincipal</code> are still not supported, since the principal is always "whoever is in this account".</li>
+            <li><strong>Size and count:</strong> each SCP is at most 5,120 characters, and up to 5 SCPs can be attached to one root, OU or account. Whitespace counts, so minify large policies.</li>
+        </ul>
+
+        <div class="card card-warning">
+            <strong>Docs mismatch to watch:</strong> the 2025-09-19 announcement says SCPs accept individual resource ARNs, but the SCP syntax page (checked 2026-12-21) still says an Allow statement may only use <code>"Resource": "*"</code>. Deny statements with specific ARNs work in both readings. Test an Allow with ARNs in the Policy Staging OU before you rely on it.
+        </div>
+
+        <h3 id="resource-control-policies-rcps">Resource control policies (RCPs)</h3>
+        <ul>
+            <li>GA on 2024-11-13. An RCP sets the <strong>maximum permissions on resources</strong> in member accounts. It applies to every caller, including principals from other organizations and their root users.</li>
+            <li>Custom RCPs are Deny-only, and <code>Principal</code> must be <code>"*"</code>. The AWS managed <code>RCPFullAWSAccess</code> policy is attached everywhere by default, so enabling RCPs changes nothing until you add your own.</li>
+            <li><strong>Not affected:</strong> resources in the management account, service-linked roles, AWS managed KMS keys, and <code>kms:RetireGrant</code>.</li>
+            <li><strong>Supported services:</strong> RCPs launched with five services (S3, STS, KMS, SQS and Secrets Manager). On 2026-12-21 the RCP page listed 88 services, including DynamoDB, ECR, CloudWatch Logs, SNS, EventBridge, EFS, EBS, Cognito, Backup, CodeArtifact, OpenSearch Serverless and Aurora DSQL. Lambda, RDS, IAM and EC2 instances are <strong>not</strong> on the list, so an RCP cannot protect them. Check the list before you count on an RCP.</li>
+        </ul>
+
+        <h3 id="declarative-policies-amazon-ec2-policies">Declarative policies: Amazon EC2 policies</h3>
+        <ul>
+            <li>Enforced in the service's <strong>control plane</strong>, not at the API: the setting holds even when EC2 adds new APIs, and it also covers service-linked roles.</li>
+            <li>Supported settings: <code>instance_metadata_defaults</code> (IMDSv2 defaults and enforcement), <code>vpc_block_public_access</code>, <code>image_block_public_access</code>, <code>allowed_images_settings</code> (only AMIs from approved providers, names or ages run, with an <code>audit_mode</code>), <code>serial_console_access</code> and <code>snapshot_block_public_access</code>.</li>
+            <li>New accounts inherit the policy when they join. Detaching it rolls each setting back to what it was before.</li>
+            <li>A custom <code>exception_message</code> tells users why the call failed and where to read more.</li>
+            <li>CLI policy type: <code>DECLARATIVE_POLICY_EC2</code>.</li>
+        </ul>
+
+        <h3 id="other-declarative-policies">Other declarative policies</h3>
+        <p>The docs also list Backup, Tag, Chat applications (Amazon Q Developer in chat apps), AI services opt-out, Security Hub, Amazon Inspector, Amazon Bedrock, Upgrade rollout, Amazon S3 and Amazon GuardDuty policies. The CLI <code>--type</code> values are <code>TAG_POLICY</code>, <code>BACKUP_POLICY</code>, <code>AISERVICES_OPT_OUT_POLICY</code>, <code>CHATBOT_POLICY</code>, <code>SECURITYHUB_POLICY</code>, <code>SECURITYHUB_CSPM_POLICY</code>, <code>INSPECTOR_POLICY</code>, <code>UPGRADE_ROLLOUT_POLICY</code>, <code>BEDROCK_POLICY</code>, <code>S3_POLICY</code>, <code>NETWORK_SECURITY_DIRECTOR_POLICY</code> and <code>GUARDDUTY_POLICY</code>. Tag policies are the ones most teams meet first: they standardize tag keys and allowed values, and can block non-compliant tagging on supported resource types.</p>
+
+        <h3 id="how-a-request-is-evaluated">How a request is evaluated</h3>
+        <p>Only identity-based and resource-based policies can <em>allow</em>. Every other policy type can only <em>limit</em>. An explicit Deny anywhere ends the evaluation.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">Policy evaluation for a request to a resource in a member account</div>
+            <pre>
+  Request: role/app in account 111111111111 calls s3:GetObject on a bucket
+     |
+     v
+  [1] Explicit Deny in ANY policy?  (SCP, RCP, identity, resource,
+      permissions boundary, session policy, VPC endpoint policy)
+     |-- yes --&gt;  DENY
+     | no
+     v
+  [2] SCPs on the caller's account path allow it?    (every level, root to account)
+     |-- no  --&gt;  DENY ("no service control policy allows")
+     v
+  [3] RCPs on the resource's account path allow it?  (RCPFullAWSAccess by default)
+     |-- no  --&gt;  DENY
+     v
+  [4] Identity policy OR resource policy allows it?  &lt;-- the ONLY place access is granted
+     |-- no  --&gt;  DENY (implicit)
+     v
+  [5] Permissions boundary (if set) allows it?
+     |-- no  --&gt;  DENY
+     v
+  [6] Session policy (if the session has one) allows it?
+     |-- no  --&gt;  DENY
+     v
+    ALLOW
+
+  SCP, RCP, boundary and session policy = ceilings.  Identity / resource policy = the grant.
+  (Cross-account calls need the identity policy AND the resource policy to allow.)
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 4. Example guardrails -->
+        <!-- ============================================ -->
+        <h2 id="example-guardrails">4. Example guardrails</h2>
+
+        <p>Every policy below is valid JSON (each one was checked with <code>jq</code>), and every condition key appears in the IAM global condition key reference or the EC2 service authorization reference. Replace the example org ID <code>o-exampleorgid</code> and role names with yours. Most guardrails follow one shape: Deny a set of actions, unless the caller is a known admin role, matched with <code>aws:PrincipalArn</code>.</p>
+
+        <h3 id="deny-leaving-the-organization">4.1 Deny leaving the organization</h3>
+        <p>Without this, an admin in a member account could take the account, and its data, out of your organization and out of every guardrail.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">scp-deny-leave-organization.json</span>
+                <span class="tag tag-orange">SCP</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyLeaveOrganization",
+      "Effect": "Deny",
+      "Action": "organizations:LeaveOrganization",
+      "Resource": "*"
+    }
+  ]
+}
+            </pre>
+        </div>
+
+        <h3 id="deny-regions-outside-an-allowlist">4.2 Deny Regions outside an allowlist</h3>
+        <p><code>aws:RequestedRegion</code> is the Region the call is sent to. Global services (IAM, Organizations, Route 53, CloudFront, STS, Support and others) are served from <code>us-east-1</code> or another fixed Region, so they go in <code>NotAction</code> or the policy would break them. This list follows AWS's own sample in the SCP examples repository. If you use Control Tower, prefer its built-in Region deny setting, which already carries the right exceptions for Control Tower's own roles.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">scp-region-allowlist.json</span>
+                <span class="tag tag-orange">SCP</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyOutsideApprovedRegions",
+      "Effect": "Deny",
+      "NotAction": [
+        "a4b:*",
+        "acm:*",
+        "aws-marketplace-management:*",
+        "aws-marketplace:*",
+        "aws-portal:*",
+        "budgets:*",
+        "ce:*",
+        "chime:*",
+        "cloudfront:*",
+        "config:*",
+        "cur:*",
+        "directconnect:*",
+        "ec2:DescribeRegions",
+        "ec2:DescribeTransitGateways",
+        "ec2:DescribeVpnGateways",
+        "fms:*",
+        "globalaccelerator:*",
+        "health:*",
+        "iam:*",
+        "importexport:*",
+        "kms:*",
+        "mobileanalytics:*",
+        "networkmanager:*",
+        "organizations:*",
+        "pricing:*",
+        "route53:*",
+        "route53domains:*",
+        "route53-recovery-cluster:*",
+        "route53-recovery-control-config:*",
+        "route53-recovery-readiness:*",
+        "s3:GetAccountPublic*",
+        "s3:ListAllMyBuckets",
+        "s3:ListMultiRegionAccessPoints",
+        "s3:PutAccountPublic*",
+        "shield:*",
+        "sts:*",
+        "support:*",
+        "trustedadvisor:*",
+        "waf-regional:*",
+        "waf:*",
+        "wafv2:*",
+        "wellarchitected:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": ["eu-west-1", "eu-central-1"]
+        },
+        "ArnNotLike": {
+          "aws:PrincipalArn": [
+            "arn:aws:iam::*:role/OrgBreakGlass",
+            "arn:aws:iam::*:role/AWSControlTowerExecution"
+          ]
+        }
+      }
+    }
+  ]
+}
+            </pre>
+        </div>
+
+        <h3 id="require-imdsv2-on-runinstances">4.3 Require IMDSv2 on RunInstances</h3>
+        <p><code>ec2:MetadataHttpTokens</code> is the EC2 condition key for the instance's metadata token setting. Launches that do not ask for <code>HttpTokens=required</code> fail with <code>UnauthorizedOperation</code>. The policy is scoped to the instance resource, because that is where the key is evaluated. The declarative policy in 4.6 is the stronger, newer way to get the same result.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">scp-require-imdsv2.json</span>
+                <span class="tag tag-orange">SCP</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RequireImdsV2OnLaunch",
+      "Effect": "Deny",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "StringNotEquals": {
+          "ec2:MetadataHttpTokens": "required"
+        }
+      }
+    }
+  ]
+}
+            </pre>
+        </div>
+
+        <h3 id="protect-cloudtrail-guardduty-and-config">4.4 Protect CloudTrail, GuardDuty and Config</h3>
+        <p>An attacker's first move is often to turn off logging. This SCP denies the calls that stop, delete or weaken the three detective services, except for the security team's role and Control Tower's execution role.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">scp-protect-security-services.json</span>
+                <span class="tag tag-orange">SCP</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ProtectSecurityServices",
+      "Effect": "Deny",
+      "Action": [
+        "cloudtrail:StopLogging",
+        "cloudtrail:DeleteTrail",
+        "cloudtrail:UpdateTrail",
+        "cloudtrail:PutEventSelectors",
+        "guardduty:DeleteDetector",
+        "guardduty:UpdateDetector",
+        "guardduty:DisassociateFromAdministratorAccount",
+        "guardduty:DeleteMembers",
+        "guardduty:StopMonitoringMembers",
+        "config:StopConfigurationRecorder",
+        "config:DeleteConfigurationRecorder",
+        "config:DeleteDeliveryChannel",
+        "config:DeleteConfigRule"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": [
+            "arn:aws:iam::*:role/SecurityAdmin",
+            "arn:aws:iam::*:role/AWSControlTowerExecution"
+          ]
+        }
+      }
+    }
+  ]
+}
+            </pre>
+        </div>
+        <p><code>aws:PrincipalArn</code> is the ARN of the role itself, not of the session, so it stays stable whoever assumes the role. With several values in <code>ArnNotLike</code>, the deny applies only when the caller matches none of them.</p>
+
+        <h3 id="rcp-data-perimeter-only-our-organization-s-identities">4.5 RCP data perimeter: only our organization's identities</h3>
+        <p>This RCP is a trimmed version of AWS's <code>identity_perimeter_rcp.json</code> sample. The first statement denies any caller whose <code>aws:PrincipalOrgID</code> is not ours. AWS services acting with their own service principal (CloudTrail writing logs to S3, for example) have no org ID, so <code>aws:PrincipalIsAWSService</code> exempts them. The second statement closes the gap that opens: a service principal may only act for a source inside our org (confused deputy protection).</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">rcp-identity-perimeter.json</span>
+                <span class="tag tag-purple">RCP</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EnforceOrgIdentities",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": [
+        "s3:*",
+        "sqs:*",
+        "kms:*",
+        "secretsmanager:*",
+        "sts:AssumeRole"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEqualsIfExists": {
+          "aws:PrincipalOrgID": "o-exampleorgid",
+          "aws:ResourceTag/dp:exclude:identity": "true"
+        },
+        "BoolIfExists": {
+          "aws:PrincipalIsAWSService": "false"
+        }
+      }
+    },
+    {
+      "Sid": "EnforceConfusedDeputyProtection",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": [
+        "s3:*",
+        "sqs:*",
+        "kms:*",
+        "secretsmanager:*",
+        "sts:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEqualsIfExists": {
+          "aws:SourceOrgID": "o-exampleorgid"
+        },
+        "Null": {
+          "aws:SourceAccount": "false"
+        },
+        "Bool": {
+          "aws:PrincipalIsAWSService": "true"
+        }
+      }
+    }
+  ]
+}
+            </pre>
+        </div>
+        <ul>
+            <li>Keys inside one condition block are ANDed, so the first statement denies only when the caller is outside the org <strong>and</strong> the resource is not tagged <code>dp:exclude:identity=true</code> <strong>and</strong> the caller is not an AWS service principal.</li>
+            <li>The tag is the escape hatch for a bucket that must be shared with a partner. Protect that tag key with an SCP so only the security team can set it.</li>
+            <li>Third parties that assume roles in your accounts (monitoring vendors, CI SaaS) are outside your org. AWS's sample lists their account IDs under <code>aws:PrincipalAccount</code>; add them before attaching, or they break.</li>
+        </ul>
+
+        <h3 id="declarative-policy-imdsv2-everywhere">4.6 Declarative policy: IMDSv2 everywhere</h3>
+        <p>Declarative policies use the Organizations policy syntax with <code>@@assign</code> operators, not IAM JSON. <code>http_tokens: required</code> makes IMDSv2 the default for new launches. <code>http_tokens_enforced: enabled</code> also makes any launch, or change, that would allow IMDSv1 fail. AWS recommends a hop limit of at least 2 when tokens are required, so containers on the instance can still reach the metadata service.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">ec2-policy-imdsv2.json</span>
+                <span class="tag tag-green">Amazon EC2 policy</span>
+            </div>
+            <pre>
+{
+  "ec2_attributes": {
+    "instance_metadata_defaults": {
+      "http_tokens": {
+        "@@assign": "required"
+      },
+      "http_put_response_hop_limit": {
+        "@@assign": "2"
+      },
+      "http_endpoint": {
+        "@@assign": "enabled"
+      },
+      "instance_metadata_tags": {
+        "@@assign": "no_preference"
+      },
+      "http_tokens_enforced": {
+        "@@assign": "enabled"
+      }
+    },
+    "exception_message": {
+      "@@assign": "IMDSv2 is required in this organization. See https://wiki.example.com/imdsv2"
+    }
+  }
+}
+            </pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">attach-policies.sh</span>
+                <span class="tag tag-blue">AWS CLI</span>
+            </div>
+            <pre>
+# Each policy type must be enabled on the root once
+aws organizations enable-policy-type --root-id r-ab12 --policy-type DECLARATIVE_POLICY_EC2
+aws organizations enable-policy-type --root-id r-ab12 --policy-type RESOURCE_CONTROL_POLICY
+
+# Create and attach (attach to the Policy Staging OU first, see section 9)
+aws organizations create-policy \
+    --name ec2-imdsv2-baseline \
+    --type DECLARATIVE_POLICY_EC2 \
+    --description "IMDSv2 required and enforced" \
+    --content file://ec2-policy-imdsv2.json
+
+aws organizations attach-policy --policy-id p-examplepolicyid --target-id ou-ab12-stagingou
+
+# See what is attached to an account, and the effective (merged) declarative policy
+aws organizations list-policies-for-target --target-id 111111111111 --filter SERVICE_CONTROL_POLICY
+aws organizations describe-effective-policy --policy-type DECLARATIVE_POLICY_EC2 --target-id 111111111111
+            </pre>
+        </div>
+        <div class="card card-warning">
+            <strong>Before you enforce IMDSv2:</strong> the EC2 policy syntax docs warn that enforcing IMDSv2 while launch parameters or the AMI still allow IMDSv1 makes those launches fail. Check the <code>MetadataNoToken</code> CloudWatch metric on existing instances, fix launch templates and AMIs, and roll out OU by OU.
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 5. Control Tower -->
+        <!-- ============================================ -->
+        <h2 id="control-tower">5. AWS Control Tower</h2>
+
+        <p>Control Tower is AWS's opinionated setup on top of Organizations. It builds the OU and account layout, turns on logging, applies controls, and gives you an account vending machine. You can build all of this yourself with Organizations and Terraform. Control Tower trades some flexibility for a supported, upgradeable baseline.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="landing-zone" class="heading-sm">Landing zone</h3>
+                <ul>
+                    <li>The <strong>landing zone</strong> is the whole managed environment: the Security OU, at least one additional OU (Sandbox by default), shared accounts, IAM roles, an organization trail and AWS Config in every governed Region.</li>
+                    <li><strong>Log Archive account:</strong> receives CloudTrail and Config logs from every enrolled account.</li>
+                    <li><strong>Audit account:</strong> for the security team: cross-account read and admin roles, and the <code>aws-controltower-AggregateSecurityNotifications</code> SNS topic that collects drift and compliance alerts.</li>
+                    <li>Landing zones are versioned. Upgrading is your job, and from landing zone version 4.0 mandatory controls are no longer applied by default.</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h3 id="controls-formerly-guardrails" class="heading-sm">Controls (formerly "guardrails")</h3>
+                <ul>
+                    <li><strong>Preventive:</strong> stop the action. Built from SCPs, RCPs and declarative policies.</li>
+                    <li><strong>Detective:</strong> find violations after the fact. Built from AWS Config rules (Security Hub CSPM controls are Config rules too).</li>
+                    <li><strong>Proactive:</strong> block a non-compliant resource before CloudFormation creates it. Built from CloudFormation hooks.</li>
+                    <li>Guidance levels: <strong>mandatory</strong> (protect Control Tower's own resources), <strong>strongly recommended</strong> and <strong>elective</strong>.</li>
+                    <li>Controls are enabled per OU and apply to every enrolled account in it.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="creating-and-enrolling-accounts">Creating and enrolling accounts</h3>
+        <ul>
+            <li><strong>Account Factory:</strong> a Service Catalog product that creates an account in a chosen OU, applies the baseline and controls, and can assign an IAM Identity Center user. New accounts get their default VPC removed and a Control Tower VPC created (configurable).</li>
+            <li><strong>Account Factory for Terraform (AFT):</strong> a GitOps pipeline. You commit an account request to the <code>aft-account-request</code> repository; AFT creates the account through Account Factory, then runs global and per-account Terraform customizations. AFT lives in its own <em>AFT management account</em>, separate from the Control Tower management account, and works with CodeCommit or other Git hosts through AWS CodeConnections, using HCP Terraform, Terraform Enterprise or Terraform Community Edition. See scenario 3 and <a href="../devops/terraform.html">Terraform</a>.</li>
+            <li><strong>Enrolling existing accounts:</strong> the account must be in the same organization, in an OU that is not registered yet (or you register the whole OU, which enrolls every account in it). It must have the <code>AWSControlTowerExecution</code> role trusting the management account, and it must have no existing AWS Config recorder or delivery channel. Enrollment does not touch existing VPCs. Delete an existing account-level CloudTrail trail first, or you pay for duplicate logging.</li>
+        </ul>
+
+        <h3 id="drift">Drift</h3>
+        <p>Drift is any change made outside Control Tower to resources it manages. Control Tower scans its managed SCPs, RCPs and declarative policies daily (their names start with <code>aws-guardrails</code>) and sends drift to the Audit account's SNS topic, once per drift issue.</p>
+        <table>
+            <thead>
+                <tr><th>Drift</th><th>Example</th><th>Fix</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Account moved between OUs</td><td>Someone moves an account with the Organizations console</td><td>Move it back, or re-register the OU / update the account. SCP and Config controls from the old OU must be removed by hand.</td></tr>
+                <tr><td>Account removed from organization</td><td>Account leaves or is closed outside Control Tower</td><td>Resolve in Control Tower</td></tr>
+                <tr><td>Policy drift</td><td>A managed SCP is edited or detached from an OU</td><td>Re-register the OU or reset the control</td></tr>
+                <tr><td>Shared account moved</td><td>Log Archive moved out of the Security OU</td><td>Update the landing zone</td></tr>
+                <tr><td>Landing zone drift</td><td>Security OU deleted, or <code>AWSControlTowerAdmin</code> role deleted</td><td>Reset the landing zone (nothing else works until you do)</td></tr>
+            </tbody>
+        </table>
+        <div class="card card-warning">
+            While the landing zone is in drift, the <strong>Enroll account</strong> feature does not work. Teams that click around in the Organizations console are the usual cause. Make Control Tower, or your pipeline, the only way OUs and accounts change.
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 6. IAM Identity Center -->
+        <!-- ============================================ -->
+        <h2 id="identity-center">6. IAM Identity Center</h2>
+
+        <p>IAM Identity Center (formerly AWS SSO) is how people sign in to many accounts. A user signs in once, picks an account and a role, and gets temporary credentials. With it in place there is no reason for long-lived IAM users or access keys for humans.</p>
+
+        <div class="grid-2">
+            <div class="card">
+                <h3 id="concepts" class="heading-sm">Concepts</h3>
+                <ul>
+                    <li><strong>Identity source:</strong> the Identity Center directory, Active Directory, or an <strong>external IdP</strong> such as Okta or Microsoft Entra ID.</li>
+                    <li><strong>Permission set:</strong> a template of policies (AWS managed, customer managed by name, inline, plus an optional permissions boundary) and a session length, 1 hour by default and up to 12 hours.</li>
+                    <li><strong>Assignment:</strong> group (or user) + permission set + account. Identity Center then creates a role named <code>AWSReservedSSO_&lt;PermissionSet&gt;_&lt;id&gt;</code> in that account. Do not edit those roles by hand.</li>
+                    <li><strong>Delegated administration:</strong> run Identity Center from a member account so admins stay out of the management account.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h3 id="external-idp-saml-plus-scim" class="heading-sm">External IdP: SAML plus SCIM</h3>
+                <ul>
+                    <li><strong>SAML 2.0</strong> handles sign-in: the IdP authenticates the user (with its MFA and conditional access) and sends an assertion to Identity Center.</li>
+                    <li><strong>SCIM</strong> handles provisioning: the IdP creates, updates and removes users and groups in Identity Center automatically. Without SCIM, a person removed in Okta or Entra ID can stay in Identity Center.</li>
+                    <li>Assign <strong>groups</strong>, never individuals: joiners and leavers are then handled in the IdP alone.</li>
+                    <li>The SCIM access token has a fixed lifetime. Put its rotation on a calendar.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="attribute-based-access-control-abac">Attribute-based access control (ABAC)</h3>
+        <p>Instead of one permission set per team, pass user attributes (team, cost center, project) into the session as tags and compare them with resource tags. Attributes come from the identity store (for example <code>${path:enterprise.costCenter}</code>) or from the IdP in the SAML assertion as <code>https://aws.amazon.com/SAML/Attributes/AccessControl:CostCenter</code>. In a policy they appear as <code>aws:PrincipalTag/CostCenter</code>:</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">permission-set-abac-inline.json</span>
+                <span class="tag tag-blue">IAM</span>
+            </div>
+            <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManageOwnCostCenterInstances",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:StartInstances",
+        "ec2:StopInstances",
+        "ec2:RebootInstances"
+      ],
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/CostCenter": "${aws:PrincipalTag/CostCenter}"
+        }
+      }
+    }
+  ]
+}
+            </pre>
+        </div>
+
+        <h3 id="short-lived-cli-credentials">Short-lived CLI credentials</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">terminal</span>
+                <span class="tag tag-blue">AWS CLI 2.x</span>
+            </div>
+            <pre>
+# One-time setup: asks for the start URL, SSO Region, account and role
+aws configure sso
+#   SSO session name: my-sso
+#   SSO start URL:    https://my-sso-portal.awsapps.com/start
+#   SSO region:       us-east-1
+#   SSO registration scopes: sso:account:access
+
+# ~/.aws/config it writes:
+# [profile payments-dev]
+# sso_session = my-sso
+# sso_account_id = 123456789011
+# sso_role_name = Developer
+# region = eu-west-1
+#
+# [sso-session my-sso]
+# sso_region = us-east-1
+# sso_start_url = https://my-sso-portal.awsapps.com/start
+# sso_registration_scopes = sso:account:access
+
+# Daily use: browser sign-in, then the CLI refreshes role credentials by itself
+aws sso login --sso-session my-sso
+aws sts get-caller-identity --profile payments-dev
+aws s3 ls --profile payments-dev
+
+# Headless box (no browser on this machine): device code flow
+aws sso login --profile payments-dev --use-device-code
+
+aws sso logout
+            </pre>
+        </div>
+        <ul>
+            <li>Since AWS CLI 2.22.0 the default sign-in flow is PKCE, which must finish in a browser on the same machine. Use <code>--use-device-code</code> on remote hosts.</li>
+            <li>The SSO token is cached under <code>~/.aws/sso/cache</code>. While it is valid, the CLI renews expired role credentials automatically. When the token itself expires, run <code>aws sso login</code> again.</li>
+            <li>SDKs and Terraform's AWS provider read the same <code>sso-session</code> profiles, so no access keys are needed on laptops.</li>
+            <li>For machines, use roles: IAM roles for EC2 and Lambda, EKS Pod Identity or IRSA in Kubernetes (see <a href="../kubernetes-core/security.html">Kubernetes Security</a>), and OIDC federation for CI systems such as GitHub Actions.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 7. Central security and logging -->
+        <!-- ============================================ -->
+        <h2 id="central-security">7. Central security and logging</h2>
+
+        <p>The pattern is the same for every service: enable trusted access, make the Security Tooling (Audit) account the delegated administrator, auto-enable for new accounts, and send the evidence to the Log Archive account. AWS recommends using the same delegated administrator for all security services, and not using the management account for it.</p>
+
+        <table>
+            <thead>
+                <tr><th>Service</th><th>Organization feature</th><th>Where it is run</th><th>Watch out for</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>CloudTrail</strong></td><td>Organization trail: logs every account, new accounts join automatically. Member accounts can see the trail but cannot stop, change or delete it.</td><td>Management account or CloudTrail delegated admin; bucket in Log Archive</td><td>Log files are stored under <code>AWSLogs/&lt;org-id&gt;/&lt;account-id&gt;/</code>. Log all Regions.</td></tr>
+                <tr><td><strong>AWS Config</strong></td><td>Recorder in every account and Region, plus an organization <strong>aggregator</strong> that collects configuration and compliance in one place</td><td>Aggregator in the Config delegated admin (Security Tooling)</td><td>Recording cost grows with change volume. Control Tower sets up recorders for enrolled accounts.</td></tr>
+                <tr><td><strong>GuardDuty</strong></td><td>Delegated admin manages all accounts, with auto-enable for new members</td><td>Security Tooling</td><td>Per Region: repeat for every Region you use, including unused ones (attackers like them).</td></tr>
+                <tr><td><strong>Security Hub CSPM</strong></td><td>Delegated admin, central configuration of standards and controls, aggregated findings</td><td>Security Tooling</td><td>The docs now name this service AWS Security Hub CSPM. The delegated admin is set per Region unless you use central configuration.</td></tr>
+                <tr><td><strong>IAM Access Analyzer</strong></td><td>Analyzers with the organization as zone of trust: <strong>external access</strong> (resources shared outside the org), <strong>internal access</strong> (who inside can reach chosen critical resources), <strong>unused access</strong> (unused roles, keys, passwords, services and actions)</td><td>Security Tooling as delegated admin</td><td>External access analyzers are per Region. Unused and internal access analysis are paid per analyzer.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">central-security.sh</span>
+                <span class="tag tag-blue">AWS CLI</span>
+            </div>
+            <pre>
+SEC=222233334444   # Security Tooling account
+
+# From the management account: hand services to the Security Tooling account
+aws guardduty enable-organization-admin-account --admin-account-id $SEC --region eu-west-1
+aws securityhub enable-organization-admin-account --admin-account-id $SEC --region eu-west-1
+aws organizations register-delegated-administrator --account-id $SEC --service-principal access-analyzer.amazonaws.com
+aws organizations register-delegated-administrator --account-id $SEC --service-principal config.amazonaws.com
+
+# From the Security Tooling account
+aws guardduty update-organization-configuration \
+    --detector-id 12abc34d567e8fa901bc2d34eexample \
+    --auto-enable-organization-members ALL --region eu-west-1
+
+aws configservice put-configuration-aggregator \
+    --configuration-aggregator-name org-aggregator \
+    --organization-aggregation-source "RoleArn=arn:aws:iam::222233334444:role/ConfigAggregatorRole,AllAwsRegions=true"
+
+aws accessanalyzer create-analyzer --analyzer-name org-external --type ORGANIZATION
+aws accessanalyzer create-analyzer --analyzer-name org-unused --type ORGANIZATION_UNUSED_ACCESS \
+    --configuration '{"unusedAccess": {"unusedAccessAge": 90}}'
+            </pre>
+        </div>
+
+        <h3 id="log-archive-with-s3-object-lock">Log Archive with S3 Object Lock</h3>
+        <ul>
+            <li>Put CloudTrail, Config, VPC flow logs and load balancer logs in buckets in the Log Archive account. Only a few roles may read them, and almost nobody may write anything except the log services.</li>
+            <li>Turn on <strong>S3 Object Lock</strong> (it needs versioning) with a default retention period. In <strong>compliance mode</strong> no one, including the root user, can delete or overwrite a locked object version or shorten its retention. <strong>Governance mode</strong> lets holders of <code>s3:BypassGovernanceRetention</code> override it, so it is weaker.</li>
+            <li>Encrypt with a KMS key owned by the Log Archive account, and deny <code>kms:ScheduleKeyDeletion</code> on it with an SCP.</li>
+            <li>CloudTrail log file integrity validation adds signed digest files, so you can prove later that logs were not altered.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 8. Data perimeters -->
+        <!-- ============================================ -->
+        <h2 id="data-perimeters">8. Data perimeters</h2>
+
+        <p>A data perimeter is a set of coarse, always-on rules that say: only <strong>trusted identities</strong> may access <strong>trusted resources</strong> from <strong>expected networks</strong>. It does not replace least-privilege IAM. It is the backstop for when an IAM policy or bucket policy is wrong, or when credentials are stolen and used from outside.</p>
+
+        <table>
+            <thead>
+                <tr><th>Perimeter</th><th>Goal</th><th>Main tool</th><th>Key condition keys</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Identity</strong></td><td>Only my org's identities (and AWS services acting for me) can access my resources</td><td>RCPs, resource policies</td><td><code>aws:PrincipalOrgID</code>, <code>aws:PrincipalIsAWSService</code>, <code>aws:SourceOrgID</code></td></tr>
+                <tr><td><strong>Resource</strong></td><td>My identities can only access resources owned by my org (no copying data into an attacker's bucket)</td><td>SCPs, VPC endpoint policies</td><td><code>aws:ResourceOrgID</code></td></tr>
+                <tr><td><strong>Network</strong></td><td>My resources are only reached from my VPCs or office ranges, and my identities only act from there</td><td>RCPs and SCPs, VPC endpoint policies</td><td><code>aws:SourceVpc</code>, <code>aws:SourceVpce</code>, <code>aws:SourceIp</code>, <code>aws:ViaAWSService</code></td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="how-scps-and-rcps-split-the-work">How SCPs and RCPs split the work</h3>
+        <div class="grid-2">
+            <div class="card card-success">
+                <h4>SCPs: about my principals</h4>
+                <ul>
+                    <li>"My roles may only call resources whose <code>aws:ResourceOrgID</code> is ours", which stops exfiltration to an outside bucket.</li>
+                    <li>"My roles may only act from my VPCs or corporate IPs", which makes stolen keys useless from the internet.</li>
+                    <li>They do nothing about outsiders calling my resources.</li>
+                </ul>
+            </div>
+            <div class="card card-success">
+                <h4>RCPs: about my resources</h4>
+                <ul>
+                    <li>"My buckets, keys, queues and secrets only accept callers whose <code>aws:PrincipalOrgID</code> is ours" (section 4.5).</li>
+                    <li>"My resources only accept calls from my networks."</li>
+                    <li>This used to need the same condition in every bucket and key policy. One RCP now covers every account below it, on supported services only.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="vpc-endpoint-policies">VPC endpoint policies</h3>
+        <p>Each gateway or interface endpoint can carry a policy that limits what passes through it. A typical S3 gateway endpoint policy allows only principals in your org (<code>aws:PrincipalOrgID</code>) to reach buckets in your org (<code>aws:ResourceOrgID</code>), plus the AWS-owned buckets your instances need (Amazon Linux repositories, for example). That stops an instance from pushing data to an outside bucket, even with outside credentials.</p>
+
+        <div class="card card-warning">
+            <h4>Traps that break production</h4>
+            <ul>
+                <li><code>aws:SourceVpc</code> and <code>aws:SourceVpce</code> exist only when the call came through a VPC endpoint. When an AWS service calls another service for you (for example, CloudFormation creating a bucket), the network context is removed. Network deny statements need an exception such as <code>"BoolIfExists": {"aws:ViaAWSService": "false"}</code>, or service-to-service calls fail.</li>
+                <li><code>aws:PrincipalOrgID</code> is missing for AWS service principals, so an identity perimeter without the <code>aws:PrincipalIsAWSService</code> exception blocks CloudTrail, Config and ELB from writing logs.</li>
+                <li><code>aws:ResourceOrgID</code> is absent for resources that are not owned by an account (some AWS-owned resources), so resource perimeters need <code>IfExists</code> operators or explicit exceptions.</li>
+                <li>Org ID, resource org ID and VPC endpoint keys are on IAM's list of "sensitive" keys: never use wildcards in their values.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 9. Rolling out guardrails safely -->
+        <!-- ============================================ -->
+        <h2 id="rollout">9. Rolling out guardrails safely</h2>
+
+        <p>An SCP attached to the root affects every member account at once, and there is no dry-run mode. One missing exception can stop every deployment in the company. Treat organization policies like production code.</p>
+
+        <div class="point">
+            <div class="point-num">1</div>
+            <div class="point-content">
+                <div class="point-title">Keep policies in Git and review them</div>
+                <p>Store every policy as a file, lint it (IAM Access Analyzer <code>validate-policy</code> accepts <code>--policy-type SERVICE_CONTROL_POLICY</code> and <code>RESOURCE_CONTROL_POLICY</code>), and apply it from a pipeline with Terraform's <code>aws_organizations_policy</code> and <code>aws_organizations_policy_attachment</code>. No console edits.</p>
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">2</div>
+            <div class="point-content">
+                <div class="point-title">Attach to the Policy Staging OU first</div>
+                <p>The whitepaper's Policy Staging OU holds test accounts that look like real workload accounts. Attach the new policy there, run your real deployment pipelines and smoke tests against those accounts, and watch for AccessDenied.</p>
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">3</div>
+            <div class="point-content">
+                <div class="point-title">Find out who would have been blocked</div>
+                <p>Before attaching, search CloudTrail (the org trail, in Athena or CloudTrail Lake) for recent calls that match the new deny: the actions, the Regions, the principals. Each match is a team to talk to or an exception to add.</p>
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">4</div>
+            <div class="point-content">
+                <div class="point-title">Roll out widest-blast-radius last</div>
+                <p>Sandbox OU, then SDLC, then Prod, then the root. Leave a day or a release cycle between steps. Keep the change small enough to detach quickly.</p>
+            </div>
+        </div>
+
+        <h3 id="reading-accessdenied-in-cloudtrail">Reading AccessDenied in CloudTrail</h3>
+        <p>For most services, the error message names the type of policy that denied the call. It says "explicit deny" when a Deny matched and "no ... policy allows" when nothing allowed it. It often includes the policy ARN:</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">errorMessage examples</span>
+                <span class="tag tag-red">AccessDenied</span>
+            </div>
+            <pre>
+User: arn:aws:sts::123456789012:assumed-role/Developer/jane is not authorized to perform:
+codecommit:ListRepositories with an explicit deny in a service control policy:
+arn:aws:organizations::777788889999:policy/o-exampleorgid/service_control_policy/p-examplepolicyid123
+
+User: arn:aws:iam::123456789012:user/John is not authorized to perform: codecommit:ListRepositories
+because no service control policy allows the codecommit:ListRepositories action
+
+User: arn:aws:iam::123456789012:user/John is not authorized to perform: secretsmanager:GetSecretValue
+on resource: arn:aws:secretsmanager:us-east-1:123456789012:secret:*
+with an explicit deny in a resource control policy
+
+... because no permissions boundary allows ...
+... with an explicit deny in a session policy ...
+... because no VPC endpoint policy allows ...
+            </pre>
+        </div>
+        <ul>
+            <li>"No service control policy allows" usually means someone detached or replaced <code>FullAWSAccess</code> at some level, or an allow-list SCP does not list the service.</li>
+            <li>Not every service uses this format. EC2 returns <code>UnauthorizedOperation</code> with an encoded message: decode it with <code>aws sts decode-authorization-message --encoded-message ...</code> (needs <code>sts:DecodeAuthorizationMessage</code>).</li>
+            <li>In CloudTrail, filter on <code>errorCode</code> of <code>AccessDenied</code>, <code>AccessDeniedException</code> or <code>Client.UnauthorizedOperation</code> and read <code>errorMessage</code>.</li>
+        </ul>
+
+        <h3 id="limits-of-the-iam-policy-simulator">Limits of the IAM policy simulator</h3>
+        <ul>
+            <li>It evaluates SCPs, including condition keys and resource scoping in Deny statements, but it does <strong>not</strong> support RCPs.</li>
+            <li>It tells you whether an SCP allowed or denied, but not which SCP statement matched.</li>
+            <li>In the console you cannot set values for condition keys that appear only in an SCP. Use the CLI (<code>aws iam simulate-principal-policy --context-entries ...</code>).</li>
+            <li>Results can differ from real behavior for VPC endpoint policies, role chaining and multiple resource policies. AWS's own advice: confirm against your live environment. That is what the Policy Staging OU is for.</li>
+        </ul>
+
+        <h3 id="break-glass-access">Break-glass access</h3>
+        <ul>
+            <li>Exempt one break-glass role (by <code>aws:PrincipalArn</code>) from your SCPs, so a bad policy can be fixed from inside an account if needed. Alert on every use of that role.</li>
+            <li>The real escape hatch is the management account: SCPs never apply to it, so it can always detach a broken policy. Protect it with hardware MFA, a tiny admin group, and a written procedure that is tested at least once a year.</li>
+            <li>Keep a pre-written runbook: <code>aws organizations detach-policy --policy-id p-... --target-id r-...</code>, plus who is allowed to run it.</li>
+            <li>Plan for Identity Center being unavailable (an IdP outage, or a broken SAML certificate): keep one emergency access path that does not depend on the IdP, stored and audited like any secret (see <a href="../devops/secrets-management.html">Secrets Management</a>).</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 10. Other clouds -->
+        <!-- ============================================ -->
+        <h2 id="other-clouds">10. Other clouds</h2>
+
+        <p>All three clouds use the same idea: a hierarchy of containers, with policies set high up and inherited downward. They differ in which policies can limit access and which only control configuration.</p>
+
+        <table>
+            <thead>
+                <tr><th>Concept</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Top of the hierarchy</td><td>Organization (root), owned by the management account</td><td>Organization resource (tied to a Cloud Identity or Workspace domain)</td><td>Tenant root group (root management group, same ID as the Entra tenant)</td></tr>
+                <tr><td>Grouping layer</td><td>OUs, up to 5 levels</td><td>Folders, nested</td><td>Management groups, up to 6 levels (not counting the root and subscription levels)</td></tr>
+                <tr><td>Isolation and billing unit</td><td>Account</td><td>Project</td><td>Subscription (holding resource groups)</td></tr>
+                <tr><td>Limit what principals can do</td><td>SCPs (deny or allow-list ceilings)</td><td>IAM deny policies; principal access boundary policies</td><td>Azure RBAC at management group scope; deny assignments (created by Azure, for example by deployment stacks, not written directly)</td></tr>
+                <tr><td>Control how resources are configured</td><td>Declarative policies (Amazon EC2, tag, backup, ...); Control Tower proactive controls</td><td>Organization policies: managed (list or boolean) and custom constraints</td><td>Azure Policy (effects such as deny, audit, modify, deployIfNotExists)</td></tr>
+                <tr><td>Limit access to resources from outside</td><td>RCPs</td><td>VPC Service Controls perimeters; the domain restricted sharing constraint</td><td>Private endpoints and network rules; Azure Policy to enforce them</td></tr>
+                <tr><td>Test before enforcing</td><td>No dry run: Policy Staging OU</td><td>Dry-run mode on organization policies (violations logged, not blocked)</td><td>Audit effect, or enforcementMode set to DoNotEnforce</td></tr>
+                <tr><td>Landing zone accelerator</td><td>Control Tower</td><td>Google Cloud setup checklist / security foundations blueprint</td><td>Azure landing zones (Cloud Adoption Framework)</td></tr>
+            </tbody>
+        </table>
+        <p>The big difference: an SCP is an access ceiling on API calls. Google Cloud organization policies and Azure Policy mostly govern <em>what configuration is allowed</em> ("no public IPs", "only these Regions"), which is closer to AWS declarative policies and Control Tower proactive controls. Google's own docs put it this way: IAM is about <em>who</em>, organization policy is about <em>what</em>.</p>
+
+        <!-- ============================================ -->
+        <!-- 11. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">11. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">1.</span>
+                <span class="title">After an SCP change, a team cannot launch EC2</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> the platform team attached a new SCP to the Workloads OU yesterday. Today the payments team's Auto Scaling group cannot launch instances and their pipeline fails with <code>UnauthorizedOperation</code> on <code>RunInstances</code>. Their IAM role has not changed.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Get the exact error. EC2 returns an encoded message, so decode it to see the action, the resource and the condition values in the request:</span>
+                </div>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">trace-deny.sh</span>
+                        <span class="tag tag-blue">AWS CLI</span>
+                    </div>
+                    <pre>
+aws sts decode-authorization-message --encoded-message "$MSG" \
+    --query DecodedMessage --output text | jq .
+
+# Or find it in CloudTrail (the org trail, or this account's event history)
+aws cloudtrail lookup-events \
+    --lookup-attributes AttributeKey=EventName,AttributeValue=RunInstances \
+    --max-results 20 --query 'Events[].CloudTrailEvent' --output text \
+  | jq -r 'select(.errorCode != null) | [.eventTime, .errorCode, .userIdentity.arn] | @tsv'
+                    </pre>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>The identity policy allows <code>ec2:RunInstances</code>, so look at the ceilings. List every SCP on the account's path, from the account up to the root:</span>
+                </div>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">list-scps-on-path.sh</span>
+                        <span class="tag tag-blue">AWS CLI</span>
+                    </div>
+                    <pre>
+ACCT=111111111111
+aws organizations list-parents --child-id $ACCT            # -> ou-ab12-prod1234
+aws organizations list-parents --child-id ou-ab12-prod1234 # -> ou-ab12-workload, then r-ab12
+
+for T in $ACCT ou-ab12-prod1234 ou-ab12-workload r-ab12; do
+  echo "== $T"
+  aws organizations list-policies-for-target --target-id $T \
+      --filter SERVICE_CONTROL_POLICY --query 'Policies[].[Id,Name]' --output text
+done
+
+aws organizations describe-policy --policy-id p-newpolicy1 \
+    --query Policy.Content --output text | jq .
+                    </pre>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Compare the new SCP's conditions with the decoded request. In this case the new SCP is the IMDSv2 guardrail from 4.3, and the team's launch template has no <code>MetadataOptions</code>, so the request carries <code>ec2:MetadataHttpTokens = optional</code>. Other common causes: a Region allowlist that misses the team's Region, an "encrypted EBS only" condition, or a tag requirement that the Auto Scaling group does not apply at launch.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Unblock: fix the launch template (<code>HttpTokens=required</code>, hop limit 2), or, if many teams are hit, detach the SCP from the OU while they fix it. Do not add a permanent exception for one team.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Prevent: this should have shown up in the Policy Staging OU and in a CloudTrail search for RunInstances calls without IMDSv2. Add both to the rollout checklist, and consider the Amazon EC2 declarative policy, which sets IMDSv2 as the account default so templates without <code>MetadataOptions</code> still work.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">2.</span>
+                <span class="title">Contain a compromised member account fast</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> GuardDuty in the Security Tooling account reports crypto-mining instances and IAM calls from an unknown IP in account <code>333344445555</code> (a dev account). You need to stop the attacker in minutes, without destroying evidence.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>From the management account (which SCPs cannot lock out), attach a quarantine SCP to the account, or move it to the Suspended OU where that SCP is already attached. SCPs are checked on every request, so this also blocks temporary credentials the attacker already holds:</span>
+                </div>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">scp-quarantine.json</span>
+                        <span class="tag tag-orange">SCP</span>
+                    </div>
+                    <pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "QuarantineAllButIncidentResponse",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": "arn:aws:iam::*:role/IncidentResponse"
+        }
+      }
+    }
+  ]
+}
+                    </pre>
+                </div>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">quarantine.sh</span>
+                        <span class="tag tag-blue">AWS CLI</span>
+                    </div>
+                    <pre>
+aws organizations attach-policy --policy-id p-quarantine1 --target-id 333344445555
+# or move it to the Suspended OU
+aws organizations move-account --account-id 333344445555 \
+    --source-parent-id ou-ab12-sdlc1234 --destination-parent-id ou-ab12-suspend1
+                    </pre>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>Know what the SCP does <strong>not</strong> stop: service-linked roles, and outside principals that reach the account's resources through resource policies (a bucket policy the attacker added). Attach a matching deny-all RCP for supported services, and use IAM Access Analyzer external access findings to list what is shared outside.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Using the <code>IncidentResponse</code> role: deactivate the leaked access keys, revoke active role sessions (IAM's "Revoke active sessions" adds a deny on tokens issued before now), and snapshot the instances' EBS volumes before you stop them.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>With centralized root access, delete the account's root credentials so the attacker cannot reset the root password through a compromised mailbox.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Investigate from the Log Archive account: the org trail could not be turned off from inside the account (section 4.4), and Object Lock means the attacker could not delete it. Find the first malicious call, the initial access key, and anything created for persistence (new users, roles, Lambda functions, other Regions).</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">6.</span>
+                    <span>When the account is clean (or rebuilt), detach the quarantine policy and move it back. Write the incident review: how the key leaked, and which guardrail would have stopped it.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">3.</span>
+                <span class="title">Create a new account with guardrails through Account Factory</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Request:</strong> the search team needs a new production account with the same guardrails, logging, SSO access and network setup as every other prod account, without a ticket to the platform team for each step.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>The team opens a pull request in the <code>aft-account-request</code> repository. The fields under <code>control_tower_parameters</code> are the ones Account Factory needs. For a nested OU, give the name with its ID.</span>
+                </div>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">aft-account-request/terraform/search-prod.tf</span>
+                        <span class="tag tag-purple">Terraform</span>
+                    </div>
+                    <pre>
+module "search_prod" {
+  source = "./modules/aft-account-request"
+
+  control_tower_parameters = {
+    AccountEmail              = "aws+search-prod@example.com"
+    AccountName               = "search-prod"
+    ManagedOrganizationalUnit = "Prod (ou-ab12-prod1234)"
+    SSOUserEmail              = "platform-admins@example.com"
+    SSOUserFirstName          = "Platform"
+    SSOUserLastName           = "Admins"
+  }
+
+  account_tags = {
+    "team"        = "search"
+    "environment" = "prod"
+    "cost-center" = "CC-4412"
+  }
+
+  change_management_parameters = {
+    change_requested_by = "search-team"
+    change_reason       = "New production account for search indexing"
+  }
+
+  custom_fields = {
+    vpc_cidr = "10.42.0.0/20"
+  }
+
+  account_customizations_name = "prod-baseline"
+}
+                    </pre>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>After review and merge, AFT calls Account Factory. The account is created in the Prod OU and immediately inherits that OU's SCPs, RCPs and declarative policies, the Control Tower controls enabled on the OU, the org CloudTrail trail and Config. GuardDuty and Security Hub CSPM auto-enable it as a new member.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>AFT then runs the global customizations (for every account: a password policy, deleting default VPCs, EBS encryption by default) and the <code>prod-baseline</code> customizations (the VPC attached to Transit Gateway, using <code>vpc_cidr</code>, which AFT stores as an SSM parameter under <code>/aft/account-request/custom-fields/</code>).</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Access: the platform's Identity Center automation assigns the <code>search-engineers</code> group a <code>Developer-ReadMostly</code> permission set and the <code>search-oncall</code> group a <code>ProdOperator</code> permission set on the new account. No IAM users are created.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Check: the account shows as enrolled with no drift in Control Tower, <code>aws organizations list-parents</code> shows the Prod OU, and a test <code>RunInstances</code> without IMDSv2 is denied. Without AFT, the same flow works from the Control Tower console's Account Factory page, or through the Service Catalog product.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 12. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">12. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: Why use many AWS accounts instead of one account with strong IAM?</div>
+            <div class="a">
+                <p>The account is the only boundary that limits everything at once: IAM, quotas, billing and the blast radius of mistakes or leaked credentials. In one account, a single over-broad policy or a stolen admin key reaches every environment. Separate accounts mean prod is unreachable from dev by default, costs are exact per account, and one team's quota use cannot starve another. Organizations, Identity Center and Control Tower take away most of the operating cost of having many accounts.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: An SCP allows s3:*. Can a role in that account now read S3?</div>
+            <div class="a">
+                <p>Only if its identity policy (or the bucket policy) also allows it. SCPs never grant permissions, they only set the ceiling. Effective permission is the intersection: what identity or resource policies allow, minus anything an SCP, RCP, permissions boundary or session policy does not allow. A role with no policies has no access even under <code>FullAWSAccess</code>.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What is not affected by SCPs?</div>
+            <div class="a">
+                <p>The management account (every user and role in it, including its root), service-linked roles, and principals outside the organization who reach your resources through a resource-based policy. That last case is why RCPs exist. SCPs <em>do</em> apply to the root user of member accounts and to delegated administrator accounts.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: What is the difference between an SCP and an RCP?</div>
+            <div class="a">
+                <p>An SCP limits what <em>my principals</em> can do, on any resource. An RCP limits what <em>anyone</em> can do to <em>my resources</em>, including principals from other organizations. Example: an SCP cannot stop an outside account from reading your bucket if the bucket policy is open; an RCP that denies callers whose <code>aws:PrincipalOrgID</code> is not yours does. RCPs are Deny-only, need <code>Principal: "*"</code>, and only work on the services listed in the docs (S3, KMS, STS, SQS, Secrets Manager and many more, but not Lambda or RDS, for example).</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: How do declarative policies differ from SCPs?</div>
+            <div class="a">
+                <p>SCPs act on API calls: they deny a request that does not match. Declarative policies (Amazon EC2 policies) set the service's own configuration, such as IMDSv2 defaults, VPC Block Public Access or allowed AMIs, and EC2 enforces it in its control plane. So the setting holds for new APIs and for service-linked roles, and users see a custom exception message. They roll back when detached. Use SCPs for "who may do what" and declarative policies for "how this service must be configured".</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: Your Region-restriction SCP broke IAM and billing. Why, and how do you fix it?</div>
+            <div class="a">
+                <p>Global services such as IAM, Organizations, Route 53, CloudFront, STS, Support and billing are served from a fixed Region (usually <code>us-east-1</code>), so a plain deny on <code>aws:RequestedRegion</code> blocks them. Write the deny with <code>NotAction</code> listing the global services (AWS's sample policy has the list), and exempt the Control Tower and break-glass roles with <code>aws:PrincipalArn</code>. Then test in a staging OU before attaching it widely.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: How would you build a data perimeter on AWS?</div>
+            <div class="a">
+                <p>Three controls on three things: only trusted identities, only trusted resources, only expected networks. An RCP denies access to my resources from principals outside my org (<code>aws:PrincipalOrgID</code>), with exceptions for AWS service principals and confused deputy protection (<code>aws:SourceOrgID</code>). An SCP denies my principals access to resources outside my org (<code>aws:ResourceOrgID</code>). Network conditions (<code>aws:SourceVpc</code>, <code>aws:SourceIp</code>, with <code>aws:ViaAWSService</code> exceptions) and VPC endpoint policies keep traffic on my networks. Roll it out with tag-based exceptions and staged OUs, because these keys have sharp edges with AWS services acting on your behalf.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: What does Control Tower give you that Organizations alone does not?</div>
+            <div class="a">
+                <p>A managed landing zone (Security OU with Log Archive and Audit accounts, org trail, Config everywhere), a catalog of preventive (SCP, RCP, declarative), detective (Config rules) and proactive (CloudFormation hooks) controls you enable per OU, Account Factory and AFT for vending accounts, and drift detection. The cost: you must make changes through Control Tower, keep the landing zone version current, and fix drift when people change things in the Organizations console.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: How do engineers get CLI access without access keys?</div>
+            <div class="a">
+                <p>Through IAM Identity Center. Users are synced from Okta or Entra ID with SCIM and sign in with SAML. Groups are assigned permission sets per account. On the laptop, <code>aws configure sso</code> writes an <code>sso-session</code> profile, and <code>aws sso login</code> opens the browser (PKCE by default since CLI 2.22.0, <code>--use-device-code</code> on headless hosts). The CLI then gets short-lived role credentials and renews them while the SSO token is valid. Machines use roles: instance profiles, Pod Identity or IRSA, and OIDC federation for CI.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: A user gets AccessDenied. How do you tell which policy type denied it?</div>
+            <div class="a">
+                <p>Read the <code>errorMessage</code> in CloudTrail or the CLI output. Most services say "with an explicit deny in a service control policy" (or resource control policy, permissions boundary, session policy, identity-based or resource-based policy, VPC endpoint policy), often with the policy ARN, or "because no ... policy allows" for an implicit deny. EC2 returns an encoded message that you decode with <code>sts decode-authorization-message</code>. Then list the SCPs on every level of the account's path. The policy simulator evaluates SCPs but not RCPs, and does not show which SCP statement matched.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: How do you roll out a new SCP without breaking production?</div>
+            <div class="a">
+                <p>Keep it in Git with review and automated validation. Search CloudTrail for calls the new deny would have blocked. Attach it to the Policy Staging OU and run real pipelines there. Then roll out Sandbox, SDLC, Prod and finally the root, with time between steps. Always exempt a monitored break-glass role, and remember that the management account can always detach the policy because SCPs do not apply to it. There is no dry-run mode for SCPs, which is the main reason for the staging OU.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: How do you make sure an attacker cannot erase their tracks?</div>
+            <div class="a">
+                <p>An organization CloudTrail trail that member accounts cannot stop or modify, plus an SCP denying <code>cloudtrail:StopLogging</code>, <code>DeleteTrail</code> and the GuardDuty and Config equivalents for everyone but the security role. Logs go to a bucket in a separate Log Archive account that few people can reach, with S3 Object Lock in compliance mode, a KMS key that is protected from deletion, and log file integrity validation. Detection (GuardDuty, Security Hub CSPM) is run from a separate Security Tooling account, so compromising one workload account does not touch the evidence.</p>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 13. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">13. Official Documentation</h2>
+        <ul>
+            <li><a href="https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/recommended-ous-and-accounts.html">Organizing Your AWS Environment Using Multiple Accounts: recommended OUs and accounts</a>: the OU layout in section 1</li>
+            <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies.html">AWS Organizations: managing organization policies</a>: authorization and declarative policy types</li>
+            <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html">Service control policies (SCPs)</a>: what SCPs affect and do not affect, with links to syntax, evaluation and examples</li>
+            <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html">Resource control policies (RCPs)</a>: supported services and limits</li>
+            <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ec2_syntax.html">Amazon EC2 policy syntax</a>: every declarative EC2 attribute, including IMDSv2 defaults</li>
+            <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html">IAM global condition context keys</a>: aws:PrincipalOrgID, aws:PrincipalArn, aws:SourceVpc and the rest</li>
+            <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html">Troubleshoot access denied error messages</a>: how messages name the denying policy type</li>
+            <li><a href="https://docs.aws.amazon.com/controltower/latest/controlreference/control-behavior.html">AWS Control Tower: control behavior and guidance</a>: preventive, detective and proactive controls</li>
+            <li><a href="https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html">AWS CLI: configuring IAM Identity Center authentication</a>: aws configure sso and aws sso login</li>
+            <li><a href="https://github.com/aws-samples/data-perimeter-policy-examples">Data perimeter policy examples</a>: AWS's sample SCPs, RCPs and endpoint policies</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

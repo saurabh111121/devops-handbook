@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Load Testing &amp; Capacity Planning - DevOps/SRE Reference</title>
+    <meta name="description" content="Load testing and capacity planning: test types, open vs closed models, k6 and Locust scripts, CI gates, reading results, and turning them into replica counts.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/load-testing.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Load Testing &amp; Capacity Planning">
+    <meta property="og:description" content="Load testing and capacity planning: test types, open vs closed models, k6 and Locust scripts, CI gates, reading results, and turning them into replica counts.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/load-testing.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Load Testing &amp; Capacity</span></nav>
+
+        <h1>Load Testing &amp; Capacity Planning</h1>
+        <p class="subtitle">How to model real traffic, load-test it with k6 and Locust, read the results, and turn them into replica counts, node pools and headroom you can defend.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: k6 2.4 · Locust 2.48 · Kubernetes 1.37</p>
+
+        <!-- ============================================ -->
+        <!-- 1. Why and when -->
+        <!-- ============================================ -->
+        <h2 id="why-and-when">1. Why and When</h2>
+
+        <p>A load test sends controlled, realistic traffic at a system and measures how it behaves. Monitoring tells you how production behaved yesterday; a load test tells you how it will behave at a load you have not seen yet. Capacity planning then turns those measurements into numbers: replicas, nodes, database limits and money.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="questions-a-load-test-answers" class="heading-sm">Questions a load test answers</h3>
+                <ul>
+                    <li>Do we meet the latency and error <a href="sre.html">SLOs</a> at expected peak traffic?</li>
+                    <li>How much traffic can one pod, one node and the whole service handle before latency breaks the SLO?</li>
+                    <li>Which component saturates first (CPU, a connection pool, the database, a downstream API)?</li>
+                    <li>Does autoscaling react fast enough to a sudden spike?</li>
+                    <li>Does the system degrade gracefully (shed load, return 429/503) or fall over?</li>
+                    <li>Does it stay healthy for hours (no memory, connection or disk leaks)?</li>
+                    <li>Did this release make things slower than the last one?</li>
+                </ul>
+            </div>
+            <div class="card card-success">
+                <h3 id="where-it-fits" class="heading-sm">Where it fits</h3>
+                <ul>
+                    <li><strong>Every pull request or merge:</strong> a short smoke or average-load test with thresholds, as a <a href="cicd.html">CI/CD</a> gate for performance regressions.</li>
+                    <li><strong>Before a release with risky changes:</strong> new queries, a new dependency, a framework or runtime upgrade.</li>
+                    <li><strong>Before known peaks:</strong> sales events, launches, marketing campaigns, the end of a quarter.</li>
+                    <li><strong>On a schedule:</strong> monthly or quarterly capacity reviews, and soak tests overnight.</li>
+                    <li><strong>After an incident:</strong> reproduce the overload, prove the fix.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card card-warning">
+            <p><strong>Tie every test to an SLO.</strong> "p95 under 300 ms and fewer than 1% errors at 2,000 requests per second" is a test you can pass or fail. "See how it does" is not. Write the pass criteria first, then encode them as thresholds so the tool, not a person squinting at a graph, decides the result.</p>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 2. Test types -->
+        <!-- ============================================ -->
+        <h2 id="test-types">2. Test Types</h2>
+
+        <p>The same script can run several test types; what changes is the load shape and the duration. Run them roughly in this order: a smoke test proves the script works before you spend an hour on a soak test.</p>
+
+        <table>
+            <tr><th>Type</th><th>Goal</th><th>Load shape</th><th>Typical duration</th><th>What to watch</th></tr>
+            <tr>
+                <td><strong>Smoke</strong></td>
+                <td>Prove the script and the system work at all</td>
+                <td>Minimal: 1 to 5 VUs or a few requests per second</td>
+                <td>1 to 5 minutes</td>
+                <td>Check failures, 4xx/5xx, script errors, wrong test data</td>
+            </tr>
+            <tr>
+                <td><strong>Average-load</strong></td>
+                <td>Confirm SLOs at normal production traffic</td>
+                <td>Ramp up to the typical busy-hour rate, hold, ramp down</td>
+                <td>30 to 60 minutes (10 minutes in CI)</td>
+                <td>p95/p99 latency, error rate, CPU and memory versus baseline</td>
+            </tr>
+            <tr>
+                <td><strong>Stress</strong></td>
+                <td>Behaviour above normal peak (for example 1.5x to 2x)</td>
+                <td>Ramp to above-peak load, hold</td>
+                <td>30 to 60 minutes</td>
+                <td>Autoscaling, latency growth, which resource saturates first</td>
+            </tr>
+            <tr>
+                <td><strong>Spike</strong></td>
+                <td>Survive a sudden surge (a push notification, a sale opening)</td>
+                <td>Jump from normal to many times normal in seconds, drop back</td>
+                <td>5 to 15 minutes</td>
+                <td>Errors during the jump, autoscaling lag, recovery time after the spike</td>
+            </tr>
+            <tr>
+                <td><strong>Soak</strong> (endurance)</td>
+                <td>Find problems that only appear over time</td>
+                <td>Average load, held flat</td>
+                <td>4 to 24 hours</td>
+                <td>Memory growth, GC time, connection and file descriptor leaks, disk and log growth, latency drift</td>
+            </tr>
+            <tr>
+                <td><strong>Breakpoint</strong> (capacity)</td>
+                <td>Find the maximum throughput and how the system fails</td>
+                <td>Increase the arrival rate steadily until SLOs break or errors climb</td>
+                <td>Until it breaks (abort automatically)</td>
+                <td>The knee in latency versus throughput, the failure mode, the first saturated resource</td>
+            </tr>
+        </table>
+
+        <div class="diagram">
+            <div class="diagram-label">Load shapes over time</div>
+<pre>
+ load
+  ^
+  |                                   Spike           Breakpoint          /
+  |                                   +--+                               /
+  |          Stress                   |  |                              /
+  |        +--------+                 |  |                             /
+  |  Avg  /          \                |  |                            /
+  | +----+            \       Soak    |  |                           /
+  |/      \            \    +--------------------- ...             /
+  |  Smoke \            \  /          |  |                        /
+  |__.......\____________\/___________+  +_______________________/_____&gt; time
+</pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 3. Modelling the workload -->
+        <!-- ============================================ -->
+        <h2 id="workload-modelling">3. Modelling the Workload</h2>
+
+        <p>A load test is only as good as its model of real traffic. Most misleading results come from the wrong load model, unrealistic data, or a hot cache, not from the tool.</p>
+
+        <h3 id="open-vs-closed-models">Open vs closed models</h3>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>Closed model (virtual users)</h4>
+                <p>A fixed number of virtual users (VUs) loop: send a request, wait for the response, think, repeat. A new request starts only when a user finishes the previous one.</p>
+                <p><strong>Consequence:</strong> when the system slows down, users send fewer requests. The load drops exactly when the system is struggling, which is gentler than reality.</p>
+                <p><strong>Fits:</strong> systems with a bounded user population (an internal tool with 200 staff, a worker pool, a fixed number of devices).</p>
+                <p><strong>Tools:</strong> k6 <code>constant-vus</code> and <code>ramping-vus</code>, Locust users, JMeter threads, wrk connections.</p>
+            </div>
+            <div class="card card-success">
+                <h4>Open model (arrival rate)</h4>
+                <p>New requests (or iterations) arrive at a set rate, for example 500 per second, whether or not earlier ones have finished. Slow responses do not slow the arrivals.</p>
+                <p><strong>Consequence:</strong> when the system slows down, requests pile up and in-flight work grows, which is what happens with internet traffic.</p>
+                <p><strong>Fits:</strong> public APIs and websites, where thousands of independent clients do not wait for each other.</p>
+                <p><strong>Tools:</strong> k6 <code>constant-arrival-rate</code> and <code>ramping-arrival-rate</code>, Gatling open injection, vegeta, wrk2.</p>
+            </div>
+        </div>
+
+        <h3 id="coordinated-omission">Coordinated omission</h3>
+
+        <div class="card card-danger">
+            <p><strong>Coordinated omission</strong> (a term from Gil Tene) is a measurement error in closed-model tools. When the server stalls for 2 seconds, a closed-loop user waits instead of sending the requests it would have sent during those 2 seconds. Those requests never happen, so the slow period is under-sampled and the percentiles look far better than what real users experienced.</p>
+            <p><strong>Example:</strong> a client meant to send one request every 10 ms hits a 1-second stall. Real users arriving during that second would have waited between 0 and 1,000 ms (about 100 delayed requests). The closed-loop tool records one slow request and then carries on, so the stall barely moves its p99.</p>
+            <p><strong>Fixes:</strong></p>
+            <ul>
+                <li>Use an open-model executor so arrivals are scheduled independently of responses.</li>
+                <li>In k6, watch <code>dropped_iterations</code>: it counts iterations that should have started but had no free VU. Any non-zero value means the test did not deliver the load it claims; raise <code>maxVUs</code> or add load generators.</li>
+                <li>Tools such as wrk2 and HdrHistogram correct for it by measuring latency from the intended send time, not the actual one.</li>
+                <li>Compare client-side latency with server-side histograms. A big gap points at the load generator or the network.</li>
+            </ul>
+        </div>
+
+        <h3 id="think-time-request-mix-and-test-data">Think time, request mix and test data</h3>
+
+        <div class="point">
+            <div class="point-num">1</div>
+            <div class="point-content">
+                <div class="point-title">Think time</div>Real users pause between pages (reading, typing). In a closed model, think time sets the request rate per user: a user with 200 ms responses and 3 s of think time sends about 1 request every 3.2 s. Without think time, 100 VUs behave like thousands of real users and hammer one endpoint. In an open model, do not add a sleep at the end of the iteration; the executor already paces arrivals.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">2</div>
+            <div class="point-content">
+                <div class="point-title">Request mix from production logs</div>Derive the share of each endpoint from access logs or metrics for the busiest hour, for example: 70% product views, 20% search, 7% add to cart, 3% checkout. Keep the ratio of reads to writes and of cheap to expensive calls. A test that only hits <code>/health</code> or one cached page measures nothing useful.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">3</div>
+            <div class="point-content">
+                <div class="point-title">Realistic data</div>Use many distinct IDs, users and search terms with the same distribution as production (a few hot products, a long tail). Reusing one product ID makes every request a cache hit and every database lookup the same row. Load the data from a file (k6 <code>SharedArray</code>, a CSV in Locust) and use dedicated test accounts.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">4</div>
+            <div class="point-content">
+                <div class="point-title">Caching and warm-up</div>Caches (CDN, Redis, database buffer pool), JIT compilers and connection pools all start cold. Either run a warm-up stage and exclude it from the verdict (separate scenario, or thresholds tagged to the main phase), or deliberately test a cold start if that is what happens after a deploy or failover. Say which one you measured.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">5</div>
+            <div class="point-content">
+                <div class="point-title">Sessions and dependencies</div>Model logins, tokens, carts and other per-user state. Decide what to do with third-party calls (payment, email, SMS): use their sandbox or a mock, never the real service, unless you have written permission (see section 9).
+            </div>
+        </div>
+
+        <h3 id="little-s-law">Little's Law</h3>
+
+        <div class="card card-info">
+            <p><strong>Little's Law</strong> relates the average number of requests in a system to the arrival rate and the time each one spends there. It holds for any stable system, whatever the distribution of arrivals or service times:</p>
+            <p><code>L = &lambda; x W</code></p>
+            <ul>
+                <li><strong>L</strong> - average number of requests in the system (in flight, or concurrent users)</li>
+                <li><strong>&lambda;</strong> (lambda) - average arrival rate (requests per second), which equals throughput when the system is stable</li>
+                <li><strong>W</strong> - average time each request spends in the system (response time, plus think time if you count users)</li>
+            </ul>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Little's Law worked examples</span>
+                <span class="tag tag-green">Calculation</span>
+            </div>
+<pre>
+1) Requests in flight
+   Checkout API: lambda = 400 req/s, mean response time W = 250 ms = 0.25 s
+   L = 400 x 0.25 = 100 requests in flight on average
+   -&gt; with 10 pods, about 10 concurrent requests per pod, so a worker pool
+      or connection pool of 10 per pod is already fully used at the mean.
+
+2) Sizing a closed-model test (VUs)
+   Target: 400 iterations/s; each iteration = 0.25 s response + 2 s think time
+   W = 2.25 s
+   VUs = 400 x 2.25 = 900 VUs
+
+3) Sizing k6 arrival-rate VUs (preAllocatedVUs)
+   Target: 200 iterations/s; one iteration (3 requests) takes about 0.5 s
+   VUs needed = 200 x 0.5 = 100 -&gt; preAllocatedVUs: 100
+   If the system slows to 1.5 s per iteration, 200 x 1.5 = 300 VUs
+   -&gt; maxVUs: 300, otherwise k6 reports dropped_iterations
+
+4) Maximum throughput of a bounded pool
+   Throughput_max = pool size / time each request holds the resource
+   120 DB connections / 0.1 s held per request = 1,200 req/s ceiling
+</pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 4. k6 -->
+        <!-- ============================================ -->
+        <h2 id="k6">4. k6</h2>
+
+        <p><strong>k6</strong> (Grafana Labs) is a load-testing tool written in Go that runs test scripts written in JavaScript (or TypeScript). One k6 process can drive tens of thousands of requests per second, it has open and closed executors, and thresholds turn a run into a pass or fail exit code for CI. This page uses <strong>k6 v2.4.0</strong>.</p>
+
+        <div class="card card-warning">
+            <h3 id="k6-v2-breaking-changes-to-know-before-upgrading-from-v1" class="heading-sm">k6 v2: breaking changes to know before upgrading from v1</h3>
+            <ul>
+                <li><strong>Removed CLI commands:</strong> <code>k6 pause</code>, <code>k6 resume</code>, <code>k6 scale</code>, <code>k6 status</code>, and the <code>externally-controlled</code> executor they relied on. A script with <code>executor: 'externally-controlled'</code> no longer starts; use <code>ramping-vus</code> or an arrival-rate executor.</li>
+                <li><strong>The REST API server no longer starts by default.</strong> Pass <code>--address=localhost:6565</code> (or set <code>K6_ADDRESS</code>) if a tool talks to it.</li>
+                <li><strong>Summary flags:</strong> <code>--no-summary</code> is gone (use <code>--summary-mode=disabled</code>), and <code>--summary-mode=legacy</code> is gone (use <code>compact</code>, the default, or <code>full</code>).</li>
+                <li><strong>Cloud commands:</strong> <code>k6 login cloud</code> became <code>k6 cloud login</code>; <code>k6 cloud script.js</code> became <code>k6 cloud run script.js</code>; <code>--upload-only</code> became <code>k6 cloud upload</code>; every cloud command needs a stack (<code>K6_CLOUD_STACK_ID</code>); <code>options.ext.loadimpact</code> became <code>options.cloud</code>. Cloud runs aborted for reasons other than thresholds now exit with code 97 instead of 0.</li>
+                <li><strong>Modules and outputs:</strong> <code>k6/experimental/redis</code> moved to the <code>k6/x/redis</code> extension; the OpenTelemetry output's <code>K6_OTEL_EXPORTER_TYPE</code> became <code>K6_OTEL_EXPORTER_PROTOCOL</code>. In v2.4.0 the built-in <code>influxdb</code> and <code>experimental-prometheus-rw</code> outputs are deprecated (removal planned for v3); move to the <code>opentelemetry</code> output.</li>
+                <li><strong>Extension authors:</strong> the Go module path is now <code>go.k6.io/k6/v2</code>.</li>
+            </ul>
+            <p>Scripts that use <code>k6/http</code>, scenarios, checks and thresholds, like the one below, run unchanged.</p>
+        </div>
+
+        <h3 id="key-concepts">Key concepts</h3>
+
+        <table>
+            <tr><th>Concept</th><th>What it is</th></tr>
+            <tr><td><strong>VU</strong></td><td>A virtual user: a JavaScript runtime that runs your function in a loop. Each VU uses memory, so size VUs with Little's Law rather than guessing.</td></tr>
+            <tr><td><strong>Iteration</strong></td><td>One run of the scenario function (for example browse a product, or log in and check out).</td></tr>
+            <tr><td><strong>Scenario</strong></td><td>A named workload with its own executor, function (<code>exec</code>), tags and start time. Several scenarios run in parallel to build a request mix.</td></tr>
+            <tr><td><strong>Executor</strong></td><td>The load shape. Closed: <code>shared-iterations</code>, <code>per-vu-iterations</code>, <code>constant-vus</code>, <code>ramping-vus</code>. Open: <code>constant-arrival-rate</code>, <code>ramping-arrival-rate</code>.</td></tr>
+            <tr><td><strong>Check</strong></td><td>An assertion on a response (status 200, body contains an ID). A failed check does not stop the test; it feeds the <code>checks</code> rate metric.</td></tr>
+            <tr><td><strong>Threshold</strong></td><td>A pass or fail rule on a metric, such as <code>p(95)&lt;300</code>. Any failed threshold makes k6 exit non-zero (99), which fails the CI job.</td></tr>
+            <tr><td><strong>Tag</strong></td><td>A key and value attached to metrics (<code>name</code>, <code>scenario</code>, your own <code>flow</code>). Thresholds can target a tagged sub-metric.</td></tr>
+        </table>
+
+        <h3 id="a-script-with-two-open-model-scenarios">A script with two open-model scenarios</h3>
+
+        <p>This script models a shop: steady browsing traffic at a constant arrival rate, plus checkout traffic that ramps up. Per-endpoint <code>name</code> tags group URLs that contain IDs, so <code>/api/products/17</code> and <code>/api/products/942</code> report as one series.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">tests/load/shop.js</span>
+                <span class="tag tag-blue">k6 2.4</span>
+            </div>
+<pre>
+import http from 'k6/http';
+import { check, sleep } from 'k6';
+import { SharedArray } from 'k6/data';
+
+const BASE_URL = __ENV.BASE_URL || 'https://staging.shop.example.com';
+
+// Loaded once in the init context and shared read-only by all VUs.
+const productIds = new SharedArray('products', function () {
+  return JSON.parse(open('./data/product-ids.json'));
+});
+
+const loadTestHeaders = {
+  'Content-Type': 'application/json',
+  'X-Load-Test': 'true', // lets the backend and dashboards tell test traffic apart
+};
+
+export const options = {
+  scenarios: {
+    browse: {
+      executor: 'constant-arrival-rate',
+      rate: 200,               // 200 iterations started per timeUnit
+      timeUnit: '1s',
+      duration: '10m',
+      preAllocatedVUs: 100,    // 200/s x ~0.5 s per iteration (Little's Law)
+      maxVUs: 300,             // room for the system to slow down
+      exec: 'browse',
+      tags: { flow: 'browse' },
+    },
+    checkout: {
+      executor: 'ramping-arrival-rate',
+      startRate: 5,
+      timeUnit: '1s',
+      preAllocatedVUs: 50,
+      maxVUs: 200,
+      stages: [
+        { target: 20, duration: '2m' },   // ramp to 20 checkouts/s
+        { target: 20, duration: '6m' },   // hold
+        { target: 0, duration: '2m' },    // ramp down
+      ],
+      exec: 'checkout',
+      tags: { flow: 'checkout' },
+    },
+  },
+  thresholds: {
+    // Global SLOs for the whole run
+    http_req_duration: ['p(95)&lt;300', 'p(99)&lt;800'],
+    http_req_failed: [
+      'rate&lt;0.01',
+      // Kill switch: stop early if more than 5% of requests fail for a minute
+      { threshold: 'rate&lt;0.05', abortOnFail: true, delayAbortEval: '1m' },
+    ],
+    // Tighter or looser rules for one flow or one endpoint
+    'http_req_duration{flow:checkout}': ['p(95)&lt;500'],
+    'http_req_duration{name:GET /api/products/:id}': ['p(95)&lt;200'],
+    checks: ['rate&gt;0.99'],
+    // The test is only valid if k6 delivered the load it was asked for
+    dropped_iterations: ['count&lt;1'],
+  },
+};
+
+export function browse() {
+  const id = productIds[Math.floor(Math.random() * productIds.length)];
+  const res = http.get(`${BASE_URL}/api/products/${id}`, {
+    headers: loadTestHeaders,
+    tags: { name: 'GET /api/products/:id' },
+  });
+  check(res, {
+    'product status is 200': (r) =&gt; r.status === 200,
+    'product has a price': (r) =&gt; r.json('price') !== undefined,
+  });
+}
+
+export function checkout() {
+  const user = `loadtest-${__VU}-${__ITER}@example.com`;
+
+  const login = http.post(
+    `${BASE_URL}/api/login`,
+    JSON.stringify({ email: user, password: __ENV.LOADTEST_PASSWORD }),
+    { headers: loadTestHeaders, tags: { name: 'POST /api/login' } },
+  );
+  if (!check(login, { 'login status is 200': (r) =&gt; r.status === 200 })) {
+    return; // no token, no point continuing this iteration
+  }
+  const authHeaders = Object.assign({}, loadTestHeaders, {
+    Authorization: `Bearer ${login.json('token')}`,
+  });
+
+  sleep(1); // think time inside the session; arrivals are still paced by the executor
+
+  const id = productIds[Math.floor(Math.random() * productIds.length)];
+  const cart = http.post(
+    `${BASE_URL}/api/cart/items`,
+    JSON.stringify({ productId: id, quantity: 1 }),
+    { headers: authHeaders, tags: { name: 'POST /api/cart/items' } },
+  );
+  check(cart, { 'add to cart status is 201': (r) =&gt; r.status === 201 });
+
+  const order = http.post(
+    `${BASE_URL}/api/orders`,
+    JSON.stringify({ paymentMethod: 'test-card' }), // payment sandbox, never a real gateway
+    { headers: authHeaders, tags: { name: 'POST /api/orders' } },
+  );
+  check(order, { 'order status is 201': (r) =&gt; r.status === 201 });
+}
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <p><strong>Reading the script:</strong></p>
+            <ul>
+                <li><code>rate</code> and <code>timeUnit</code> set arrivals; <code>preAllocatedVUs</code> and <code>maxVUs</code> only set how many runtimes k6 may use to deliver them. If all VUs are busy, k6 skips iterations and counts them in <code>dropped_iterations</code>.</li>
+                <li>The <code>checkout</code> iteration takes longer than <code>browse</code> because of the login, three requests and the 1 s sleep, so it needs proportionally more VUs per iteration per second.</li>
+                <li><code>abortOnFail</code> with <code>delayAbortEval</code> stops the run when errors pass 5%, after collecting a minute of samples so start-up noise does not trigger it.</li>
+                <li>A threshold on a tagged sub-metric (<code>{flow:checkout}</code>) applies only to samples with that tag. Built-in tags include <code>scenario</code>, <code>name</code>, <code>method</code> and <code>status</code>.</li>
+            </ul>
+        </div>
+
+        <h3 id="running-it-locally-and-in-docker">Running it locally and in Docker</h3>
+
+        <div class="cmd">k6 run -e BASE_URL=https://staging.shop.example.com tests/load/shop.js</div>
+        <div class="cmd">k6 run --scenario browse tests/load/shop.js        # run only one scenario</div>
+        <div class="cmd">K6_WEB_DASHBOARD=true K6_WEB_DASHBOARD_EXPORT=report.html k6 run tests/load/shop.js   # live dashboard on :5665 plus an HTML report</div>
+        <div class="cmd">docker run --rm -v "$PWD/tests/load:/scripts" -w /scripts -e BASE_URL=https://staging.shop.example.com grafana/k6:2.4.0 run shop.js</div>
+
+        <p>The <code>grafana/k6</code> image's entrypoint is <code>k6</code>, so the arguments after the image name are the k6 subcommand and its flags. Mount the folder (not only the script) so <code>open('./data/product-ids.json')</code> finds the data file. Pin the full version tag rather than <code>latest</code> so a k6 major upgrade cannot change your CI results silently.</p>
+
+        <h3 id="in-ci-with-github-actions">In CI with GitHub Actions</h3>
+
+        <p><code>grafana/setup-k6-action</code> installs a pinned k6 version on the runner; <code>grafana/run-k6-action</code> runs every script that matches <code>path</code> and fails the step when a threshold fails. Pin third-party actions to a full commit SHA, with the tag as a comment.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.github/workflows/load-test.yml</span>
+                <span class="tag tag-green">GitHub Actions</span>
+            </div>
+<pre>
+name: load-test
+
+on:
+  pull_request:
+    branches: [main]
+
+# One load test at a time against the shared staging environment
+concurrency:
+  group: load-test-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+        with:
+          k6-version: '2.4.0'
+
+      - uses: grafana/run-k6-action@54385d2a25c222a08b4a3aec6b653b8fb370a1ed # v1.6.0
+        env:
+          BASE_URL: ${{ vars.STAGING_URL }}
+          LOADTEST_PASSWORD: ${{ secrets.LOADTEST_PASSWORD }}
+        with:
+          path: tests/load/*.js
+          flags: --tag testid=pr-${{ github.event.pull_request.number }}
+</pre>
+        </div>
+
+        <div class="card card-warning">
+            <p><strong>CI load tests are regression gates, not capacity tests.</strong> A GitHub-hosted runner has a few vCPUs and shared network, so keep CI tests short (5 to 10 minutes) and modest in rate, run them against a stable environment with fixed data, and compare against a known baseline. Run full stress, soak and breakpoint tests from dedicated load generators. The <code>concurrency</code> block stops two pull requests from load-testing staging at the same time and ruining each other's numbers.</p>
+        </div>
+
+        <h3 id="distributed-runs-on-kubernetes-with-k6-operator">Distributed runs on Kubernetes with k6-operator</h3>
+
+        <p>When one machine cannot generate enough load, the <strong>k6-operator</strong> (v1.8.0) runs a test across several pods. You create a <code>TestRun</code> custom resource (<code>apiVersion: k6.io/v1alpha1</code>); the operator starts an initializer pod that validates the script, then <code>parallelism</code> runner pods, then a starter that releases them together. Each runner executes its own slice of the load (k6 execution segments), so a 200 per second arrival rate with <code>parallelism: 4</code> becomes 50 per second per runner.</p>
+
+        <div class="cmd">helm repo add grafana https://grafana.github.io/helm-charts</div>
+        <div class="cmd">helm install k6-operator grafana/k6-operator --namespace k6-operator-system --create-namespace --version 4.8.0   # chart 4.8.0 = operator 1.8.0</div>
+        <div class="cmd">kubectl create configmap shop-load --from-file=shop.js=tests/load/shop.js -n load-testing</div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">testrun-shop.yaml</span>
+                <span class="tag tag-purple">k6.io/v1alpha1</span>
+            </div>
+<pre>
+apiVersion: k6.io/v1alpha1
+kind: TestRun
+metadata:
+  name: shop-load
+  namespace: load-testing
+spec:
+  parallelism: 4            # number of runner pods; load is split between them
+  separate: true            # one runner per node, so runners do not compete for CPU
+  script:
+    configMap:
+      name: shop-load
+      file: shop.js
+  arguments: --tag testid=black-friday-rehearsal-01
+  runner:
+    image: grafana/k6:2.4.0 # the operator defaults to grafana/k6:latest; pin it
+    env:
+      - name: BASE_URL
+        value: https://staging.shop.example.com
+    resources:
+      requests:
+        cpu: "2"
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+  cleanup: post             # delete this TestRun (and its jobs and pods) once it finishes or errors
+</pre>
+        </div>
+
+        <div class="cmd">kubectl apply -f testrun-shop.yaml</div>
+        <div class="cmd">kubectl get testrun shop-load -n load-testing -w        # stage: initialization ... started ... finished</div>
+        <div class="cmd">kubectl delete testrun shop-load -n load-testing        # kill switch: stops and removes the runners</div>
+
+        <div class="card card-warning">
+            <ul>
+                <li><strong>Thresholds and summaries are per runner.</strong> Each runner pod evaluates thresholds and prints a summary for its own share of the traffic. For the aggregate view, send metrics from all runners to one backend (for example the <code>opentelemetry</code> output into Prometheus) with a shared <code>testid</code> tag, and judge the run there.</li>
+                <li><strong>Data files:</strong> a plain <code>.js</code> script in a ConfigMap travels alone, so <code>open('./data/product-ids.json')</code> fails. Bundle the script and its data with <code>k6 archive shop.js -O shop.tar</code> and point <code>script.configMap.file</code> at <code>shop.tar</code> (the operator accepts <code>.js</code> or <code>.tar</code>), or use a <code>volumeClaim</code> script source, or a custom runner image with <code>script.localFile</code>.</li>
+                <li><strong><code>cleanup: post</code></strong> deletes the TestRun and the pods it owns as soon as the run finishes, so runner logs go with them. Leave it out while you are still debugging a test.</li>
+                <li><strong>Where the runners run matters:</strong> put them on a separate node pool from the system under test, or the test steals CPU from the service it measures.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 5. Locust -->
+        <!-- ============================================ -->
+        <h2 id="locust">5. Locust</h2>
+
+        <p><strong>Locust</strong> is a load-testing tool where you describe user behaviour in plain Python. It uses a closed model: each simulated user runs tasks, waits (<code>wait_time</code>), and repeats. It has a web UI for exploratory runs and a headless mode for CI. This page uses <strong>Locust 2.48.0</strong>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">locustfile.py</span>
+                <span class="tag tag-blue">Locust 2.48</span>
+            </div>
+<pre>
+import logging
+import os
+import random
+
+from locust import HttpUser, between, events, task
+from locust.runners import WorkerRunner
+
+PRODUCT_IDS = [line.strip() for line in open("data/product-ids.txt") if line.strip()]
+SEARCH_TERMS = ["shoes", "jacket", "headphones", "backpack", "lamp"]
+
+
+class Shopper(HttpUser):
+    host = os.environ.get("TARGET_HOST", "https://staging.shop.example.com")
+    wait_time = between(1, 4)  # think time: 1 to 4 s after each task
+
+    def on_start(self):
+        """Runs once per simulated user, before its first task."""
+        email = f"loadtest-{random.randint(1, 5000):04d}@example.com"
+        with self.client.post(
+            "/api/login",
+            json={"email": email, "password": os.environ["LOADTEST_PASSWORD"]},
+            name="POST /api/login",
+            catch_response=True,
+        ) as resp:
+            if resp.status_code != 200:
+                resp.failure(f"login failed with {resp.status_code}")
+                return
+            token = resp.json()["token"]
+        self.client.headers.update(
+            {"Authorization": f"Bearer {token}", "X-Load-Test": "true"}
+        )
+
+    @task(10)
+    def view_product(self):
+        product_id = random.choice(PRODUCT_IDS)
+        self.client.get(f"/api/products/{product_id}", name="GET /api/products/:id")
+
+    @task(5)
+    def search(self):
+        self.client.get(
+            "/api/search",
+            params={"q": random.choice(SEARCH_TERMS)},
+            name="GET /api/search",
+        )
+
+    @task(1)
+    def checkout(self):
+        product_id = random.choice(PRODUCT_IDS)
+        self.client.post(
+            "/api/cart/items",
+            json={"productId": product_id, "quantity": 1},
+            name="POST /api/cart/items",
+        )
+        with self.client.post(
+            "/api/orders",
+            json={"paymentMethod": "test-card"},
+            name="POST /api/orders",
+            catch_response=True,
+        ) as resp:
+            if resp.status_code != 201:
+                resp.failure(f"order failed with {resp.status_code}")
+
+
+@events.quitting.add_listener
+def enforce_slo(environment, **kwargs):
+    """Turn the run into a pass or fail exit code for CI."""
+    if isinstance(environment.runner, WorkerRunner):
+        return  # workers only hold part of the data; the coordinator decides
+    total = environment.stats.total
+    p95 = total.get_response_time_percentile(0.95)
+    if total.fail_ratio &gt; 0.01:
+        logging.error("FAIL: error ratio %.2f%% is above 1%%", total.fail_ratio * 100)
+        environment.process_exit_code = 1
+    elif p95 &gt; 300:
+        logging.error("FAIL: p95 %d ms is above 300 ms", p95)
+        environment.process_exit_code = 1
+    else:
+        environment.process_exit_code = 0
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <ul>
+                <li><strong><code>HttpUser</code></strong> gives each user a <code>self.client</code> (a session that keeps cookies and headers) and records every request in the stats.</li>
+                <li><strong><code>@task(10)</code></strong>, <code>@task(5)</code>, <code>@task(1)</code> are weights: on average a user picks <code>view_product</code> 10 times for each <code>checkout</code>, giving a 10 : 5 : 1 mix.</li>
+                <li><strong><code>wait_time = between(1, 4)</code></strong> is think time. <code>constant(2)</code> waits a fixed time; <code>constant_throughput(0.5)</code> paces each user to at most one task every 2 s, which gets closer to a fixed rate but still slows down when responses take longer than the pacing interval.</li>
+                <li><strong><code>name=</code></strong> groups URLs with IDs into one stats row, like k6's <code>name</code> tag.</li>
+                <li><strong><code>catch_response=True</code></strong> lets you mark a response as failed on your own rules (a 200 with an error body, a wrong status).</li>
+                <li><strong>Exit code:</strong> by default Locust exits with 1 if any request failed (<code>--exit-code-on-error</code> changes the code). The <code>quitting</code> listener replaces that with your SLO rules.</li>
+            </ul>
+        </div>
+
+        <h3 id="headless-runs">Headless runs</h3>
+
+        <div class="cmd">locust -f locustfile.py --headless -u 500 -r 25 -t 15m --host https://staging.shop.example.com --csv results/shop --html results/shop.html</div>
+
+        <table>
+            <tr><th>Flag</th><th>Meaning</th></tr>
+            <tr><td><code>--headless</code></td><td>No web UI; start immediately and stop at the end of <code>-t</code></td></tr>
+            <tr><td><code>-u</code> / <code>--users</code></td><td>Peak number of concurrent users (500)</td></tr>
+            <tr><td><code>-r</code> / <code>--spawn-rate</code></td><td>Users started per second while ramping (25/s, so full load after 20 s)</td></tr>
+            <tr><td><code>-t</code> / <code>--run-time</code></td><td>Test duration (<code>15m</code>, <code>1h30m</code>)</td></tr>
+            <tr><td><code>--csv results/shop</code></td><td>Writes <code>results/shop_stats.csv</code>, <code>_stats_history.csv</code>, <code>_failures.csv</code> and <code>_exceptions.csv</code></td></tr>
+            <tr><td><code>--html</code></td><td>Writes a self-contained HTML report with charts</td></tr>
+            <tr><td><code>--host</code></td><td>Base URL; overrides the <code>host</code> attribute on the user class</td></tr>
+        </table>
+
+        <h3 id="distributed-mode">Distributed mode</h3>
+
+        <p>One Locust process runs on one CPU core (Python with gevent), so a single process tops out at a few thousand requests per second. For more, Locust splits into roles: one <strong>coordinator</strong> process that holds the target user count, aggregates statistics from all workers and serves the web UI, and many <strong>worker</strong> processes that run the simulated users and send their stats to the coordinator. The CLI flags for these roles are <code>--master</code> and <code>--worker</code> (literal flag names Locust requires; the related flags are <code>--master-host</code> and <code>--master-port</code>). Every worker needs the same locustfile and data files.</p>
+
+        <div class="cmd">locust -f locustfile.py --master --headless -u 4000 -r 100 -t 30m --expect-workers 8 --csv results/shop</div>
+        <div class="cmd">locust -f locustfile.py --worker --master-host 10.0.4.20     # repeat on each worker machine</div>
+        <div class="cmd">locust -f locustfile.py --processes -1                      # one machine: fork one worker per CPU core</div>
+
+        <p><code>--expect-workers 8</code> makes the coordinator wait for 8 workers before it starts a headless run; workers connect to the coordinator on port 5557 by default.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">docker-compose.yml</span>
+                <span class="tag tag-green">locustio/locust:2.48.0</span>
+            </div>
+<pre>
+services:
+  coordinator:
+    image: locustio/locust:2.48.0
+    ports:
+      - "8089:8089"            # web UI
+    volumes:
+      - ./:/mnt/locust
+    environment:
+      LOADTEST_PASSWORD: ${LOADTEST_PASSWORD}
+    working_dir: /mnt/locust
+    command: >-
+      -f locustfile.py --master --headless -u 1000 -r 50 -t 20m
+      --expect-workers 4 --host https://staging.shop.example.com
+      --csv results/shop
+
+  worker:
+    image: locustio/locust:2.48.0
+    volumes:
+      - ./:/mnt/locust
+    environment:
+      LOADTEST_PASSWORD: ${LOADTEST_PASSWORD}
+    working_dir: /mnt/locust
+    command: -f locustfile.py --worker --master-host coordinator
+    deploy:
+      replicas: 4
+</pre>
+        </div>
+
+        <p>On Kubernetes the same pattern is a Deployment of one coordinator pod with a Service on port 5557 (and 8089 for the UI), plus a worker Deployment whose replica count you scale. The image's entrypoint is <code>locust</code>, so the container arguments are Locust flags.</p>
+
+        <!-- ============================================ -->
+        <!-- 6. Other tools -->
+        <!-- ============================================ -->
+        <h2 id="other-tools">6. Other Tools</h2>
+
+        <table>
+            <tr><th>Tool</th><th>Scripting</th><th>Load model</th><th>Strengths</th><th>Watch out for</th></tr>
+            <tr>
+                <td><strong>k6</strong> 2.4</td>
+                <td>JavaScript / TypeScript</td>
+                <td>Open and closed executors</td>
+                <td>Efficient Go engine, thresholds as CI gates, scenarios, k6-operator for Kubernetes</td>
+                <td>Not Node.js: npm modules that need Node APIs do not work</td>
+            </tr>
+            <tr>
+                <td><strong>Locust</strong> 2.48</td>
+                <td>Python</td>
+                <td>Closed (users with wait time), pacing via <code>constant_throughput</code></td>
+                <td>Plain Python, any protocol you can call from Python, live web UI</td>
+                <td>One core per process; coordinated omission under stalls</td>
+            </tr>
+            <tr>
+                <td><strong>Gatling</strong> 3.17</td>
+                <td>Java, Kotlin, Scala DSLs, and a JavaScript/TypeScript SDK</td>
+                <td>Open (<code>constantUsersPerSec</code>, <code>rampUsersPerSec</code>) and closed (<code>constantConcurrentUsers</code>) injection</td>
+                <td>High throughput per machine, rich HTML reports, assertions, Maven/Gradle integration</td>
+                <td>JVM tooling; open and closed injection cannot be mixed in one injection profile</td>
+            </tr>
+            <tr>
+                <td><strong>Apache JMeter</strong> 5.6</td>
+                <td>GUI-built XML test plans (<code>.jmx</code>), Groovy for logic</td>
+                <td>Closed (thread groups); timers or plugins to approximate a rate</td>
+                <td>Many protocols (HTTP, JDBC, JMS, LDAP, FTP), large plugin ecosystem, familiar in enterprises</td>
+                <td>Heavy per thread; build plans in the GUI but run with <code>jmeter -n</code> (non-GUI); XML is hard to review</td>
+            </tr>
+            <tr>
+                <td><strong>wrk</strong> 4.2</td>
+                <td>CLI, optional Lua</td>
+                <td>Closed (fixed connections)</td>
+                <td>Very high request rate from one box; quick single-endpoint benchmarks</td>
+                <td>Suffers coordinated omission; wrk2 adds a constant rate (<code>-R</code>) and corrected latency</td>
+            </tr>
+            <tr>
+                <td><strong>vegeta</strong> 12.13</td>
+                <td>CLI and Go library</td>
+                <td>Open (constant rate)</td>
+                <td>Simple constant-rate attacks, correct latency under load, pipes to reports and plots</td>
+                <td>Limited scripting for multi-step user journeys</td>
+            </tr>
+        </table>
+
+        <div class="cmd">wrk -t4 -c200 -d60s --latency https://staging.shop.example.com/api/products/42</div>
+        <div class="cmd">echo "GET https://staging.shop.example.com/api/products/42" | vegeta attack -rate=500/s -duration=60s | vegeta report</div>
+        <div class="cmd">jmeter -n -t shop.jmx -l results.jtl -e -o report/</div>
+
+        <div class="card card-success">
+            <p><strong>How to choose:</strong> k6 for most API and web testing that should live in CI; Locust when the team writes Python or needs custom protocols; Gatling for JVM shops and very high load per generator; JMeter when you need its protocol coverage or inherit existing plans; wrk or vegeta for a quick benchmark of one endpoint (prefer vegeta or wrk2 when latency numbers matter).</p>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 7. Reading results -->
+        <!-- ============================================ -->
+        <h2 id="reading-results">7. Reading Results</h2>
+
+        <h3 id="percentiles-not-averages">Percentiles, not averages</h3>
+
+        <div class="card card-info">
+            <p>Latency distributions have long tails. If 98 requests take 50 ms and 2 take 3,000 ms, the average is 109 ms, which describes no real request, while p99 shows 3,000 ms. A user loading a page that makes 20 API calls hits the p95 latency on at least one call about 64% of the time (1 - 0.95<sup>20</sup>), so tail latency is what users feel.</p>
+            <ul>
+                <li><strong>Report p50, p95, p99</strong> (and max to spot outliers), per endpoint, not only for the whole run.</li>
+                <li><strong>Never average percentiles</strong> across pods, runners or time windows. Merge histograms instead (Prometheus <code>histogram_quantile</code> over summed buckets, or the tool's aggregated output).</li>
+                <li><strong>Exclude warm-up</strong> from the verdict, or say that it is included.</li>
+            </ul>
+        </div>
+
+        <h3 id="throughput-and-errors">Throughput and errors</h3>
+
+        <ul>
+            <li><strong>Offered vs achieved load:</strong> compare the rate you asked for with the rate the system completed. If achieved throughput falls short (or k6 shows <code>dropped_iterations</code>), either the system or the load generator is saturated.</li>
+            <li><strong>Error rate by type:</strong> separate 4xx (often bad test data or rate limiting), 5xx (server failures), and timeouts or connection errors (often saturation). A 0.5% error rate made only of 429s means you tested the rate limiter, not the service.</li>
+            <li><strong>Latency of failures:</strong> fast 503s can make the latency percentiles look better. Look at latency of successful requests separately (k6 reports <code>http_req_duration{expected_response:true}</code>).</li>
+            <li><strong>Check the load generator:</strong> its CPU above about 80%, network limits or ephemeral port exhaustion distort the numbers. Monitor it like any other server.</li>
+        </ul>
+
+        <h3 id="server-side-saturation-signals">Server-side saturation signals</h3>
+
+        <p>Client-side numbers tell you that something is slow; server-side metrics tell you why. Watch the USE signals (utilisation, saturation, errors) for every resource on the request path, ideally on one dashboard with the test's <code>testid</code> as an annotation (see <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a>).</p>
+
+        <table>
+            <tr><th>Resource</th><th>Saturation signal</th><th>Example metric</th></tr>
+            <tr><td>CPU</td><td>High utilisation, and CFS throttling when a CPU limit is set</td><td><code>container_cpu_cfs_throttled_periods_total</code> / <code>container_cpu_cfs_periods_total</code></td></tr>
+            <tr><td>Memory and GC</td><td>Heap near the limit, rising GC pause time, OOM kills</td><td><code>jvm_gc_pause_seconds</code>, <code>go_gc_duration_seconds</code>, <code>kube_pod_container_status_last_terminated_reason</code></td></tr>
+            <tr><td>Connection pools</td><td>Pool at maximum with requests waiting for a connection</td><td><code>hikaricp_connections_pending</code>, pgbouncer <code>cl_waiting</code></td></tr>
+            <tr><td>Thread or worker pools</td><td>All workers busy, request queue growing</td><td>Tomcat busy threads, gunicorn worker count, in-flight requests</td></tr>
+            <tr><td>Queues</td><td>Depth or consumer lag growing over the test</td><td>Kafka consumer lag, SQS <code>ApproximateNumberOfMessagesVisible</code></td></tr>
+            <tr><td>Database</td><td>CPU, lock waits, slow queries, replication lag, connections near <code>max_connections</code></td><td><code>pg_stat_activity</code> wait events, slow query log</td></tr>
+            <tr><td>Network</td><td>Bandwidth limits, conntrack table full, load balancer surge queue</td><td><code>node_nf_conntrack_entries</code>, load balancer 5xx and rejected connections</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">PromQL during a test</span>
+                <span class="tag tag-orange">Prometheus</span>
+            </div>
+<pre>
+# Server-side p95 latency for the checkout service (merge buckets, then take the quantile)
+histogram_quantile(0.95,
+  sum by (le) (rate(http_server_request_duration_seconds_bucket{service="checkout"}[1m])))
+
+# Share of CPU periods throttled, per pod
+sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="shop"}[5m]))
+  /
+sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="shop"}[5m]))
+
+# Requests per second actually served
+sum(rate(http_server_request_duration_seconds_count{service="checkout"}[1m]))
+</pre>
+        </div>
+
+        <h3 id="finding-the-knee">Finding the knee</h3>
+
+        <p>Run a breakpoint test (a slowly rising arrival rate) and plot latency against achieved throughput. At low load, latency is flat. Past some point, throughput stops rising while latency climbs steeply: that bend is the <strong>knee</strong>. The safe operating capacity is below the knee, not at the point where errors start.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">Latency vs throughput: the knee</div>
+<pre>
+ p95 latency
+   ^
+   |                                              *
+   |                                             *
+   |                                            *     &lt;- overload: queues grow,
+   |                                          *          timeouts, errors
+   |                                       *
+   |                                   *
+   |                             *  &lt;- knee (about 250 req/s per pod)
+   |  *    *    *    *    *   *
+   |                       ^
+   |               safe operating point (about 70% of the knee)
+   +-------------------------------------------------------&gt; throughput
+</pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 8. Capacity planning -->
+        <!-- ============================================ -->
+        <h2 id="capacity-planning">8. Capacity Planning</h2>
+
+        <h3 id="why-you-keep-headroom">Why you keep headroom</h3>
+
+        <p>A request that arrives while a server is busy waits in a queue. As utilisation approaches 100%, the queue, and so the wait, grows without bound. The simplest queueing model (M/M/1: random arrivals, one server) gives the mean response time as <code>W = S / (1 - &rho;)</code>, where <code>S</code> is the service time and <code>&rho;</code> (rho) is utilisation.</p>
+
+        <table>
+            <tr><th>Utilisation (&rho;)</th><th>Mean response time with S = 20 ms</th><th>Compared with idle</th></tr>
+            <tr><td>50%</td><td>40 ms</td><td>2x</td></tr>
+            <tr><td>70%</td><td>67 ms</td><td>3.3x</td></tr>
+            <tr><td>80%</td><td>100 ms</td><td>5x</td></tr>
+            <tr><td>90%</td><td>200 ms</td><td>10x</td></tr>
+            <tr><td>95%</td><td>400 ms</td><td>20x</td></tr>
+            <tr><td>99%</td><td>2,000 ms</td><td>100x</td></tr>
+        </table>
+
+        <p>Real systems with many workers (M/M/c) stay flat for longer and then turn even more sharply, and tail latency turns earlier than the mean. Either way, the last 20% of utilisation costs far more latency than the first 80%. That is why capacity plans target 60 to 75% of measured capacity at peak, and why the measured knee, not the theoretical maximum, is the number to plan from.</p>
+
+        <h3 id="failure-headroom-n-1-and-zone-loss">Failure headroom: N+1 and zone loss</h3>
+
+        <ul>
+            <li><strong>N+1:</strong> the service must meet its SLO with one instance (pod, node, broker) missing, because deploys, evictions and node failures remove instances routinely.</li>
+            <li><strong>Zone failure:</strong> with replicas spread across 3 availability zones, losing a zone removes a third of capacity at once. The remaining two zones must carry peak load. Spread pods evenly with topology spread constraints (see <a href="../kubernetes-core/scaling.html">Scaling &amp; Scheduling</a>) or the zone you lose may be the one holding half the pods.</li>
+            <li><strong>Autoscaling is not instant:</strong> a new node can take a minute or more and a new pod tens of seconds to become ready. Headroom has to cover the gap, and a known peak should be pre-scaled rather than left to the autoscaler.</li>
+        </ul>
+
+        <h3 id="growth-forecasts">Growth forecasts</h3>
+
+        <ul>
+            <li>Start from measured peaks (busiest minute, not daily average) for each key endpoint.</li>
+            <li>Apply organic growth (trend from the last 6 to 12 months), plus known events (launches, campaigns, seasonal peaks such as last year's peak times this year's growth).</li>
+            <li>Track the cost driver per unit of business: requests per order, CPU per 1,000 requests. If a release doubles queries per page, the forecast changes even if traffic does not.</li>
+            <li>Review the plan on a schedule and after every major release, and re-test when the per-pod throughput might have changed.</li>
+        </ul>
+
+        <h3 id="worked-example-from-per-pod-throughput-to-replicas-nodes-and">Worked example: from per-pod throughput to replicas, nodes and limits</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Capacity plan: checkout API</span>
+                <span class="tag tag-green">Calculation</span>
+            </div>
+<pre>
+Measured (breakpoint test, one pod, 1 vCPU / 1.5 GiB request):
+  knee            = 250 req/s per pod (p95 stays under the 300 ms SLO up to here)
+  CPU at 175 req/s = about 60% of the 1 vCPU request
+
+Planning targets:
+  normal operation: run at 70% of the knee   -&gt; 250 x 0.70 = 175 req/s per pod
+  after losing a zone: up to 90% of the knee -&gt; 250 x 0.90 = 225 req/s per pod
+
+Forecast peak:
+  last year's peak 3,000 req/s x 1.4 growth  = 4,200 req/s
+
+Replicas, normal operation:
+  ceil(4,200 / 175) = 24 pods
+
+Replicas, one of 3 zones lost:
+  2 zones must carry 4,200 req/s at 225 req/s per pod
+  ceil(4,200 / 225) = 19 pods across 2 zones -&gt; 10 per zone
+  10 per zone x 3 zones = 30 pods               &lt;- the zone constraint wins
+
+Result: run at least 30 pods (10 per zone) during the peak.
+
+HPA:
+  minReplicas: 30 for the event (12 on normal days), maxReplicas: 45
+  target: 175 req/s per pod (custom metric) or CPU averageUtilization: 60
+
+Database limit check (Postgres max_connections = 500, keep 20 for admin and replication):
+  45 pods x 10 connections per pool = 450 &lt;= 480   OK
+  (60 pods would need 600: cap maxReplicas or put PgBouncer in front)
+
+Nodes (assume 7 pods fit per node after system reserves and DaemonSets):
+  30 pods: 10 per zone / 7 = 2 nodes per zone  -&gt; 6 nodes
+  45 pods: 15 per zone / 7 = 3 nodes per zone  -&gt; 9 nodes
+
+Cost (assumed $0.40 per node-hour, on-demand):
+  6 nodes x 730 h x $0.40 = $1,752 per month baseline for the peak period
+  9 nodes x 730 h x $0.40 = $2,628 per month at maxReplicas
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">hpa-checkout.yaml</span>
+                <span class="tag tag-blue">autoscaling/v2</span>
+            </div>
+<pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: checkout-api
+  namespace: shop
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: checkout-api
+  minReplicas: 30              # pre-scaled for the event; 12 on normal days
+  maxReplicas: 45              # bounded by database connections (45 x 10 = 450)
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: http_requests_per_second   # served by a Prometheus adapter
+        target:
+          type: AverageValue
+          averageValue: "175"              # 70% of the measured knee
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60           # CPU measured at 175 req/s
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 600
+</pre>
+        </div>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>Turning results into settings</h4>
+                <ul>
+                    <li><strong>HPA target:</strong> the per-pod rate or CPU you measured at your planned utilisation, not an arbitrary 80%. See <a href="../kubernetes-core/scaling.html">Scaling &amp; Scheduling</a>.</li>
+                    <li><strong>Resource requests:</strong> set from the test's measured usage so the scheduler packs nodes correctly and the HPA percentage means something.</li>
+                    <li><strong>Node pools:</strong> size limits and instance types so <code>maxReplicas</code> can actually be scheduled; with Karpenter set NodePool <code>limits</code> to match (see <a href="../kubernetes-advanced/karpenter.html">Karpenter</a>).</li>
+                    <li><strong>Databases and downstreams:</strong> max pods x pool size must fit the database connection limit; check downstream rate limits and quotas against peak.</li>
+                    <li><strong>Pod disruption budgets:</strong> make sure voluntary disruptions during the event cannot drop below the capacity you planned.</li>
+                </ul>
+            </div>
+            <div class="card card-success">
+                <h4>Cost</h4>
+                <ul>
+                    <li>Headroom is a cost you choose. Write down the price of each option (for example 24 pods vs 30 pods for zone resilience) so the business decides with numbers.</li>
+                    <li>Pre-scale only for the event window, then scale back. Use Savings Plans or reserved capacity for the steady baseline and on-demand or spot for burst (see <a href="../infrastructure/cost-finops.html">Cost &amp; FinOps</a>).</li>
+                    <li>A performance fix that raises per-pod throughput from 175 to 250 req/s cuts this example from 24 to 17 pods: load tests find savings too.</li>
+                    <li>Count the test's own cost: load generators, data transfer and NAT gateway charges for a multi-hour soak.</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 9. Running tests safely -->
+        <!-- ============================================ -->
+        <h2 id="running-safely">9. Running Tests Safely</h2>
+
+        <div class="point">
+            <div class="point-num">1</div>
+            <div class="point-content">
+                <div class="point-title">Environment</div>Use a production-like environment: the same instance types, replica counts (or a known fraction of them), configuration, database size and indexes. Results from a staging database with 1% of production data do not transfer. Record what differs so readers can judge the numbers.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">2</div>
+            <div class="point-content">
+                <div class="point-title">Production testing, carefully</div>Sometimes only production is realistic enough. Test off-peak, start at a small fraction of capacity and ramp in steps, mark test traffic (an <code>X-Load-Test</code> header or test accounts) so analytics, billing, emails and fraud systems ignore it, and keep side effects out (test payment methods, orders that are never fulfilled). Read-only flows or shadowed traffic are the safest start.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">3</div>
+            <div class="point-content">
+                <div class="point-title">Rate limits and WAF</div>Load from a few IP addresses looks like an attack. Decide whether you are testing the rate limiter or the service behind it; if the service, allowlist the load generators explicitly and only for the test window. Tell the security team so the traffic does not trigger an incident.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">4</div>
+            <div class="point-content">
+                <div class="point-title">Clean up</div>Create test data with a clear prefix (<code>loadtest-</code>) or flag, and have a script that deletes it afterwards: orders, carts, users, uploaded files, queue messages, cache keys. A soak test can write millions of rows; check disk and backup size too.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">5</div>
+            <div class="point-content">
+                <div class="point-title">Tell stakeholders</div>Announce the test in advance: when, which environment, peak load, expected impact, who is running it, which channel to use, and how to stop it. Notify the on-call engineers of every service the traffic reaches, including shared databases and downstream teams.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">6</div>
+            <div class="point-content">
+                <div class="point-title">Kill switch</div>Before you start, know how to stop within seconds: k6 <code>abortOnFail</code> thresholds and Ctrl-C, <code>kubectl delete testrun</code>, the Locust stop button or killing the coordinator, scaling the worker Deployment to zero, or blocking the test header at the ingress. Agree the abort criteria (error rate, latency, a customer-facing alarm) and give one person the authority to pull it.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num">7</div>
+            <div class="point-content">
+                <div class="point-title">Never load-test third parties without permission</div>Sending load to someone else's API (payment gateways, identity providers, SaaS APIs, a partner's endpoints) can breach their terms of service, get your account or IP blocked, cost real money per call, or look like a denial-of-service attack. Use their sandbox at its documented limits, or mock them. Load-testing a dependency for real needs the owner's written agreement. Check your cloud provider's stress-testing policy too.
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 10. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">10. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">&#128722;</span>
+                <span class="title">Scenario: Black Friday readiness</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> an online shop expects its biggest day in 6 weeks. Last year's peak was 3,000 req/s at the API; marketing expects 40% more traffic, and the sale opens at a fixed time, so traffic will jump within a minute.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>Build the forecast per flow from last year's busiest minute: 4,200 req/s total, with the checkout share and the search share broken out. Plan the test at 1.5x the forecast (6,300 req/s) to cover the error in the forecast.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span>Model the mix from last year's logs, with realistic product popularity and enough test accounts. Mock the payment gateway or use its sandbox; agree with any other third party in writing.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span>Run a smoke test, then an average-load test, then a stress test at 6,300 req/s for 30 minutes, then a spike test from 1,000 to 6,300 req/s in 60 seconds, then a 4-hour soak at forecast load. Use k6-operator with <code>parallelism</code> sized so no runner exceeds about 70% CPU, and give every run its own <code>testid</code> tag so dashboards can compare them.</span></div>
+                <div class="cmd">kubectl apply -f testrun-stress.yaml &amp;&amp; kubectl get testrun -n load-testing -w</div>
+                <div class="scenario-step"><span class="step-num">4.</span><span>For each run, record the first saturated resource and fix it: in a typical rehearsal, a database connection pool, an unindexed query on the order history, and autoscaling that takes 3 minutes to add nodes during the spike.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span><span>Convert results to a capacity plan (section 8): replicas per zone that survive losing a zone, HPA <code>minReplicas</code> raised the day before, node pools and database limits that allow <code>maxReplicas</code>, and pre-warmed caches and load balancers if your provider needs it.</span></div>
+                <div class="cmd">kubectl patch hpa checkout-api -n shop --type merge -p '{"spec":{"minReplicas":30}}'</div>
+                <div class="scenario-step"><span class="step-num">6.</span><span>Prepare the day: change freeze, dashboards with the SLOs, load-shedding and feature flags to turn off expensive features (recommendations, live inventory counts), a rehearsed runbook, and on-call staff in a shared channel.</span></div>
+                <p><strong>Outcome:</strong> the team goes into the event with measured, not assumed, capacity (for example 30 pods across 3 zones, 6 nodes pre-provisioned, database at 450 of 480 usable connections at max scale) and a list of known limits with their mitigations.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">&#9888;</span>
+                <span class="title">Scenario: a release adds 40 ms at p95 and CI catches it</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> every pull request runs a 10-minute k6 average-load test against a dedicated performance environment. The baseline p95 for <code>GET /api/products/:id</code> is 160 ms and the global p95 is 230 ms; the thresholds are <code>p(95)&lt;250</code> globally and <code>p(95)&lt;200</code> for that endpoint, about 10 to 25% above baseline.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>A pull request that adds "recently viewed" data to the product response fails the job: the threshold <code>http_req_duration{name:GET /api/products/:id}</code> is marked failed with p(95)=201ms, and the global p95 is 270 ms. k6 exits with code 99 and the required check blocks the merge.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span>Rule out noise: re-run the job, and run the same test against a build of the main branch. Main stays at 230 ms; the branch is at 270 ms in both runs. The regression is real and about 40 ms.</span></div>
+                <div class="cmd">k6 run -e BASE_URL=https://perf.shop.example.com --tag testid=main-baseline tests/load/shop.js; echo "exit code: $?"</div>
+                <div class="scenario-step"><span class="step-num">3.</span><span>The per-endpoint tags point at the product endpoint only; search and checkout are unchanged. Server-side traces for the slow requests show a new database query per product in a loop (an N+1 query) for the "recently viewed" list.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span>The developer batches the lookup into one query and caches it per user. The next run shows p95 back at 232 ms and the checks green.</span></div>
+                <p><strong>Lessons:</strong> per-endpoint thresholds catch a regression that a global threshold could hide; thresholds need a margin above baseline so normal variance does not fail builds; and the environment and data must be stable, or teams learn to ignore red builds. Store the k6 summary from main so you can compare branch against baseline, not only against an absolute limit.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">&#128269;</span>
+                <span class="title">Scenario: throughput plateaus at 1,200 RPS (find the bottleneck)</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> a breakpoint test raises the arrival rate from 200 to 3,000 req/s. Achieved throughput climbs to 1,200 req/s and stays flat while p95 rises from 120 ms to 4 s and <code>dropped_iterations</code> appears. The 12 application pods sit at about 45% CPU and the HPA does not scale.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span><strong>Check the load generator first.</strong> k6 runner CPU is at 35%, network is far below its limit, and the server-side request rate matches the client side. The plateau is in the system, not the tool.</span></div>
+                <div class="cmd">kubectl top pods -n load-testing</div>
+                <div class="scenario-step"><span class="step-num">2.</span><span><strong>Walk the request path.</strong> The ingress and load balancer show no rejected connections or surge queue. Pods show low CPU and no CPU throttling, so the pods are waiting, not working.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span><strong>Look for a bounded pool.</strong> The PromQL query <code>sum(hikaricp_connections_pending{namespace="shop"})</code> rises from 0 to more than 300 at the plateau, and every pod's pool is at its maximum of 10 connections. Database CPU is only 40%.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span><strong>Confirm with Little's Law.</strong> 12 pods x 10 connections = 120 connections. Each request holds a connection for about 100 ms (the query plus result streaming). Maximum throughput = 120 / 0.1 s = 1,200 req/s, exactly the plateau.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span><span><strong>Explain the HPA.</strong> The HPA scales on CPU, which stays at 45% because threads are blocked on the pool. Adding pods would help only until the database connection limit; CPU was the wrong signal for this service.</span></div>
+                <div class="cmd">kubectl describe hpa checkout-api -n shop</div>
+                <div class="scenario-step"><span class="step-num">6.</span><span><strong>Fix and re-test.</strong> Cut connection hold time (an index brings the query from 80 ms to 15 ms, about 35 ms held per request, so the same 120 connections allow about 3,400 req/s), size pools from the database limit, and add a pool-wait or in-flight metric to the HPA. The re-test plateaus at about 3,100 req/s with the knee near 2,600 req/s, now limited by pod CPU, which the HPA does see.</span></div>
+                <p><strong>Lesson:</strong> when throughput flattens while CPU is low, look for a fixed-size resource: connection pools, thread pools, worker counts, file descriptors, locks, or a single-threaded component. Little's Law tells you whether the numbers add up.</p>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 11. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">11. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: What is the difference between load, stress, spike, soak and breakpoint tests?</div>
+            <div class="a">
+                <p><strong>Average-load</strong> checks SLOs at normal peak traffic. <strong>Stress</strong> goes above peak to see how the system degrades and which resource saturates first. <strong>Spike</strong> applies a sudden surge to test autoscaling and recovery. <strong>Soak</strong> holds normal load for hours to find leaks and drift. <strong>Breakpoint</strong> ramps until failure to find maximum capacity and the failure mode. A <strong>smoke</strong> test with minimal load comes first to prove the script works.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Explain open and closed workload models. Which would you use for a public API?</div>
+            <div class="a">
+                <p>In a <strong>closed</strong> model a fixed number of users each wait for a response before sending the next request, so load falls when the system slows. In an <strong>open</strong> model requests arrive at a set rate regardless of responses, so in-flight work grows when the system slows. A public API receives independent requests from many clients, so an open model (k6 <code>constant-arrival-rate</code> or <code>ramping-arrival-rate</code>) is closer to reality. A closed model fits systems with a fixed client population, such as a pool of workers.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What is coordinated omission and how do you avoid it?</div>
+            <div class="a">
+                <p>It is when a closed-loop load generator stops sending while the server stalls, so the requests that would have suffered the stall are never sent or measured. Percentiles then look much better than real user experience. Avoid it with an open-model generator, by measuring latency from the intended send time (wrk2, HdrHistogram), by making sure the generator is not saturated, and in k6 by keeping <code>dropped_iterations</code> at zero.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: State Little's Law and use it.</div>
+            <div class="a">
+                <p><code>L = &lambda; x W</code>: average items in the system equals arrival rate times average time in the system. At 400 req/s with 250 ms latency there are 100 requests in flight. To drive 400 iterations/s in a closed model where each iteration takes 2.25 s including think time, you need 900 VUs. It also gives ceilings: 120 connections held 100 ms each cap throughput at 1,200 req/s.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: Why report p95 and p99 instead of the average?</div>
+            <div class="a">
+                <p>Latency distributions have long tails, and the average hides them: a few multi-second requests barely move the mean. Users who make many calls per page hit the tail often (about 64% of 20-call pages see at least one p95-or-worse call). SLOs are written on percentiles for this reason. Also, never average percentiles across pods or runners; aggregate histograms and compute the percentile from the merged data.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: How do you make a load test fail a CI pipeline?</div>
+            <div class="a">
+                <p>Encode the SLOs as pass or fail rules in the tool. In k6, thresholds such as <code>http_req_duration: ['p(95)&lt;300']</code> and <code>http_req_failed: ['rate&lt;0.01']</code> make k6 exit with code 99 when they fail, which fails the job; <code>abortOnFail</code> stops a bad run early. In Locust, set <code>environment.process_exit_code</code> in a <code>quitting</code> event listener. Keep CI tests short, on a stable environment, with thresholds a margin above the baseline.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: Throughput stops increasing at some load but CPU is only 40%. What do you check?</div>
+            <div class="a">
+                <p>First the load generator (its CPU, network, dropped iterations) and whether the server sees the same rate. Then a fixed-size resource on the path: database or HTTP client connection pools (pending waits), thread or worker pools, locks, file descriptors, a single-threaded component, a downstream rate limit, or CPU throttling from a low limit. Use Little's Law to check whether pool size divided by hold time equals the plateau.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: Why not run production at 90% CPU to save money?</div>
+            <div class="a">
+                <p>Queueing delay grows sharply near full utilisation: in a simple M/M/1 model response time is <code>S / (1 - &rho;)</code>, so going from 70% to 90% roughly triples it, and tail latency gets worse sooner. You also need room for a lost instance or zone, for autoscaling lag, and for forecast error. Plans typically target 60 to 75% of measured capacity at peak.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: Walk through turning a load-test result into a replica count.</div>
+            <div class="a">
+                <p>Measure the knee per pod (say 250 req/s at the SLO), choose a planning utilisation (70% gives 175 req/s), and divide the forecast peak by it (4,200 / 175 = 24 pods). Then apply failure headroom: to survive losing one of 3 zones at up to 90% of the knee, 2 zones need 19 pods, so 10 per zone and 30 in total. Check that nodes, database connections (pods x pool size) and downstream quotas allow <code>maxReplicas</code>, set the HPA target from the measured per-pod rate or CPU, and price the result.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: How do you generate more load than one machine can produce?</div>
+            <div class="a">
+                <p>Distribute it. With k6 on Kubernetes, the k6-operator's <code>TestRun</code> resource runs <code>parallelism</code> runner pods that each execute a slice of the load; aggregate metrics in one backend because each runner evaluates thresholds on its own share. With Locust, run one coordinator (<code>--master</code>) and many workers (<code>--worker</code>), or <code>--processes</code> on one machine. Keep generators off the nodes of the system under test and monitor their CPU.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: What precautions do you take before load-testing production?</div>
+            <div class="a">
+                <p>Agree goals, time window and abort criteria; notify on-call and dependent teams; mark test traffic so billing, analytics and emails ignore it; use test accounts and sandbox payments; ramp gradually from a small fraction; have a kill switch someone owns; allowlist generators at the WAF only for the window; never send load to third-party APIs without permission; clean up test data afterwards.</p>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 12. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">12. Official Documentation</h2>
+
+        <ul>
+            <li><a href="https://grafana.com/docs/k6/latest/">k6 documentation</a>: scripting, scenarios and executors, checks, thresholds, outputs and the built-in metrics reference</li>
+            <li><a href="https://github.com/grafana/k6/releases/tag/v2.0.0">k6 v2.0.0 release notes</a>: the breaking changes from v1 (removed commands and executor, summary flags, cloud commands, moved modules)</li>
+            <li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">k6: Open and closed models</a>: why arrival-rate executors avoid coordinated omission, and how to size VUs for them</li>
+            <li><a href="https://grafana.com/docs/k6/latest/using-k6/thresholds/">k6 thresholds</a>: syntax for percentiles and rates, tagged sub-metrics, <code>abortOnFail</code> and exit codes</li>
+            <li><a href="https://grafana.com/docs/k6/latest/set-up/set-up-distributed-k6/">Distributed k6 with k6-operator</a>: installing the operator and configuring the <code>TestRun</code> resource</li>
+            <li><a href="https://github.com/grafana/run-k6-action">grafana/run-k6-action</a>: running k6 scripts in GitHub Actions (inputs, parallel runs, cloud results)</li>
+            <li><a href="https://docs.locust.io/en/stable/">Locust documentation</a>: writing locustfiles, headless runs, configuration and the event hooks API</li>
+            <li><a href="https://docs.locust.io/en/stable/running-distributed.html">Locust: Distributed load generation</a>: running one coordinator and many workers, and the related flags</li>
+            <li><a href="https://docs.gatling.io/">Gatling documentation</a>: the SDKs, open and closed injection profiles, assertions and reports</li>
+            <li><a href="https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/">Kubernetes Horizontal Pod Autoscaling</a>: the scaling algorithm, metric types and the <code>behavior</code> field used in section 8</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

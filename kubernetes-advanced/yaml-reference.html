@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YAML Reference | K8s/DevOps/SRE</title>
+    <title>Kubernetes YAML Reference - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes YAML templates for 1.37: Pod, Deployment, Services, Gateway API, RBAC, StatefulSet, quotas, apiVersion table and kubectl generators.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/yaml-reference.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes YAML Reference">
+    <meta property="og:description" content="Kubernetes YAML templates for 1.37: Pod, Deployment, Services, Gateway API, RBAC, StatefulSet, quotas, apiVersion table and kubectl generators.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/yaml-reference.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,20 +21,19 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; YAML Reference
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">YAML Reference</span></nav>
 
     <h1>Complete YAML Reference</h1>
     <p class="subtitle">Every Kubernetes resource YAML template you need, with apiVersion lookup, field explanations, and kubectl generators. Copy-paste ready for the exam and production.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Gateway API 1.7</p>
 
     <!-- ============================================================ -->
     <!-- 1. YAML BASICS -->
     <!-- ============================================================ -->
 
-    <h2>1. YAML Basics</h2>
+    <h2 id="yaml-basics">1. YAML Basics</h2>
 
-    <h3>Top-Level Structure</h3>
+    <h3 id="top-level-structure">Top-Level Structure</h3>
 
     <p>Every Kubernetes manifest has four top-level fields:</p>
 
@@ -39,7 +47,7 @@ apiVersion: v1              # API group/version for this resource
 kind: Pod                   # Type of resource
 metadata:                   # Data that identifies the resource
   name: my-pod             # Required: unique within namespace
-  namespace: default       # Optional: defaults to "default"
+  namespace: default       # Optional: defaults to the current context's namespace (or -n)
   labels:                  # Key-value pairs for selection/grouping
     app: web
     env: production
@@ -48,11 +56,11 @@ metadata:                   # Data that identifies the resource
 spec:                       # Desired state (resource-specific)
   containers:
   - name: web
-    image: nginx:1.25
+    image: nginx:1.30-alpine
         </pre>
     </div>
 
-    <h3>Indentation Rules</h3>
+    <h3 id="indentation-rules">Indentation Rules</h3>
 
     <div class="card card-warning">
         <h4>Critical Rules</h4>
@@ -65,7 +73,7 @@ spec:                       # Desired state (resource-specific)
         </ul>
     </div>
 
-    <h3>Multi-line Strings</h3>
+    <h3 id="multi-line-strings">Multi-line Strings</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -73,29 +81,26 @@ spec:                       # Desired state (resource-specific)
             <span class="tag tag-green">Strings</span>
         </div>
         <pre>
-# Literal Block Scalar (|) - preserves newlines exactly
 data:
+  # Literal Block Scalar (|) - preserves newlines exactly
   config.ini: |
     [database]
     host=localhost
     port=5432
     name=mydb
 
-# Folded Block Scalar (>) - folds newlines into spaces
-data:
-  description: >
+  # Folded Block Scalar (&gt;) - folds newlines into spaces
+  description: &gt;
     This is a long description
     that will be folded into
     a single line with spaces.
 
-# Literal with strip (|-) - removes trailing newline
-data:
+  # Literal with strip (|-) - removes trailing newline
   script: |-
     #!/bin/bash
     echo "hello"
 
-# Literal with keep (|+) - keeps all trailing newlines
-data:
+  # Literal with keep (|+) - keeps all trailing newlines
   text: |+
     line one
     line two
@@ -103,7 +108,7 @@ data:
         </pre>
     </div>
 
-    <h3>Lists vs Maps</h3>
+    <h3 id="lists-vs-maps">Lists vs Maps</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -119,9 +124,9 @@ metadata:
 # List (array) - items prefixed with dash
 containers:
 - name: app
-  image: nginx
+  image: nginx:1.30-alpine
 - name: sidecar
-  image: envoy
+  image: envoyproxy/envoy:v1.40.2
 
 # List of scalars
 args:
@@ -135,20 +140,27 @@ ports: [80, 443, 8080]
 # Inline map (flow mapping)
 labels: {app: web, tier: frontend}
 
-# Boolean values (be careful!)
+# Booleans, numbers and strings (be careful!)
+# Each key appears once: a repeated key in one document fails
+# kubectl's strict decoding ("already set in map").
 enabled: true           # boolean true
-enabled: "true"         # string "true"
-port: 80               # integer
-port: "80"             # string
+enabledText: "true"     # string "true"
+port: 80                # integer
+portText: "80"          # string
+legacyFlag: yes         # boolean true! Kubernetes parses YAML 1.1 rules,
+                        # where yes/no/on/off are booleans
+country: "NO"           # quoted: unquoted NO is boolean false (the "Norway problem")
+# In env vars always quote: value: "yes". An unquoted yes fails with
+# "cannot unmarshal bool into ... string"
 
 # Null values
-value: null
-value: ~
-value:                 # also null (empty value)
+nullA: null
+nullB: ~
+nullC:                  # also null (empty value)
         </pre>
     </div>
 
-    <h3>Comments</h3>
+    <h3 id="comments">Comments</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -171,10 +183,10 @@ metadata:
     <!-- 2. apiVersion REFERENCE TABLE -->
     <!-- ============================================================ -->
 
-    <h2>2. apiVersion Reference Table</h2>
+    <h2 id="apiversion-reference-table">2. apiVersion Reference Table</h2>
 
     <div class="card card-info">
-        <h4>How to find the right apiVersion</h4>
+        <h3 id="how-to-find-the-right-apiversion" class="heading-sm">How to find the right apiVersion</h3>
         <p>Use <code>kubectl api-resources</code> to list all resources with their API groups. Use <code>kubectl api-versions</code> to list all available API versions on the cluster.</p>
     </div>
 
@@ -198,6 +210,8 @@ metadata:
             <tr><td>Node</td><td><code>v1</code></td><td>core</td></tr>
             <tr><td>LimitRange</td><td><code>v1</code></td><td>core</td></tr>
             <tr><td>ResourceQuota</td><td><code>v1</code></td><td>core</td></tr>
+            <tr><td>Endpoints (deprecated 1.33; use EndpointSlice)</td><td><code>v1</code></td><td>core</td></tr>
+            <tr><td>EndpointSlice</td><td><code>discovery.k8s.io/v1</code></td><td>discovery.k8s.io</td></tr>
             <tr><td colspan="3" style="background: var(--card-bg2);"></td></tr>
             <tr><td>Deployment</td><td><code>apps/v1</code></td><td>apps</td></tr>
             <tr><td>StatefulSet</td><td><code>apps/v1</code></td><td>apps</td></tr>
@@ -210,6 +224,7 @@ metadata:
             <tr><td>Ingress</td><td><code>networking.k8s.io/v1</code></td><td>networking.k8s.io</td></tr>
             <tr><td>NetworkPolicy</td><td><code>networking.k8s.io/v1</code></td><td>networking.k8s.io</td></tr>
             <tr><td>IngressClass</td><td><code>networking.k8s.io/v1</code></td><td>networking.k8s.io</td></tr>
+            <tr><td>GatewayClass, Gateway, HTTPRoute, GRPCRoute (CRDs: install Gateway API)</td><td><code>gateway.networking.k8s.io/v1</code></td><td>gateway.networking.k8s.io</td></tr>
             <tr><td colspan="3" style="background: var(--card-bg2);"></td></tr>
             <tr><td>Role</td><td><code>rbac.authorization.k8s.io/v1</code></td><td>rbac.authorization.k8s.io</td></tr>
             <tr><td>ClusterRole</td><td><code>rbac.authorization.k8s.io/v1</code></td><td>rbac.authorization.k8s.io</td></tr>
@@ -220,20 +235,30 @@ metadata:
             <tr><td colspan="3" style="background: var(--card-bg2);"></td></tr>
             <tr><td>PodDisruptionBudget</td><td><code>policy/v1</code></td><td>policy</td></tr>
             <tr><td colspan="3" style="background: var(--card-bg2);"></td></tr>
+            <tr><td>PriorityClass</td><td><code>scheduling.k8s.io/v1</code></td><td>scheduling.k8s.io</td></tr>
+            <tr><td>CustomResourceDefinition</td><td><code>apiextensions.k8s.io/v1</code></td><td>apiextensions.k8s.io</td></tr>
+            <tr><td>ValidatingAdmissionPolicy, ValidatingAdmissionPolicyBinding (GA 1.30)</td><td><code>admissionregistration.k8s.io/v1</code></td><td>admissionregistration.k8s.io</td></tr>
+            <tr><td>MutatingAdmissionPolicy, MutatingAdmissionPolicyBinding (GA 1.36)</td><td><code>admissionregistration.k8s.io/v1</code></td><td>admissionregistration.k8s.io</td></tr>
+            <tr><td>ValidatingWebhookConfiguration, MutatingWebhookConfiguration</td><td><code>admissionregistration.k8s.io/v1</code></td><td>admissionregistration.k8s.io</td></tr>
+            <tr><td>ResourceClaim, ResourceClaimTemplate, DeviceClass (Dynamic Resource Allocation, GA 1.34)</td><td><code>resource.k8s.io/v1</code></td><td>resource.k8s.io</td></tr>
+            <tr><td colspan="3" style="background: var(--card-bg2);"></td></tr>
             <tr><td>StorageClass</td><td><code>storage.k8s.io/v1</code></td><td>storage.k8s.io</td></tr>
             <tr><td>CSIDriver</td><td><code>storage.k8s.io/v1</code></td><td>storage.k8s.io</td></tr>
-            <tr><td>VolumeSnapshot</td><td><code>snapshot.storage.k8s.io/v1</code></td><td>snapshot.storage.k8s.io</td></tr>
+            <tr><td>VolumeAttributesClass</td><td><code>storage.k8s.io/v1</code></td><td>storage.k8s.io</td></tr>
+            <tr><td>VolumeSnapshot, VolumeSnapshotClass (CRDs: need the external-snapshotter controller and CRDs)</td><td><code>snapshot.storage.k8s.io/v1</code></td><td>snapshot.storage.k8s.io</td></tr>
         </tbody>
     </table>
+
+    <p>Rows marked CRD are not built into Kubernetes: <code>kubectl apply</code> fails with "no matches for kind" until their CRDs are installed. Check what your cluster serves with <code>kubectl api-resources | grep -i &lt;kind&gt;</code>.</p>
 
     <!-- ============================================================ -->
     <!-- 3. COMPLETE YAML TEMPLATES -->
     <!-- ============================================================ -->
 
-    <h2>3. Complete YAML Templates</h2>
+    <h2 id="complete-yaml-templates">3. Complete YAML Templates</h2>
 
     <!-- Pod -->
-    <h3>Pod (Full Featured)</h3>
+    <h3 id="pod-full-featured">Pod (Full Featured)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -255,22 +280,54 @@ metadata:
 spec:
   serviceAccountName: web-sa         # ServiceAccount for RBAC
   restartPolicy: Always              # Always | OnFailure | Never
-  terminationGracePeriodSeconds: 30  # Time to wait before SIGKILL
+  terminationGracePeriodSeconds: 30  # preStop + SIGTERM handling must fit; then SIGKILL
 
-  # Security context at pod level (applies to all containers)
+  # Security context at pod level (applies to all containers).
+  # With the per-container settings below, this passes the PSA
+  # "restricted" level that the Namespace template (later) enforces.
   securityContext:
     runAsUser: 1000                   # UID to run as
     runAsGroup: 3000                  # GID to run as
     fsGroup: 2000                    # GID for volume mounts
     runAsNonRoot: true               # Refuse to run as root
+    seccompProfile:
+      type: RuntimeDefault           # Required by "restricted"
 
-  # Init containers run sequentially before main containers
+  # Init containers run in order before main containers start
   initContainers:
+  # Native sidecar (GA in 1.33): an init container with restartPolicy: Always
+  # starts before the others, keeps running beside the app, and stops after it
+  - name: log-shipper
+    image: fluent/fluent-bit:5.2.2
+    restartPolicy: Always
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+    volumeMounts:
+    - name: data-vol
+      mountPath: /var/data
+      readOnly: true
   - name: init-db-check
-    image: busybox:1.36
+    image: busybox:1.38
     command: ['sh', '-c', 'until nc -z db-svc 5432; do sleep 2; done']
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
   - name: init-migrations
     image: myapp/migrations:v2
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     env:
     - name: DB_URL
       valueFrom:
@@ -391,23 +448,12 @@ spec:
         exec:
           command: ["/bin/sh", "-c", "echo started > /tmp/started"]
       preStop:
-        exec:
-          command: ["/bin/sh", "-c", "sleep 5 && kill -SIGTERM 1"]
-
-  # Sidecar container
-  - name: log-shipper
-    image: fluent/fluent-bit:2.1
-    resources:
-      requests:
-        cpu: 50m
-        memory: 64Mi
-      limits:
-        cpu: 100m
-        memory: 128Mi
-    volumeMounts:
-    - name: data-vol
-      mountPath: /var/data
-      readOnly: true
+        # Native sleep action (on by default since 1.30): no shell needed, so it
+        # also works on distroless images. Gives load balancers time to stop
+        # sending traffic. The kubelet sends SIGTERM itself after preStop ends;
+        # both count against terminationGracePeriodSeconds.
+        sleep:
+          seconds: 5
 
   # Volumes
   volumes:
@@ -469,11 +515,15 @@ spec:
     effect: "NoExecute"
     tolerationSeconds: 300
 
-  # DNS configuration
+  # DNS configuration: keep ClusterFirst (CoreDNS) and only tune options.
+  # Do not add public nameservers here: on CoreDNS timeouts, cluster names
+  # would resolve inconsistently and queries would leak. Custom nameservers
+  # belong with dnsPolicy: None, which replaces cluster DNS entirely.
   dnsPolicy: ClusterFirst
   dnsConfig:
-    nameservers:
-    - 8.8.8.8
+    options:
+    - name: ndots
+      value: "2"                     # Fewer search-path lookups for external names
     searches:
     - my-namespace.svc.cluster.local
 
@@ -493,7 +543,7 @@ spec:
     </div>
 
     <!-- Deployment -->
-    <h3>Deployment</h3>
+    <h3 id="deployment">Deployment</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -594,7 +644,7 @@ spec:
     </div>
 
     <!-- Service -->
-    <h3>Service (ClusterIP / NodePort / LoadBalancer)</h3>
+    <h3 id="service-clusterip-nodeport-loadbalancer">Service (ClusterIP / NodePort / LoadBalancer)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -669,17 +719,21 @@ spec:
         </div>
         <pre>
 # LoadBalancer - provisions external cloud LB
+# AWS example for the AWS Load Balancer Controller (the EKS standard).
+# The older in-tree annotations (aws-load-balancer-type: "nlb",
+# aws-load-balancer-internal) are legacy: the controller ignores Services
+# that use them.
 apiVersion: v1
 kind: Service
 metadata:
   name: web-lb
   annotations:
-    # AWS-specific annotations
-    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
-    service.beta.kubernetes.io/aws-load-balancer-internal: "false"
-    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing   # Default: internal
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip       # ip | instance
+    service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true
 spec:
   type: LoadBalancer
+  loadBalancerClass: service.k8s.aws/nlb   # Hand this Service to the AWS LB Controller
   selector:
     app: web
   ports:
@@ -697,7 +751,11 @@ spec:
     </div>
 
     <!-- Ingress -->
-    <h3>Ingress</h3>
+    <h3 id="ingress">Ingress</h3>
+
+    <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+
+    <p>The Ingress template below still shows the <code>nginx.ingress.kubernetes.io/*</code> annotations because many existing clusters use them; other controllers ignore them. For new work prefer the Gateway API template that follows.</p>
 
     <div class="code-block">
         <div class="code-header">
@@ -773,8 +831,82 @@ spec:
         </pre>
     </div>
 
+    <h3 id="gateway-httproute-gateway-api-preferred">Gateway + HTTPRoute (Gateway API, preferred)</h3>
+
+    <p>The same routing with Gateway API v1.7 (CRDs installed separately; see the apiVersion table). The platform team owns the Gateway; app teams own their HTTPRoutes. TLS is configured on the listener; cert-manager can issue the Secret for it once its Gateway API support is enabled.</p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span class="filename">gateway-httproute.yaml</span>
+            <span class="tag tag-green">Gateway API</span>
+        </div>
+        <pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: infra
+spec:
+  gatewayClassName: envoy-gateway    # Name of the GatewayClass your implementation installed
+  listeners:
+  - name: https
+    protocol: HTTPS
+    port: 443
+    hostname: "*.example.com"
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - name: app-tls-secret         # TLS cert stored as Secret in namespace infra
+    allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            gateway-access: "true"   # Only labelled namespaces may attach routes
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-routes
+  namespace: production
+spec:
+  parentRefs:
+  - name: web-gateway
+    namespace: infra
+    sectionName: https
+  hostnames:
+  - app.example.com
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api                  # Longest prefix wins, so / does not shadow it
+    backendRefs:
+    - name: api-svc
+      port: 8080
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /static
+    backendRefs:
+    - name: cdn-svc
+      port: 80
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: frontend-svc
+      port: 80
+    timeouts:
+      request: 30s                   # Whole-request timeout (Extended support)
+        </pre>
+    </div>
+
+    <p>An HTTP-to-HTTPS redirect is a second listener on port 80 with an HTTPRoute that uses a <code>RequestRedirect</code> filter (<code>scheme: https</code>, <code>statusCode: 301</code>). Request size limits and rate limiting have no standard field: each implementation offers its own policy resource.</p>
+
     <!-- ConfigMap -->
-    <h3>ConfigMap</h3>
+    <h3 id="configmap">ConfigMap</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -825,7 +957,7 @@ data:
     </div>
 
     <!-- Secret -->
-    <h3>Secret</h3>
+    <h3 id="secret">Secret</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -889,7 +1021,7 @@ data:
     </div>
 
     <!-- PVC -->
-    <h3>PersistentVolumeClaim</h3>
+    <h3 id="persistentvolumeclaim">PersistentVolumeClaim</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -920,7 +1052,7 @@ spec:
     </div>
 
     <!-- StorageClass -->
-    <h3>StorageClass (AWS gp3)</h3>
+    <h3 id="storageclass-aws-gp3">StorageClass (AWS gp3)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -951,7 +1083,7 @@ mountOptions:
     </div>
 
     <!-- NetworkPolicy -->
-    <h3>NetworkPolicy</h3>
+    <h3 id="networkpolicy">NetworkPolicy</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1067,7 +1199,7 @@ spec:
     </div>
 
     <!-- HPA -->
-    <h3>HorizontalPodAutoscaler (HPA)</h3>
+    <h3 id="horizontalpodautoscaler-hpa">HorizontalPodAutoscaler (HPA)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1130,7 +1262,7 @@ spec:
   # Scaling behavior (control scale up/down speed)
   behavior:
     scaleUp:
-      stabilizationWindowSeconds: 60   # Wait before scaling up again
+      stabilizationWindowSeconds: 60   # Use the lowest recommendation of the last 60s (smoothing, not a cooldown)
       policies:
       - type: Percent
         value: 100                     # Can double pods
@@ -1140,7 +1272,7 @@ spec:
         periodSeconds: 60
       selectPolicy: Max                # Use whichever allows more scaling
     scaleDown:
-      stabilizationWindowSeconds: 300  # Wait 5 min before scaling down
+      stabilizationWindowSeconds: 300  # Use the highest recommendation of the last 5 min
       policies:
       - type: Percent
         value: 10                      # Remove max 10% of pods
@@ -1150,7 +1282,7 @@ spec:
     </div>
 
     <!-- Role + RoleBinding -->
-    <h3>Role + RoleBinding</h3>
+    <h3 id="role-rolebinding">Role + RoleBinding</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1173,8 +1305,11 @@ rules:
   verbs: ["get", "list"]
 - apiGroups: ["apps"]
   resources: ["deployments"]
-  verbs: ["get", "list", "watch"]
+  verbs: ["get"]
   resourceNames: ["web-app"]         # Optional: restrict to specific names
+  # With resourceNames, list/watch work only for requests that select that one
+  # name (kubectl get deployments --field-selector=metadata.name=web-app);
+  # a plain "kubectl get deployments" is forbidden. So grant only get here.
 
 ---
 # RoleBinding (binds Role to users/groups/serviceaccounts)
@@ -1230,7 +1365,7 @@ roleRef:
     </div>
 
     <!-- ServiceAccount -->
-    <h3>ServiceAccount</h3>
+    <h3 id="serviceaccount">ServiceAccount</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1255,7 +1390,7 @@ imagePullSecrets:
     </div>
 
     <!-- Job + CronJob -->
-    <h3>Job + CronJob</h3>
+    <h3 id="job-cronjob">Job + CronJob</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1363,7 +1498,7 @@ spec:
     </div>
 
     <!-- StatefulSet -->
-    <h3>StatefulSet</h3>
+    <h3 id="statefulset">StatefulSet</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1377,8 +1512,11 @@ metadata:
   name: postgres
   namespace: production
 spec:
-  serviceName: postgres-headless     # Required: headless service name
-  replicas: 3
+  serviceName: postgres-headless     # headless Service for per-pod DNS (optional in the API since 1.33)
+  # 1 on purpose: 3 plain postgres pods would be 3 separate, empty primaries
+  # with no replication. For HA use an operator (CloudNativePG, Zalando)
+  # or a managed database.
+  replicas: 1
   podManagementPolicy: OrderedReady  # OrderedReady | Parallel
 
   selector:
@@ -1412,7 +1550,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
       - name: postgres
-        image: postgres:16
+        image: postgres:19
         ports:
         - containerPort: 5432
           name: postgres
@@ -1429,8 +1567,11 @@ spec:
             secretKeyRef:
               name: postgres-secret
               key: password
-        - name: PGDATA
-          value: /var/lib/postgresql/data/pgdata
+        # No PGDATA override: since the 18 images, PGDATA defaults to
+        # /var/lib/postgresql/&lt;major&gt;/docker, so mount the volume at
+        # /var/lib/postgresql (the old /var/lib/postgresql/data mount point
+        # no longer holds the data). The versioned subfolder also keeps the
+        # volume root's lost+found out of the data directory.
         resources:
           requests:
             cpu: 500m
@@ -1440,20 +1581,24 @@ spec:
             memory: 4Gi
         volumeMounts:
         - name: data
-          mountPath: /var/lib/postgresql/data
+          mountPath: /var/lib/postgresql
         livenessProbe:
           exec:
-            command: ["pg_isready", "-U", "postgres"]
+            # Use the configured user: a hard-coded "postgres" logs
+            # 'role "postgres" does not exist' on every probe
+            command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
           initialDelaySeconds: 30
           periodSeconds: 10
         readinessProbe:
           exec:
-            command: ["pg_isready", "-U", "postgres"]
+            command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
           initialDelaySeconds: 5
           periodSeconds: 5
 
 ---
-# Required headless service for StatefulSet
+# Headless Service for the StatefulSet: gives each pod a stable DNS name
+# (postgres-0.postgres-headless.production.svc.cluster.local). Optional in the API since 1.33, but needed
+# for per-pod DNS, so spec.serviceName should point here.
 apiVersion: v1
 kind: Service
 metadata:
@@ -1471,7 +1616,7 @@ spec:
     </div>
 
     <!-- DaemonSet -->
-    <h3>DaemonSet</h3>
+    <h3 id="daemonset">DaemonSet</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1512,7 +1657,7 @@ spec:
       - operator: Exists
       containers:
       - name: node-exporter
-        image: prom/node-exporter:v1.7.0
+        image: prom/node-exporter:v1.13.1
         args:
         - "--path.rootfs=/host"
         - "--path.procfs=/host/proc"
@@ -1555,7 +1700,7 @@ spec:
     </div>
 
     <!-- PodDisruptionBudget -->
-    <h3>PodDisruptionBudget</h3>
+    <h3 id="poddisruptionbudget">PodDisruptionBudget</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1577,13 +1722,14 @@ spec:
     matchLabels:
       app: web
 
-  # Optional: unhealthy pod eviction policy (K8s 1.27+)
-  unhealthyPodEvictionPolicy: IfHealthyBudget  # AlwaysAllow | IfHealthyBudget
+  # Optional: unhealthy pod eviction policy (GA in 1.31)
+  # AlwaysAllow lets drains evict Running-but-not-Ready pods; usually the better choice
+  unhealthyPodEvictionPolicy: IfHealthyBudget  # IfHealthyBudget (default) | AlwaysAllow
         </pre>
     </div>
 
     <!-- LimitRange -->
-    <h3>LimitRange</h3>
+    <h3 id="limitrange">LimitRange</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1635,7 +1781,7 @@ spec:
     </div>
 
     <!-- ResourceQuota -->
-    <h3>ResourceQuota</h3>
+    <h3 id="resourcequota">ResourceQuota</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1643,6 +1789,7 @@ spec:
             <span class="tag tag-blue">ResourceQuota</span>
         </div>
         <pre>
+# 1) Unscoped quota: applies to everything in the namespace
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -1669,7 +1816,23 @@ spec:
     requests.storage: 500Gi          # Total storage across all PVCs
     gold.storageclass.storage.k8s.io/requests.storage: 100Gi  # Per StorageClass
 
-  # Optional: only apply quota to certain priority classes
+---
+# 2) Scoped quota: counts ONLY pods whose priorityClassName is high or medium.
+# A PriorityClass scope may track only pods, cpu, memory, ephemeral-storage
+# (and their requests./limits. forms); any other resource here makes the API
+# server reject the whole object. That is why it is a separate quota.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: high-priority-quota
+  namespace: production
+spec:
+  hard:
+    pods: "10"
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
   scopeSelector:
     matchExpressions:
     - scopeName: PriorityClass
@@ -1679,7 +1842,7 @@ spec:
     </div>
 
     <!-- Namespace -->
-    <h3>Namespace (with Pod Security Admission)</h3>
+    <h3 id="namespace-with-pod-security-admission">Namespace (with Pod Security Admission)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1720,10 +1883,10 @@ metadata:
     <!-- 4. kubectl GENERATORS -->
     <!-- ============================================================ -->
 
-    <h2>4. kubectl Generators (Dry-Run YAML)</h2>
+    <h2 id="kubectl-generators-dry-run-yaml">4. kubectl Generators (Dry-Run YAML)</h2>
 
     <div class="card card-info">
-        <h4>Generate YAML without creating resources</h4>
+        <h3 id="generate-yaml-without-creating-resources" class="heading-sm">Generate YAML without creating resources</h3>
         <p>Use <code>--dry-run=client -o yaml</code> to generate YAML templates from the command line. Perfect for exams and quick scaffolding.</p>
     </div>
 
@@ -1735,21 +1898,21 @@ metadata:
         <pre>
 # Generate Deployment YAML
 kubectl create deployment nginx-deploy \
-  --image=nginx:1.25 \
+  --image=nginx:1.30-alpine \
   --replicas=3 \
   --port=80 \
   --dry-run=client -o yaml > deployment.yaml
 
 # Generate Pod YAML
 kubectl run nginx-pod \
-  --image=nginx:1.25 \
+  --image=nginx:1.30-alpine \
   --port=80 \
   --labels="app=web,env=prod" \
   --dry-run=client -o yaml > pod.yaml
 
 # Generate Pod with command
 kubectl run busybox \
-  --image=busybox:1.36 \
+  --image=busybox:1.38 \
   --restart=Never \
   --dry-run=client -o yaml \
   --command -- sleep 3600          # Everything after -- is the container command, so flags go first
@@ -1771,12 +1934,12 @@ kubectl expose deployment nginx-deploy \
 
 # Generate Job
 kubectl create job my-job \
-  --image=busybox:1.36 \
+  --image=busybox:1.38 \
   --dry-run=client -o yaml -- /bin/sh -c "echo hello"
 
 # Generate CronJob
 kubectl create cronjob my-cron \
-  --image=busybox:1.36 \
+  --image=busybox:1.38 \
   --schedule="*/5 * * * *" \
   --dry-run=client -o yaml -- /bin/sh -c "date"
 
@@ -1838,10 +2001,12 @@ kubectl create clusterrolebinding global-reader \
   --dry-run=client -o yaml
 
 # Generate Ingress
+# A trailing * makes pathType: Prefix. Without it kubectl writes
+# pathType: Exact, so only exactly / and /api would match (everything else 404s)
 kubectl create ingress my-ingress \
-  --rule="app.example.com/=svc:80" \
-  --rule="app.example.com/api=api-svc:8080" \
-  --annotation="nginx.ingress.kubernetes.io/ssl-redirect=true" \
+  --class=traefik \
+  --rule="app.example.com/*=svc:80,tls=app-tls-secret" \
+  --rule="app.example.com/api*=api-svc:8080" \
   --dry-run=client -o yaml
 
 # Generate PDB
@@ -1857,7 +2022,7 @@ kubectl create quota team-quota \
         </pre>
     </div>
 
-    <h3>kubectl explain (Field Documentation)</h3>
+    <h3 id="kubectl-explain-field-documentation">kubectl explain (Field Documentation)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1893,9 +2058,9 @@ kubectl explain networkpolicy.spec.ingress
     <!-- 5. RESOURCE UNITS REFERENCE -->
     <!-- ============================================================ -->
 
-    <h2>5. Resource Units Reference</h2>
+    <h2 id="resource-units-reference">5. Resource Units Reference</h2>
 
-    <h3>CPU Units</h3>
+    <h3 id="cpu-units">CPU Units</h3>
 
     <div class="card card-info">
         <h4>CPU Measurement</h4>
@@ -1915,20 +2080,21 @@ kubectl explain networkpolicy.spec.ingress
             <span class="tag tag-blue">CPU</span>
         </div>
         <pre>
+# Alternatives, pick ONE value per key (a repeated key fails kubectl's strict decoding)
+#   cpu: 100m        # 0.1 CPU (good for lightweight sidecars)
+#   cpu: 250m        # 0.25 CPU (small web apps)
+#   cpu: 500m        # 0.5 CPU (medium workloads)
+#   cpu: "1"         # 1 full CPU core (quotes optional: 1, "1" and 1000m are equal)
+#   cpu: 1500m       # 1.5 CPU cores
 resources:
   requests:
-    cpu: 100m        # 0.1 CPU (good for lightweight sidecars)
-    cpu: 250m        # 0.25 CPU (small web apps)
-    cpu: 500m        # 0.5 CPU (medium workloads)
-    cpu: "1"         # 1 full CPU core (quotes optional: 1, "1" and 1000m are equal)
-    cpu: "2"         # 2 CPU cores
-    cpu: 1500m       # 1.5 CPU cores
+    cpu: 250m
   limits:
-    cpu: "4"         # Max 4 CPU cores
+    cpu: "4"         # Max 4 CPU cores (or omit: see Common Gotchas)
         </pre>
     </div>
 
-    <h3>Memory Units</h3>
+    <h3 id="memory-units">Memory Units</h3>
 
     <div class="card card-success">
         <h4>Memory Measurement</h4>
@@ -1941,8 +2107,8 @@ resources:
         </ul>
         <p><strong>Decimal (power of 10) - Less common:</strong></p>
         <ul>
-            <li><code>K</code> = Kilobyte = 1000 bytes</li>
-            <li><code>M</code> = Megabyte = 1000 K = 1,000,000 bytes</li>
+            <li><code>k</code> = Kilobyte = 1000 bytes (lowercase k: uppercase <code>K</code> is not a valid suffix and is rejected)</li>
+            <li><code>M</code> = Megabyte = 1000 k = 1,000,000 bytes</li>
             <li><code>G</code> = Gigabyte = 1000 M = 1,000,000,000 bytes</li>
             <li><code>T</code> = Terabyte = 1000 G</li>
         </ul>
@@ -1955,27 +2121,28 @@ resources:
             <span class="tag tag-green">Memory</span>
         </div>
         <pre>
+# Alternatives, pick ONE value per key
+#   memory: 64Mi      # 64 mebibytes (sidecars, tiny apps)
+#   memory: 128Mi     # 128 mebibytes (small apps)
+#   memory: 256Mi     # 256 mebibytes (medium apps)
+#   memory: 1Gi       # 1 gibibyte (1024 Mi)
 resources:
   requests:
-    memory: 64Mi      # 64 mebibytes (sidecars, tiny apps)
-    memory: 128Mi     # 128 mebibytes (small apps)
-    memory: 256Mi     # 256 mebibytes (medium apps)
-    memory: 512Mi     # 512 mebibytes
-    memory: 1Gi       # 1 gibibyte (1024 Mi)
-    memory: 2Gi       # 2 gibibytes
+    memory: 512Mi
   limits:
-    memory: 4Gi       # Max 4 gibibytes
-    memory: 8Gi       # Max 8 gibibytes
+    memory: 512Mi     # Limit = request (or close to it)
 
 # Common patterns:
-# - Request = what you expect normal usage to be
+# - Request = what you expect peak normal usage to be
 # - Limit = max before OOMKill
-# - Typical ratio: limit = 2x request for memory
+# - Memory: set limit = request (or close). A limit far above the request
+#   lets pods use memory the scheduler never reserved, and node-pressure
+#   eviction picks pods whose usage exceeds their requests first
 # - CPU: often no limit (or high limit) to avoid throttling
         </pre>
     </div>
 
-    <h3>Storage Units</h3>
+    <h3 id="storage-units">Storage Units</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1983,15 +2150,13 @@ resources:
             <span class="tag tag-blue">Storage</span>
         </div>
         <pre>
-# PVC storage uses same units as memory
+# PVC storage uses same units as memory (pick one: 1Gi, 10Gi, 100Gi, 1Ti)
+# In a PersistentVolumeClaim spec:
 resources:
   requests:
-    storage: 1Gi      # 1 gibibyte
     storage: 10Gi     # 10 gibibytes
-    storage: 100Gi    # 100 gibibytes
-    storage: 1Ti      # 1 tebibyte
-
-# ephemeral-storage (container local storage)
+---
+# ephemeral-storage (container local storage), in a container spec:
 resources:
   requests:
     ephemeral-storage: 1Gi
@@ -2006,7 +2171,7 @@ resources:
             <li><strong>CPU limit throttling:</strong> When a container hits CPU limit, it is throttled (not killed). When it hits memory limit, it is OOMKilled.</li>
             <li><strong>No CPU limit debate:</strong> Many teams set no CPU limit to avoid throttling. Use requests for scheduling, let pods burst.</li>
             <li><strong>Memory limit = request:</strong> For Java/Go apps with fixed heap, set memory limit = request to avoid OOM surprises.</li>
-            <li><strong>QoS classes:</strong> Guaranteed (requests=limits), Burstable (requests &lt; limits), BestEffort (no requests/limits). Guaranteed pods are evicted last.</li>
+            <li><strong>QoS classes:</strong> Guaranteed (every container has cpu and memory requests equal to limits), BestEffort (no requests or limits anywhere), Burstable (everything else). Under node pressure the kubelet does not rank by QoS: it evicts first pods whose usage exceeds their requests, then by pod priority, then by how far usage is above requests. QoS is the usual outcome of that order, and it sets the OOM killer's <code>oom_score_adj</code> (Guaranteed -997, BestEffort 1000, Burstable in between).</li>
             <li><strong>Integer CPU:</strong> Quoting is optional: <code>cpu: 1</code>, <code>cpu: "1"</code> and <code>cpu: 1000m</code> are equivalent. Quote only for consistency of style.</li>
         </ul>
     </div>

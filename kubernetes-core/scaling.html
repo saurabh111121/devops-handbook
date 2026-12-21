@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Scaling & Scheduling | K8s Reference</title>
+    <title>Kubernetes Scaling &amp; Scheduling - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes autoscaling and scheduling: HPA, VPA, Cluster Autoscaler, KEDA, affinity, taints, topology spread, QoS, in-place resize and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/scaling.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Scaling &amp; Scheduling">
+    <meta property="og:description" content="Kubernetes autoscaling and scheduling: HPA, VPA, Cluster Autoscaler, KEDA, affinity, taints, topology spread, QoS, in-place resize and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/scaling.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,21 +23,24 @@
 
     <div class="container">
 
-        <p class="breadcrumb"><a href="../index.html">Home</a> / Kubernetes Scaling & Scheduling</p>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Kubernetes Core</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Scaling &amp; Scheduling</span></nav>
 
         <h1>Kubernetes Scaling & Scheduling</h1>
         <p class="subtitle">HPA, VPA, Cluster Autoscaler, KEDA, node affinity, taints, tolerations, topology spread, resource management, and priority</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Cluster Autoscaler 1.37 · VPA 1.8 · KEDA 2.21</p>
 
         <!-- ============================================ -->
         <!-- SECTION 1: HPA -->
         <!-- ============================================ -->
-        <h2>1. Horizontal Pod Autoscaler (HPA)</h2>
+        <h2 id="horizontal-pod-autoscaler-hpa">1. Horizontal Pod Autoscaler (HPA)</h2>
 
-        <h3>How HPA Works</h3>
+        <h3 id="how-hpa-works">How HPA Works</h3>
 
         <div class="card card-info">
             <p>The HPA controller runs in a control loop (default 15s) that queries the metrics API, computes desired replicas using a formula, and scales the target workload.</p>
         </div>
+
+        <p>An HPA target only works if you know what one pod can serve. Measure per-pod throughput with a load test first: <a href="../devops/load-testing.html#capacity-planning">Load Testing &amp; Capacity Planning</a>.</p>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -51,11 +63,11 @@
         <div class="point">
             <span class="point-num">4</span>
             <div class="point-content">
-                <span class="point-title">Tolerance</span> - Default tolerance is 10%. If the ratio is within 0.9-1.1, no scaling occurs.
+                <span class="point-title">Tolerance</span> - Default tolerance is 10% cluster-wide (kube-controller-manager <code>--horizontal-pod-autoscaler-tolerance</code>). If the ratio is within 0.9-1.1, no scaling occurs. Since Kubernetes 1.37 (GA; alpha in 1.33) you can override it per HPA with <code>behavior.scaleUp.tolerance</code> and <code>behavior.scaleDown.tolerance</code>.
             </div>
         </div>
 
-        <h3>HPA Decision Flow</h3>
+        <h3 id="hpa-decision-flow">HPA Decision Flow</h3>
 
         <div class="diagram">
             <div class="diagram-label">HPA Control Loop</div>
@@ -99,7 +111,7 @@
 </pre>
         </div>
 
-        <h3>Scaling Formula</h3>
+        <h3 id="scaling-formula">Scaling Formula</h3>
 
         <div class="card">
             <p><strong>Formula:</strong></p>
@@ -109,7 +121,7 @@
             <p><strong>Multiple metrics:</strong> HPA calculates desired replicas for each metric independently and takes the maximum.</p>
         </div>
 
-        <h3>Complete HPA YAML (CPU + Custom Metrics)</h3>
+        <h3 id="complete-hpa-yaml-cpu-custom-metrics">Complete HPA YAML (CPU + Custom Metrics)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -167,6 +179,7 @@ spec:
   behavior:
     scaleUp:
       stabilizationWindowSeconds: 0
+      tolerance: 0.05            # per-HPA tolerance (GA in 1.37); default is 0.1
       policies:
       - type: Percent
         value: 100
@@ -185,27 +198,67 @@ spec:
 </pre>
         </div>
 
+        <h3 id="per-container-metrics-containerresource">Per-Container Metrics (ContainerResource)</h3>
+
+        <div class="card">
+            <p>A <code>Resource</code> metric averages usage over <strong>all</strong> containers in the pod, so a busy or idle sidecar (log shipper, service-mesh proxy) skews the result. The <code>ContainerResource</code> metric type (GA in 1.30) scales on one named container only. Pods that lack the named container are ignored in the calculation, so update the HPA if you rename the container.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">hpa-container-metric.yaml</span>
+                <span class="tag tag-blue">autoscaling/v2</span>
+            </div>
+<pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-hpa
+  namespace: production
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 2
+  maxReplicas: 20
+  metrics:
+  - type: ContainerResource
+    containerResource:
+      name: cpu
+      container: app             # ignore the istio-proxy / log-shipper sidecars
+      target:
+        type: Utilization
+        averageUtilization: 60
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <p><strong>Scale to zero:</strong> since Kubernetes 1.37 the <code>HPAScaleToZero</code> feature gate is beta and on by default (it was alpha from 1.16). An HPA may then set <code>minReplicas: 0</code>, but only if it has at least one <code>Object</code> or <code>External</code> metric: CPU and memory can only be measured on running pods, so the API server rejects <code>minReplicas: 0</code> with resource metrics alone. On older clusters, or for event sources HPA cannot read, use KEDA (section 4).</p>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 2: VPA -->
         <!-- ============================================ -->
-        <h2>2. Vertical Pod Autoscaler (VPA)</h2>
+        <h2 id="vertical-pod-autoscaler-vpa">2. Vertical Pod Autoscaler (VPA)</h2>
 
-        <h3>VPA Modes</h3>
+        <h3 id="vpa-modes">VPA Modes</h3>
 
         <table>
             <tr><th>Mode</th><th>Behavior</th><th>Use Case</th></tr>
             <tr><td><code>Off</code></td><td>Only provides recommendations, never applies them</td><td>Observing right-sizing without disruption</td></tr>
             <tr><td><code>Initial</code></td><td>Sets resources only at pod creation time</td><td>New pods get right-sized; existing pods untouched</td></tr>
             <tr><td><code>Recreate</code></td><td>Evicts and recreates pods to apply new resource values</td><td>Full automatic right-sizing (causes restarts)</td></tr>
-            <tr><td><code>InPlaceOrRecreate</code></td><td>Resizes running pods in place where possible, falls back to eviction/recreate</td><td>Automatic right-sizing with fewer restarts (needs in-place pod resize support)</td></tr>
+            <tr><td><code>InPlaceOrRecreate</code></td><td>Resizes running pods in place where possible, falls back to eviction/recreate (GA in VPA 1.6; needs Kubernetes 1.33+)</td><td>Automatic right-sizing with fewer restarts</td></tr>
+            <tr><td><code>InPlace</code></td><td>Resizes running pods in place only; never evicts, retries later if a resize is not possible (alpha in VPA 1.7; enable the <code>InPlace</code> feature gate on the VPA components)</td><td>Workloads where any disruption is unacceptable</td></tr>
             <tr><td><code>Auto</code></td><td>Deprecated; currently behaves the same as <code>Recreate</code></td><td>Avoid in new manifests; will be removed in a future API version</td></tr>
         </table>
 
         <div class="card card-warning">
-            <p><strong>Important:</strong> VPA and HPA should NOT target the same metric (e.g., CPU). They can coexist if HPA uses custom metrics and VPA manages CPU/memory.</p>
+            <p><strong>Important:</strong> VPA and HPA should NOT both act on CPU or memory of the same workload: VPA raises requests, which lowers the utilization HPA sees, so the two fight. They can coexist if HPA uses only custom or external metrics and VPA manages CPU/memory, or if VPA runs with <code>updateMode: "Off"</code> (recommendations only). That is why the VPA example below targets a different Deployment from the HPA above.</p>
         </div>
 
-        <h3>VPA YAML Example</h3>
+        <h3 id="vpa-yaml-example">VPA YAML Example</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -216,18 +269,18 @@ spec:
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: web-app-vpa
+  name: report-worker-vpa
   namespace: production
 spec:
   targetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: web-app
+    name: report-worker        # no HPA on this Deployment (HPA + VPA on CPU/memory would fight)
   updatePolicy:
-    updateMode: "Recreate"     # or "InPlaceOrRecreate"; "Auto" is deprecated
+    updateMode: "InPlaceOrRecreate"   # or "Recreate" / "Initial" / "Off"; "Auto" is deprecated
   resourcePolicy:
     containerPolicies:
-    - containerName: web-container
+    - containerName: worker
       minAllowed:
         cpu: 100m
         memory: 128Mi
@@ -241,7 +294,7 @@ spec:
 </pre>
         </div>
 
-        <h3>When to Use VPA vs HPA</h3>
+        <h3 id="when-to-use-vpa-vs-hpa">When to Use VPA vs HPA</h3>
 
         <div class="grid-2">
             <div class="card card-info">
@@ -267,13 +320,13 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 3: Cluster Autoscaler -->
         <!-- ============================================ -->
-        <h2>3. Cluster Autoscaler</h2>
+        <h2 id="cluster-autoscaler">3. Cluster Autoscaler</h2>
 
         <div class="card card-info">
             <p>The Cluster Autoscaler adjusts the number of nodes in a cluster when pods fail to schedule due to insufficient resources or when nodes are underutilized.</p>
         </div>
 
-        <h3>How It Works</h3>
+        <h3 id="how-it-works">How It Works</h3>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -284,17 +337,17 @@ spec:
         <div class="point">
             <span class="point-num">2</span>
             <div class="point-content">
-                <span class="point-title">Scale Down</span> - Triggered when a node's utilization is below threshold (default 50%) for 10 minutes. CA checks if all pods can be moved to other nodes before removing.
+                <span class="point-title">Scale Down</span> - Triggered when the sum of the <strong>requests</strong> of the pods on a node is below 50% of the node's allocatable CPU and memory (<code>--scale-down-utilization-threshold</code>) for 10 minutes (<code>--scale-down-unneeded-time</code>). CA looks at requests, not actual usage: idle pods with large requests keep a node alive. CA checks that all pods can be moved to other nodes before removing.
             </div>
         </div>
         <div class="point">
             <span class="point-num">3</span>
             <div class="point-content">
-                <span class="point-title">Safe to Remove Checks</span> - Won't remove nodes with: pods with PDBs that would be violated, pods not managed by a controller, pods with local storage (unless configured), system pods.
+                <span class="point-title">Safe to Remove Checks</span> - Won't remove nodes with: pods whose PDB would be violated; pods not managed by a controller; pods with local storage (unless <code>--skip-nodes-with-local-storage=false</code>); <code>kube-system</code> pods (other than DaemonSet and mirror pods) that have no PDB (<code>--skip-nodes-with-system-pods=true</code>, the default); any pod annotated <code>cluster-autoscaler.kubernetes.io/safe-to-evict: "false"</code>; pods that cannot fit anywhere else (affinity, selectors, resources).
             </div>
         </div>
 
-        <h3>Integration with Cloud ASGs</h3>
+        <h3 id="integration-with-cloud-asgs">Integration with Cloud ASGs</h3>
 
         <div class="diagram">
             <div class="diagram-label">Cluster Autoscaler Architecture</div>
@@ -349,7 +402,7 @@ spec:
 # Key Cluster Autoscaler flags
 containers:
 - name: cluster-autoscaler
-  image: registry.k8s.io/autoscaling/cluster-autoscaler:v1.28.0
+  image: registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0   # match your cluster's minor version
   command:
   - ./cluster-autoscaler
   - --v=4
@@ -358,17 +411,22 @@ containers:
   - --expander=least-waste         # Options: random, most-pods, least-waste, priority
   - --node-group-auto-discovery=asg:tag=k8s.io/cluster-autoscaler/enabled,k8s.io/cluster-autoscaler/my-cluster
   - --balance-similar-node-groups   # Keeps node groups balanced
-  - --scale-down-utilization-threshold=0.5
+  - --skip-nodes-with-system-pods=true   # default; kube-system pods without a PDB block scale-down
+  - --scale-down-utilization-threshold=0.5   # sum of requests / allocatable
   - --scale-down-delay-after-add=10m
   - --scale-down-unneeded-time=10m
   - --max-graceful-termination-sec=600
 </pre>
         </div>
 
+        <div class="card card-info">
+            <p><strong>Versions:</strong> Cluster Autoscaler releases track Kubernetes minors (1.37.0 for 1.37 clusters; 1.36.2, 1.35.3 and 1.34.6 for older ones, as of December 2026). Helm: repo <code>https://kubernetes.github.io/autoscaler</code>, chart <code>cluster-autoscaler</code> 9.61.0. On EKS, many teams now use Karpenter or EKS Auto Mode instead, which provision right-sized nodes directly rather than resizing node groups. See also: <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a>.</p>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 4: KEDA -->
         <!-- ============================================ -->
-        <h2>4. KEDA (Kubernetes Event-Driven Autoscaling)</h2>
+        <h2 id="keda-kubernetes-event-driven-autoscaling">4. KEDA (Kubernetes Event-Driven Autoscaling)</h2>
 
         <div class="card card-info">
             <p>KEDA extends HPA to support event-driven autoscaling from external sources (message queues, databases, custom endpoints). It can scale to/from zero.</p>
@@ -376,16 +434,16 @@ containers:
 
         <div class="grid-2">
             <div class="card">
-                <h4>Key Features</h4>
+                <h3 id="key-features" class="heading-sm">Key Features</h3>
                 <ul>
                     <li>Scale to zero (and back from zero)</li>
-                    <li>60+ built-in scalers (Kafka, RabbitMQ, AWS SQS, Prometheus, Cron, etc.)</li>
+                    <li>70+ built-in scalers as of KEDA 2.21 (Kafka, RabbitMQ, AWS SQS, Prometheus, Cron, etc.)</li>
                     <li>Works alongside native HPA</li>
                     <li>Supports ScaledObject and ScaledJob</li>
                 </ul>
             </div>
             <div class="card">
-                <h4>Architecture</h4>
+                <h3 id="architecture" class="heading-sm">Architecture</h3>
                 <ul>
                     <li><strong>Agent</strong> - Activates/deactivates deployments (0 to 1 and 1 to 0)</li>
                     <li><strong>Metrics Server</strong> - Exposes external metrics to HPA</li>
@@ -431,13 +489,13 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 5: Node Affinity -->
         <!-- ============================================ -->
-        <h2>5. Node Affinity</h2>
+        <h2 id="node-affinity">5. Node Affinity</h2>
 
         <div class="card card-info">
             <p>Node affinity constrains which nodes a pod can be scheduled on based on node labels. It is more expressive than <code>nodeSelector</code>, supporting soft preferences and set-based operators.</p>
         </div>
 
-        <h3>Types Comparison</h3>
+        <h3 id="types-comparison">Types Comparison</h3>
 
         <table>
             <tr><th>Type</th><th>Behavior</th><th>If Not Satisfied</th></tr>
@@ -454,10 +512,10 @@ spec:
         </table>
 
         <div class="card card-warning">
-            <p><strong>IgnoredDuringExecution</strong> means if a node's labels change after the pod is scheduled, the pod continues to run. A future <code>RequiredDuringExecution</code> will evict pods when labels no longer match.</p>
+            <p><strong>IgnoredDuringExecution</strong> means if a node's labels change after the pod is scheduled, the pod continues to run. A <code>RequiredDuringExecution</code> variant that would evict such pods was proposed but is not implemented. To move pods off nodes that no longer match, run the <a href="https://github.com/kubernetes-sigs/descheduler">descheduler</a> with its <code>RemovePodsViolatingNodeAffinity</code> plugin.</p>
         </div>
 
-        <h3>YAML Examples</h3>
+        <h3 id="yaml-examples">YAML Examples</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -524,20 +582,20 @@ spec:
             - us-east-1a
   containers:
   - name: web
-    image: nginx:1.25
+    image: nginx:1.30-alpine
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- SECTION 6: Taints & Tolerations -->
         <!-- ============================================ -->
-        <h2>6. Taints & Tolerations</h2>
+        <h2 id="taints-tolerations">6. Taints & Tolerations</h2>
 
         <div class="card card-info">
             <p>Taints are applied to nodes to repel pods. Tolerations are applied to pods to allow scheduling on tainted nodes. Think of taints as "node rejects pods" and tolerations as "pod tolerates the rejection."</p>
         </div>
 
-        <h3>Taint Effects</h3>
+        <h3 id="taint-effects">Taint Effects</h3>
 
         <table>
             <tr><th>Effect</th><th>Behavior</th><th>Already Running Pods</th></tr>
@@ -554,17 +612,17 @@ spec:
             <tr>
                 <td><code>NoExecute</code></td>
                 <td>New pods rejected AND existing pods evicted</td>
-                <td>Evicted (unless tolerated with tolerationSeconds)</td>
+                <td>Evicted immediately unless they tolerate the taint; a toleration with <code>tolerationSeconds</code> lets the pod stay that long, then it is evicted; without <code>tolerationSeconds</code> it stays indefinitely</td>
             </tr>
         </table>
 
-        <h3>Applying Taints to Nodes</h3>
+        <h3 id="applying-taints-to-nodes">Applying Taints to Nodes</h3>
 
         <div class="cmd">kubectl taint nodes node1 dedicated=gpu:NoSchedule</div>
         <div class="cmd">kubectl taint nodes node1 maintenance=true:NoExecute</div>
         <div class="cmd">kubectl taint nodes node1 dedicated=gpu:NoSchedule-  # Remove taint</div>
 
-        <h3>Pod Toleration YAML</h3>
+        <h3 id="pod-toleration-yaml">Pod Toleration YAML</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -607,7 +665,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 7: Topology Spread Constraints -->
         <!-- ============================================ -->
-        <h2>7. Topology Spread Constraints</h2>
+        <h2 id="topology-spread-constraints">7. Topology Spread Constraints</h2>
 
         <div class="card card-info">
             <p>Topology Spread Constraints control how pods are distributed across topology domains (zones, nodes, racks) for high availability and balanced resource usage.</p>
@@ -638,9 +696,13 @@ spec:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
         whenUnsatisfiable: DoNotSchedule
+        minDomains: 3                 # treat fewer than 3 zones as skewed (needs DoNotSchedule)
+        nodeTaintsPolicy: Honor       # skip nodes whose taints this pod does not tolerate
         labelSelector:
           matchLabels:
             app: web
+        matchLabelKeys:
+        - pod-template-hash           # spread each rollout revision on its own
       # Spread across nodes within each zone
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
@@ -650,7 +712,7 @@ spec:
             app: web
       containers:
       - name: web
-        image: nginx:1.25
+        image: nginx:1.30-alpine
         resources:
           requests:
             cpu: 200m
@@ -659,7 +721,7 @@ spec:
         </div>
 
         <div class="card">
-            <h4>Key Fields</h4>
+            <h3 id="key-fields" class="heading-sm">Key Fields</h3>
             <ul>
                 <li><strong>maxSkew</strong> - Maximum difference in pod count between any two topology domains</li>
                 <li><strong>topologyKey</strong> - Node label key that defines the topology domain</li>
@@ -668,12 +730,35 @@ spec:
             </ul>
         </div>
 
+        <h3 id="production-details">Production Details</h3>
+
+        <table>
+            <tr><th>Field</th><th>What it fixes</th><th>Status</th></tr>
+            <tr>
+                <td><code>minDomains</code></td>
+                <td>With 2 of 3 zones having nodes, skew is computed only across those 2, so all pods can pile into them. <code>minDomains: 3</code> treats the global minimum as 0 until 3 zones have matching pods, so extra pods stay Pending (and trigger node autoscaling in the empty zone). Only valid with <code>whenUnsatisfiable: DoNotSchedule</code>.</td>
+                <td>GA 1.30</td>
+            </tr>
+            <tr>
+                <td><code>matchLabelKeys: [pod-template-hash]</code></td>
+                <td>During a rolling update, old and new ReplicaSet pods are counted together, so new pods can end up badly spread once the old ones are gone. Adding the Deployment's <code>pod-template-hash</code> label spreads each revision separately.</td>
+                <td>Beta 1.27, on by default</td>
+            </tr>
+            <tr>
+                <td><code>nodeTaintsPolicy</code> / <code>nodeAffinityPolicy</code></td>
+                <td>Which nodes count as domains. <code>nodeAffinityPolicy</code> defaults to <code>Honor</code> (only nodes matching the pod's nodeSelector/affinity count); <code>nodeTaintsPolicy</code> defaults to <code>Ignore</code>, so tainted nodes the pod can never use still count and can block scheduling. Set it to <code>Honor</code>.</td>
+                <td>GA 1.33</td>
+            </tr>
+        </table>
+
         <!-- ============================================ -->
         <!-- SECTION 8: Resource Requests & Limits -->
         <!-- ============================================ -->
-        <h2>8. Resource Requests & Limits</h2>
+        <h2 id="resource-requests-limits">8. Resource Requests & Limits</h2>
 
-        <h3>QoS Classes</h3>
+        <p>How the kernel enforces these values (CPU weight, CFS quota throttling, <code>memory.max</code> and the OOM killer) is covered in <a href="../infrastructure/linux-performance.html#requests-and-limits-as-the-kernel-sees-them">Linux Performance &amp; eBPF</a>.</p>
+
+        <h3 id="qos-classes">QoS Classes</h3>
 
         <table>
             <tr><th>QoS Class</th><th>Condition</th><th>Eviction Priority</th><th>Behavior</th></tr>
@@ -701,7 +786,7 @@ spec:
             <p><strong>Note:</strong> The eviction order above is the typical outcome, not a literal QoS ranking. Under node pressure the kubelet ranks pods by whether usage exceeds requests, then by pod priority, then by how far usage is above requests. BestEffort pods (requests = 0) therefore tend to go first, and Guaranteed pods tend to go last.</p>
         </div>
 
-        <h3>CPU Throttling vs OOM Kill</h3>
+        <h3 id="cpu-throttling-vs-oom-kill">CPU Throttling vs OOM Kill</h3>
 
         <div class="grid-2">
             <div class="card card-warning">
@@ -723,7 +808,7 @@ spec:
                     <li>Exit code 137 (128 + SIGKILL=9)</li>
                     <li>kubelet may restart it (based on restartPolicy)</li>
                     <li>Node-level OOM killer may also act under pressure</li>
-                    <li>BestEffort pods killed first, then Burstable, then Guaranteed</li>
+                    <li>The kernel OOM killer picks by <code>oom_score_adj</code>, which the kubelet sets from QoS: BestEffort 1000 (killed first), Burstable <code>min(max(2, 1000 - 1000*memoryRequest/nodeMemory), 999)</code>, Guaranteed -997 (killed last)</li>
                 </ul>
             </div>
         </div>
@@ -781,10 +866,57 @@ spec:
 </pre>
         </div>
 
+        <h3 id="in-place-pod-resize-ga-in-1-35">In-Place Pod Resize (GA in 1.35)</h3>
+
+        <div class="card card-info">
+            <p>Since Kubernetes 1.35 (beta in 1.33) you can change a running container's CPU and memory requests and limits without recreating the pod, through the pod's <code>resize</code> subresource. Each container's <code>resizePolicy</code> says whether a change needs a container restart. VPA's <code>InPlaceOrRecreate</code> and <code>InPlace</code> modes use this mechanism.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">resize-policy.yaml</span>
+                <span class="tag tag-green">In-place resize</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resize-demo
+spec:
+  containers:
+  - name: app
+    image: myapp:v1
+    resizePolicy:
+    - resourceName: cpu
+      restartPolicy: NotRequired        # default: apply without restart
+    - resourceName: memory
+      restartPolicy: RestartContainer   # many runtimes (JVM) cannot shrink or grow heap live
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "1Gi"
+</pre>
+        </div>
+
+        <div class="cmd">kubectl patch pod resize-demo --subresource resize --patch '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"800m"},"limits":{"cpu":"1500m"}}}]}}'</div>
+
+        <div class="card card-warning">
+            <h4>Limits to know</h4>
+            <ul>
+                <li><code>--subresource resize</code> needs kubectl 1.32 or later.</li>
+                <li>Only CPU and memory can be resized, and the pod's QoS class cannot change (a Guaranteed pod must keep requests equal to limits).</li>
+                <li>Decreasing a memory limit without a restart is best-effort: if current usage is above the new limit the kubelet leaves the resize in progress, and a spike right after the check can still OOM-kill the container.</li>
+                <li>Progress shows as pod conditions: <code>PodResizePending</code> (reason <code>Deferred</code> or <code>Infeasible</code>) and <code>PodResizeInProgress</code>. Not supported on Windows nodes.</li>
+            </ul>
+        </div>
+
         <!-- ============================================ -->
         <!-- SECTION 9: Pod Priority & Preemption -->
         <!-- ============================================ -->
-        <h2>9. Pod Priority & Preemption</h2>
+        <h2 id="pod-priority-preemption">9. Pod Priority & Preemption</h2>
 
         <div class="card card-info">
             <p>Pod Priority allows marking some pods as more important. When the cluster is full, the scheduler can preempt (evict) lower-priority pods to make room for higher-priority ones.</p>
@@ -856,7 +988,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 10: Scheduler Diagram -->
         <!-- ============================================ -->
-        <h2>10. Scheduler Filtering & Scoring</h2>
+        <h2 id="scheduler-filtering-scoring">10. Scheduler Filtering & Scoring</h2>
 
         <div class="diagram">
             <div class="diagram-label">Kubernetes Scheduler Decision Process</div>
@@ -888,12 +1020,13 @@ spec:
                          v
           +--------------+---------------+
           |       SCORING (Priorities)    |
-          |                              |
-          |  - NodeResourcesBalanced (score 0-100)
+          |   (each plugin scores 0-100) |
+          |  - NodeResourcesFit          |
+          |  - NodeResourcesBalancedAllocation
           |  - InterPodAffinity          |
           |  - NodeAffinity              |
           |  - TaintToleration           |
-          |  - TopologySpread            |
+          |  - PodTopologySpread         |
           |  - ImageLocality             |
           +--------------+---------------+
                          |
@@ -902,11 +1035,18 @@ spec:
                          |
                          v
           +--------------+---------------+
-          |         BINDING              |
-          |                              |
+          |  Rest of SCHEDULING CYCLE    |
+          |  (one pod at a time)         |
           |  1. Reserve (optimistic)     |
           |  2. Permit (hold/approve)    |
-          |  3. Bind (set spec.nodeName) |
+          +--------------+---------------+
+                         |
+                         v
+          +--------------+---------------+
+          |  BINDING CYCLE (async)       |
+          |  1. PreBind (e.g. volumes)   |
+          |  2. Bind (set spec.nodeName) |
+          |  3. PostBind                 |
           +--------------+---------------+
                          |
                          v
@@ -928,14 +1068,14 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 11: Interview Q&A -->
         <!-- ============================================ -->
-        <h2>11. Interview Q&A</h2>
+        <h2 id="interview-q-a">11. Interview Q&A</h2>
 
         <div class="qa">
             <p class="q">Q: What is the difference between HPA and VPA? When would you use each?</p>
             <div class="a">
                 <p><strong>HPA</strong> scales the number of pod replicas based on metrics (CPU, memory, custom). Use for stateless workloads that handle load by distributing across replicas.</p>
                 <p><strong>VPA</strong> adjusts the CPU/memory requests and limits of individual pods. Use for workloads that cannot scale horizontally (single-instance databases, monoliths) or to right-size resources.</p>
-                <p><strong>Key rule:</strong> Never use both HPA and VPA on the same resource metric (e.g., both targeting CPU). They can coexist if HPA uses custom metrics and VPA handles CPU/memory.</p>
+                <p><strong>Key rule:</strong> Never let HPA and VPA both act on CPU or memory of the same workload: VPA raising requests lowers the utilization HPA sees, so they fight. They can coexist if HPA uses only custom or external metrics and VPA handles CPU/memory, or if VPA is in <code>Off</code> mode (recommendations only).</p>
             </div>
         </div>
 
@@ -944,7 +1084,7 @@ spec:
             <div class="a">
                 <p><strong>Formula:</strong> <code>desiredReplicas = ceil(currentReplicas * (currentMetric / targetMetric))</code></p>
                 <p><strong>Multiple metrics:</strong> HPA calculates desired replicas for each metric independently and takes the <strong>maximum</strong> value. This ensures the workload satisfies all scaling criteria.</p>
-                <p><strong>Tolerance:</strong> A 10% tolerance band prevents flapping. If the ratio is between 0.9 and 1.1, no scaling occurs.</p>
+                <p><strong>Tolerance:</strong> A 10% tolerance band (cluster-wide default) prevents flapping. If the ratio is between 0.9 and 1.1, no scaling occurs. Since 1.37 you can set it per HPA and per direction with <code>behavior.scaleUp.tolerance</code> / <code>behavior.scaleDown.tolerance</code>.</p>
             </div>
         </div>
 
@@ -953,7 +1093,7 @@ spec:
             <div class="a">
                 <p><strong>required</strong> - Hard constraint. The scheduler MUST place the pod on a node matching the criteria. If no matching node exists, the pod remains Pending.</p>
                 <p><strong>preferred</strong> - Soft constraint. The scheduler tries to place the pod on a matching node but will schedule elsewhere if necessary. Weights (1-100) determine preference strength.</p>
-                <p><strong>IgnoredDuringExecution</strong> means if node labels change after scheduling, running pods are not evicted.</p>
+                <p><strong>IgnoredDuringExecution</strong> means if node labels change after scheduling, running pods are not evicted. (A <code>RequiredDuringExecution</code> variant was never implemented; the descheduler can evict pods that no longer match.)</p>
             </div>
         </div>
 
@@ -977,13 +1117,14 @@ spec:
         <div class="qa">
             <p class="q">Q: How does Cluster Autoscaler decide to remove a node?</p>
             <div class="a">
-                <p>The CA considers a node for removal when its utilization drops below 50% for 10 minutes. Before removing, it verifies:</p>
+                <p>The CA considers a node for removal when the sum of its pods' <strong>requests</strong> (not actual usage) is below 50% of the node's allocatable CPU and memory (<code>--scale-down-utilization-threshold</code>) for 10 minutes (<code>--scale-down-unneeded-time</code>). Before removing, it verifies:</p>
                 <ul>
                     <li>All pods can be rescheduled to other nodes</li>
                     <li>No pods with restrictive PDBs would be violated</li>
                     <li>No pods with local storage (unless --skip-nodes-with-local-storage=false)</li>
                     <li>No pods without a controller (bare pods)</li>
-                    <li>No system-critical pods (kube-system with specific annotations)</li>
+                    <li>No <code>kube-system</code> pods without a PDB (DaemonSet and mirror pods excepted; <code>--skip-nodes-with-system-pods=true</code> by default)</li>
+                    <li>No pods annotated <code>cluster-autoscaler.kubernetes.io/safe-to-evict: "false"</code></li>
                 </ul>
                 <p>It then cordons the node, drains it gracefully, and removes it from the cloud provider's node group.</p>
             </div>
@@ -994,8 +1135,8 @@ spec:
             <div class="a">
                 <p><strong>KEDA</strong> extends Kubernetes autoscaling to support event-driven sources. Key differences:</p>
                 <ul>
-                    <li><strong>Scale to zero:</strong> KEDA can scale deployments to 0 replicas (HPA minimum is 1)</li>
-                    <li><strong>Event sources:</strong> 60+ built-in scalers (Kafka, SQS, RabbitMQ, Prometheus, etc.)</li>
+                    <li><strong>Scale to zero:</strong> KEDA can scale deployments to 0 replicas on any cluster. Plain HPA's minimum was 1 until the <code>HPAScaleToZero</code> gate became beta and on by default in 1.37; even then it needs an Object or External metric.</li>
+                    <li><strong>Event sources:</strong> 70+ built-in scalers as of KEDA 2.21 (Kafka, SQS, RabbitMQ, Prometheus, etc.)</li>
                     <li><strong>Architecture:</strong> KEDA manages 0-to-1 and 1-to-0 transitions; for 1-to-N it creates and manages an HPA</li>
                     <li><strong>ScaledJobs:</strong> Can also scale Kubernetes Jobs based on queue depth</li>
                 </ul>
@@ -1031,7 +1172,7 @@ spec:
         <!-- ============================================ -->
         <!-- SECTION 12: Scenarios -->
         <!-- ============================================ -->
-        <h2>12. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">12. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1071,9 +1212,9 @@ spec:
                 <span class="title">Scenario: CPU Throttling Causing Latency Spikes</span>
             </div>
             <div class="scenario-body">
-                <p><strong>Symptom:</strong> Application response times spike periodically. No OOM kills. Pods show high <code>cpu_cfs_throttled_periods_total</code>.</p>
-                <div class="scenario-step"><span class="step-num">1.</span> Check throttling metrics: <code>kubectl top pods</code> - compare usage vs requests/limits</div>
-                <div class="scenario-step"><span class="step-num">2.</span> Query Prometheus: <code>rate(container_cpu_cfs_throttled_seconds_total[5m])</code></div>
+                <p><strong>Symptom:</strong> Application response times spike periodically. No OOM kills. Pods show high <code>container_cpu_cfs_throttled_periods_total</code>.</p>
+                <div class="scenario-step"><span class="step-num">1.</span> Compare usage vs limits: <code>kubectl top pods</code> shows usage only (not throttling); compare it with the limits in <code>kubectl get pod -o yaml</code>. Average usage can look low while short bursts are throttled.</div>
+                <div class="scenario-step"><span class="step-num">2.</span> Query Prometheus for the throttled share of CFS periods: <code>sum by (pod)(rate(container_cpu_cfs_throttled_periods_total[5m])) / sum by (pod)(rate(container_cpu_cfs_periods_total[5m]))</code> (the fraction of 100ms periods in which the container hit its limit)</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Review if CPU limits are too restrictive relative to burst needs</div>
                 <div class="scenario-step"><span class="step-num">4.</span> Consider removing CPU limits (set only requests) - Google's recommendation for non-adversarial clusters</div>
                 <div class="scenario-step"><span class="step-num">5.</span> Or increase CPU limits to accommodate burst patterns</div>

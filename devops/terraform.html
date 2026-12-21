@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Terraform Deep Dive - DevOps/SRE Reference</title>
+    <meta name="description" content="Terraform 1.17 guide: state, S3 native locking, modules, import/moved/removed blocks, terraform test, OpenTofu, CI with OIDC, interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/terraform.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Terraform Deep Dive">
+    <meta property="og:description" content="Terraform 1.17 guide: state, S3 native locking, modules, import/moved/removed blocks, terraform test, OpenTofu, CI with OIDC, interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/terraform.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,26 +23,25 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / Terraform Deep Dive
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Terraform</span></nav>
 
         <h1>Terraform Deep Dive</h1>
         <p class="subtitle">Infrastructure as Code - Declarative, version-controlled, collaborative infrastructure management</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Terraform 1.17 · AWS provider 6.x · Kubernetes provider 3.x · Helm provider 3.x · OpenTofu 1.13</p>
 
         <!-- ============================================ -->
         <!-- 1. Core Concepts -->
         <!-- ============================================ -->
-        <h2>1. Core Concepts</h2>
+        <h2 id="core-concepts">1. Core Concepts</h2>
 
         <div class="card card-info">
-            <h4>What is Terraform?</h4>
-            <p>Terraform is a declarative Infrastructure as Code (IaC) tool by HashiCorp. You define the <strong>desired state</strong> of your infrastructure in HCL (HashiCorp Configuration Language), and Terraform figures out what actions to take to reach that state.</p>
+            <h3 id="what-is-terraform" class="heading-sm">What is Terraform?</h3>
+            <p>Terraform is a declarative Infrastructure as Code (IaC) tool by HashiCorp (part of IBM since 2025). You define the <strong>desired state</strong> of your infrastructure in HCL (HashiCorp Configuration Language), and Terraform figures out what actions to take to reach that state.</p>
         </div>
 
         <div class="grid-2">
             <div class="card">
-                <h4>Declarative vs Imperative</h4>
+                <h3 id="declarative-vs-imperative" class="heading-sm">Declarative vs Imperative</h3>
                 <ul>
                     <li><strong>Declarative (Terraform):</strong> "I want 3 servers" - Terraform creates, removes, or modifies to reach 3</li>
                     <li><strong>Imperative (scripts):</strong> "Create a server, then another, then another" - you manage the how</li>
@@ -41,7 +49,7 @@
                 <p>Declarative is idempotent: running it multiple times produces the same result.</p>
             </div>
             <div class="card">
-                <h4>Key Terminology</h4>
+                <h3 id="key-terminology" class="heading-sm">Key Terminology</h3>
                 <ul>
                     <li><strong>Provider:</strong> Plugin for interacting with APIs (AWS, Azure, GCP, K8s)</li>
                     <li><strong>Resource:</strong> Infrastructure object to manage (EC2 instance, S3 bucket)</li>
@@ -53,7 +61,7 @@
             </div>
         </div>
 
-        <h3>Providers</h3>
+        <h3 id="providers">Providers</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -71,7 +79,7 @@ terraform {
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"
-      version = "~> 2.23"
+      version = "~> 3.0"
     }
     helm = {
       source  = "hashicorp/helm"
@@ -95,12 +103,19 @@ provider "aws" {
 provider "kubernetes" {
   host                   = data.aws_eks_cluster.main.endpoint
   cluster_ca_certificate = base64decode(data.aws_eks_cluster.main.certificate_authority[0].data)
-  token                  = data.aws_eks_cluster_auth.main.token
+
+  # exec fetches a fresh token on every call. A static token from
+  # data.aws_eks_cluster_auth expires after 15 minutes and breaks long applies.
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    command     = "aws"
+    args        = ["eks", "get-token", "--cluster-name", data.aws_eks_cluster.main.name]
+  }
 }
             </pre>
         </div>
 
-        <h3>Resources vs Data Sources</h3>
+        <h3 id="resources-vs-data-sources">Resources vs Data Sources</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -126,7 +141,7 @@ data "aws_ami" "ubuntu" {
 
   filter {
     name   = "name"
-    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
   }
 }
 
@@ -143,7 +158,7 @@ data "aws_vpc" "existing" {
         <!-- ============================================ -->
         <!-- 2. Workflow -->
         <!-- ============================================ -->
-        <h2>2. Terraform Workflow</h2>
+        <h2 id="terraform-workflow">2. Terraform Workflow</h2>
 
         <div class="diagram">
             <div class="diagram-label">Terraform Core Workflow</div>
@@ -168,7 +183,7 @@ data "aws_vpc" "existing" {
             </pre>
         </div>
 
-        <h3>Commands</h3>
+        <h3 id="commands">Commands</h3>
 
         <div class="cmd">terraform init</div>
         <p>Downloads providers, initializes backend, downloads modules. Run after adding new providers or modules.</p>
@@ -191,10 +206,10 @@ data "aws_vpc" "existing" {
         <!-- ============================================ -->
         <!-- 3. State Management -->
         <!-- ============================================ -->
-        <h2>3. State Management</h2>
+        <h2 id="state-management">3. State Management</h2>
 
         <div class="card card-warning">
-            <h4>Why State Matters</h4>
+            <h3 id="why-state-matters" class="heading-sm">Why State Matters</h3>
             <p>Terraform state is the <strong>source of truth</strong> for what Terraform manages. It maps real-world resources to your configuration, tracks metadata, and enables Terraform to determine what changes are needed.</p>
             <ul>
                 <li>Without state, Terraform cannot know which resources it created</li>
@@ -204,7 +219,7 @@ data "aws_vpc" "existing" {
             </ul>
         </div>
 
-        <h3>Remote State (S3 + Native Locking)</h3>
+        <h3 id="remote-state-s3-native-locking">Remote State (S3 + Native Locking)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -280,7 +295,7 @@ resource "aws_dynamodb_table" "terraform_lock" {
             </pre>
         </div>
 
-        <h3>State Locking</h3>
+        <h3 id="state-locking">State Locking</h3>
 
         <div class="card">
             <h4>How State Locking Works</h4>
@@ -288,12 +303,17 @@ resource "aws_dynamodb_table" "terraform_lock" {
             <ul>
                 <li><strong>S3 backend:</strong> Native S3 lock file with <code>use_lockfile = true</code> (Terraform 1.11+). DynamoDB locking (<code>dynamodb_table</code>) is deprecated and kept only for legacy setups</li>
                 <li><strong>GCS backend:</strong> Uses built-in object locking</li>
-                <li><strong>Terraform Cloud:</strong> Built-in state locking per workspace</li>
+                <li><strong>HCP Terraform (formerly Terraform Cloud):</strong> Built-in state locking per workspace</li>
                 <li><strong>Force unlock:</strong> <code>terraform force-unlock LOCK_ID</code> (use with caution)</li>
             </ul>
         </div>
 
-        <h3>State Commands</h3>
+        <h3 id="state-commands">State Commands</h3>
+
+        <div class="card card-info">
+            <h4>Prefer config-driven refactoring</h4>
+            <p>For renames, moves into modules, imports and "stop managing" changes, use <code>moved</code> (Terraform 1.1+), <code>import</code> (1.5+) and <code>removed</code> (1.7+) blocks instead of the CLI commands below. The blocks are code-reviewed, show up in <code>terraform plan</code>, and run unchanged in CI for every environment. Section 11 shows each one. Keep the <code>terraform state</code> commands as the fallback for one-off repairs.</p>
+        </div>
 
         <div class="cmd">terraform state list</div>
         <p>List all resources in state.</p>
@@ -302,28 +322,66 @@ resource "aws_dynamodb_table" "terraform_lock" {
         <p>Show attributes of a specific resource in state.</p>
 
         <div class="cmd">terraform state mv aws_instance.old aws_instance.new</div>
-        <p>Rename a resource in state without destroying/recreating it.</p>
+        <p>Rename a resource in state without destroying/recreating it. Config-driven equivalent: a <code>moved</code> block.</p>
 
         <div class="cmd">terraform state rm aws_instance.legacy</div>
-        <p>Remove a resource from state (Terraform forgets about it, does not destroy it).</p>
+        <p>Remove a resource from state (Terraform forgets about it, does not destroy it). Config-driven equivalent: a <code>removed</code> block with <code>destroy = false</code>.</p>
 
         <div class="cmd">terraform import aws_instance.web i-1234567890abcdef0</div>
-        <p>Import an existing resource into Terraform state.</p>
+        <p>Import an existing resource into Terraform state. Config-driven equivalent: an <code>import</code> block.</p>
 
-        <div class="cmd">terraform state pull > backup.tfstate</div>
+        <div class="cmd">terraform state pull &gt; backup.tfstate</div>
         <p>Download remote state to a local file (for backup or inspection).</p>
+
+        <h3 id="keeping-secrets-out-of-plan-and-state">Keeping Secrets Out of Plan and State</h3>
+
+        <p>A <code>sensitive = true</code> value is only hidden in CLI output: it is still stored in plain text in the plan file and the state. Since Terraform 1.10 and 1.11 you can keep a secret out of both:</p>
+        <ul>
+            <li><strong>Ephemeral resources (1.10):</strong> an <code>ephemeral</code> block reads a value (for example from Secrets Manager) during the run and never writes it to plan or state. Input variables and outputs can also be marked <code>ephemeral = true</code>.</li>
+            <li><strong>Write-only arguments (1.11):</strong> arguments ending in <code>_wo</code>, such as <code>password_wo</code> on <code>aws_db_instance</code>, accept ephemeral values and are sent to the provider but never stored. Terraform cannot see them change, so you bump the matching <code>_wo_version</code> argument to push a new value.</li>
+            <li><strong>Let the service own the secret:</strong> for RDS, <code>manage_master_user_password = true</code> makes RDS generate the password and keep it in Secrets Manager, so Terraform never handles it.</li>
+        </ul>
+        <p>See also: <a href="secrets-management.html">Secrets Management</a> for Vault, External Secrets Operator, SOPS and rotation.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">secrets-write-only.tf</span>
+                <span class="tag tag-red">HCL - Terraform 1.11+</span>
+            </div>
+            <pre>
+# Read the password at run time; it is never written to plan or state
+ephemeral "aws_secretsmanager_secret_version" "db" {
+  secret_id = "prod/db/master"
+}
+
+resource "aws_db_instance" "main" {
+  identifier        = "prod-db"
+  engine            = "postgres"
+  engine_version    = "17"
+  instance_class    = "db.t4g.medium"
+  allocated_storage = 100
+  username          = "app_admin"
+
+  # Write-only: sent to the AWS API, never stored in state
+  password_wo         = jsondecode(ephemeral.aws_secretsmanager_secret_version.db.secret_string)["password"]
+  password_wo_version = 1 # increment after rotating the secret
+}
+            </pre>
+        </div>
 
         <!-- ============================================ -->
         <!-- 4. Modules -->
         <!-- ============================================ -->
-        <h2>4. Modules</h2>
+        <h2 id="modules">4. Modules</h2>
 
         <div class="card card-info">
-            <h4>What is a Module?</h4>
+            <h3 id="what-is-a-module" class="heading-sm">What is a Module?</h3>
             <p>A module is a container for multiple resources that are used together. Every Terraform configuration is a module (the root module). Child modules allow you to organize, encapsulate, and reuse infrastructure code.</p>
         </div>
 
-        <h3>Module Structure</h3>
+        <p>In a multi-account AWS setup, teams often keep an account-baseline module (IAM roles, logging, budgets) and apply it to every new account, for example through Account Factory for Terraform (AFT): see <a href="../infrastructure/aws-organizations.html#creating-and-enrolling-accounts">AWS Organizations &amp; Guardrails</a>.</p>
+
+        <h3 id="module-structure">Module Structure</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -355,7 +413,7 @@ environments/
             </pre>
         </div>
 
-        <h3>Module Definition</h3>
+        <h3 id="module-definition">Module Definition</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -456,7 +514,7 @@ output "public_subnet_ids" {
             </pre>
         </div>
 
-        <h3>Using a Module</h3>
+        <h3 id="using-a-module">Using a Module</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -481,7 +539,7 @@ module "eks" {
   version = "~> 21.0"
 
   name               = "production-cluster"
-  kubernetes_version = "1.36"
+  kubernetes_version = "1.37" # newest EKS version as of December 2026
   vpc_id             = module.vpc.vpc_id
   subnet_ids         = module.vpc.private_subnet_ids
 }
@@ -498,9 +556,9 @@ module "custom_module" {
         <!-- ============================================ -->
         <!-- 5. Key Constructs -->
         <!-- ============================================ -->
-        <h2>5. Key Constructs</h2>
+        <h2 id="key-constructs">5. Key Constructs</h2>
 
-        <h3>Variables</h3>
+        <h3 id="variables">Variables</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -564,7 +622,7 @@ variable "database_config" {
   })
   default = {
     engine         = "postgres"
-    engine_version = "15.4"
+    engine_version = "17" # major only: RDS picks its default 17.x minor
     instance_class = "db.t3.medium"
     allocated_storage = 100
     multi_az       = true
@@ -581,7 +639,7 @@ variable "db_password" {
             </pre>
         </div>
 
-        <h3>Locals</h3>
+        <h3 id="locals">Locals</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -616,7 +674,7 @@ locals {
             </pre>
         </div>
 
-        <h3>Outputs</h3>
+        <h3 id="outputs">Outputs</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -648,7 +706,7 @@ output "eks_cluster_endpoint" {
             </pre>
         </div>
 
-        <h3>count vs for_each</h3>
+        <h3 id="count-vs-for-each">count vs for_each</h3>
 
         <table>
             <tr>
@@ -739,7 +797,7 @@ resource "aws_iam_user" "developers" {
             </pre>
         </div>
 
-        <h3>Dynamic Blocks</h3>
+        <h3 id="dynamic-blocks">Dynamic Blocks</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -788,7 +846,7 @@ resource "aws_security_group" "web" {
             </pre>
         </div>
 
-        <h3>Lifecycle Rules</h3>
+        <h3 id="lifecycle-rules">Lifecycle Rules</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -796,28 +854,41 @@ resource "aws_security_group" "web" {
                 <span class="tag tag-red">HCL - Lifecycle</span>
             </div>
             <pre>
+# Stateless server: replace safely when it must be recreated
 resource "aws_instance" "web" {
   ami           = data.aws_ami.ubuntu.id
   instance_type = var.instance_type
 
   lifecycle {
-    # Create new instance before destroying old one (zero downtime)
+    # Create the new instance before destroying the old one
     create_before_destroy = true
-
-    # Prevent accidental destruction (must remove this block first)
-    prevent_destroy = true
 
     # Ignore external changes to these attributes
     # (e.g., ASG modifies tags, or manual console changes)
     ignore_changes = [
       tags["LastModifiedBy"],
-      ami,  # Don't recreate when new AMI is released
+      ami, # Don't recreate when a new AMI is released
     ]
 
-    # Replace when any of these change (force recreation)
+    # Replace this instance whenever the referenced resource is replaced
+    # or updated. Referencing .id would trigger only on replacement of the
+    # security group, not on changes to its rules.
     replace_triggered_by = [
-      aws_security_group.web.id
+      aws_security_group.web
     ]
+  }
+}
+
+# Stateful resource: block any plan that would destroy it
+# (deleting, or a change that forces replacement)
+resource "aws_s3_bucket" "audit_logs" {
+  bucket = "mycompany-audit-logs"
+
+  lifecycle {
+    # Plan fails with "cannot be destroyed" until you remove this line.
+    # Do not combine with replace_triggered_by: every triggered
+    # replacement would fail the plan.
+    prevent_destroy = true
   }
 }
 
@@ -833,7 +904,8 @@ resource "aws_instance" "database" {
     }
 
     postcondition {
-      condition     = self.public_ip == null || !var.is_private
+      # The AWS provider sets public_ip to "" (not null) when there is none
+      condition     = self.public_ip == "" || !var.is_private
       error_message = "Database instance must not have a public IP in private mode."
     }
   }
@@ -841,7 +913,7 @@ resource "aws_instance" "database" {
             </pre>
         </div>
 
-        <h3>depends_on (Implicit vs Explicit)</h3>
+        <h3 id="depends-on-implicit-vs-explicit">depends_on (Implicit vs Explicit)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -851,7 +923,7 @@ resource "aws_instance" "database" {
             <pre>
 # IMPLICIT dependency: Terraform auto-detects via references
 resource "aws_subnet" "main" {
-  vpc_id     = aws_vpc.main.id  # <-- implicit dependency on aws_vpc.main
+  vpc_id     = aws_vpc.main.id  # &lt;-- implicit dependency on aws_vpc.main
   cidr_block = "10.0.1.0/24"
 }
 
@@ -873,7 +945,7 @@ resource "aws_instance" "app" {
             </pre>
         </div>
 
-        <h3>Provisioners (and Why to Avoid Them)</h3>
+        <h3 id="provisioners-and-why-to-avoid-them">Provisioners (and Why to Avoid Them)</h3>
 
         <div class="card card-warning">
             <h4>Why Avoid Provisioners?</h4>
@@ -930,7 +1002,7 @@ resource "aws_instance" "web" {
             </pre>
         </div>
 
-        <h3>Data Sources</h3>
+        <h3 id="data-sources">Data Sources</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -980,10 +1052,10 @@ output "account_id" {
         <!-- ============================================ -->
         <!-- 6. Workspaces -->
         <!-- ============================================ -->
-        <h2>6. Workspaces</h2>
+        <h2 id="workspaces">6. Workspaces</h2>
 
         <div class="card">
-            <h4>What are Workspaces?</h4>
+            <h3 id="what-are-workspaces" class="heading-sm">What are Workspaces?</h3>
             <p>Workspaces allow you to maintain multiple state files for the same configuration. Each workspace has its own state, enabling environment separation with a single codebase.</p>
         </div>
 
@@ -1009,7 +1081,11 @@ locals {
 }
 
 resource "aws_instance" "app" {
-  instance_type = local.instance_type[terraform.workspace]
+  ami = data.aws_ami.ubuntu.id
+
+  # lookup() with a fallback: plain indexing fails with "Invalid index"
+  # in the "default" workspace, which has no key in the map
+  instance_type = lookup(local.instance_type, terraform.workspace, "t3.micro")
 
   tags = {
     Environment = terraform.workspace
@@ -1020,7 +1096,7 @@ resource "aws_instance" "app" {
 
         <div class="grid-2">
             <div class="card card-success">
-                <h4>When to Use Workspaces</h4>
+                <h3 id="when-to-use-workspaces" class="heading-sm">When to Use Workspaces</h3>
                 <ul>
                     <li>Quick prototyping of environments</li>
                     <li>Testing changes in isolation</li>
@@ -1029,7 +1105,7 @@ resource "aws_instance" "app" {
                 </ul>
             </div>
             <div class="card card-warning">
-                <h4>When NOT to Use Workspaces</h4>
+                <h3 id="when-not-to-use-workspaces" class="heading-sm">When NOT to Use Workspaces</h3>
                 <ul>
                     <li>Environments with different providers or backends</li>
                     <li>Environments with significantly different resources</li>
@@ -1042,14 +1118,14 @@ resource "aws_instance" "app" {
         <!-- ============================================ -->
         <!-- 7. Drift Detection -->
         <!-- ============================================ -->
-        <h2>7. Drift Detection</h2>
+        <h2 id="drift-detection">7. Drift Detection</h2>
 
         <div class="card card-info">
-            <h4>What is Drift?</h4>
+            <h3 id="what-is-drift" class="heading-sm">What is Drift?</h3>
             <p>Drift occurs when the actual state of infrastructure diverges from the state Terraform expects. This happens when changes are made outside of Terraform (console, CLI, another tool).</p>
         </div>
 
-        <h3>How Terraform Detects Drift</h3>
+        <h3 id="how-terraform-detects-drift">How Terraform Detects Drift</h3>
 
         <div class="point">
             <div class="point-num">1</div>
@@ -1073,7 +1149,7 @@ resource "aws_instance" "app" {
             </div>
         </div>
 
-        <h3>Remediation Strategies</h3>
+        <h3 id="remediation-strategies">Remediation Strategies</h3>
 
         <table>
             <tr><th>Strategy</th><th>When to Use</th><th>Command</th></tr>
@@ -1086,7 +1162,7 @@ resource "aws_instance" "app" {
         <!-- ============================================ -->
         <!-- 8. Backend Configuration -->
         <!-- ============================================ -->
-        <h2>8. Backend Configuration</h2>
+        <h2 id="backend-configuration">8. Backend Configuration</h2>
 
         <div class="code-block">
             <div class="code-header">
@@ -1103,14 +1179,17 @@ terraform {
 
     # Encryption
     encrypt        = true
-    kms_key_id     = "alias/terraform-state-key"
+    # The backend docs ask for the key ARN (needs kms:Encrypt, kms:Decrypt
+    # and kms:GenerateDataKey on this key)
+    kms_key_id     = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
 
     # Locking (native S3 lock file, Terraform &gt;= 1.11)
     use_lockfile   = true
     # Legacy: dynamodb_table = "terraform-state-locks" (deprecated)
 
-    # Access control
-    acl            = "private"
+    # Access control: no acl argument. New S3 buckets disable ACLs
+    # (Object Ownership = bucket owner enforced); restrict access with
+    # the bucket policy and IAM instead.
 
     # Cross-account access (optional)
     # assume_role {
@@ -1125,7 +1204,7 @@ terraform {
         </div>
 
         <div class="card">
-            <h4>State File Organization Patterns</h4>
+            <h3 id="state-file-organization-patterns" class="heading-sm">State File Organization Patterns</h3>
             <ul>
                 <li><strong>By environment and component:</strong> <code>env/production/networking/terraform.tfstate</code></li>
                 <li><strong>By team:</strong> <code>team-platform/production/terraform.tfstate</code></li>
@@ -1137,9 +1216,9 @@ terraform {
         <!-- ============================================ -->
         <!-- 9. Terraform with Kubernetes -->
         <!-- ============================================ -->
-        <h2>9. Terraform with Kubernetes</h2>
+        <h2 id="terraform-with-kubernetes">9. Terraform with Kubernetes</h2>
 
-        <h3>Kubernetes Provider</h3>
+        <h3 id="kubernetes-provider">Kubernetes Provider</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -1158,8 +1237,11 @@ provider "kubernetes" {
   }
 }
 
+# Provider 3.x: use the versioned *_v1 resources; the unversioned names
+# (kubernetes_namespace, kubernetes_deployment, ...) are deprecated
+
 # Create a namespace
-resource "kubernetes_namespace" "app" {
+resource "kubernetes_namespace_v1" "app" {
   metadata {
     name = "my-application"
     labels = {
@@ -1170,10 +1252,10 @@ resource "kubernetes_namespace" "app" {
 }
 
 # Create a ConfigMap
-resource "kubernetes_config_map" "app_config" {
+resource "kubernetes_config_map_v1" "app_config" {
   metadata {
     name      = "app-config"
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
   }
 
   data = {
@@ -1184,10 +1266,10 @@ resource "kubernetes_config_map" "app_config" {
 }
 
 # Create a Deployment
-resource "kubernetes_deployment" "app" {
+resource "kubernetes_deployment_v1" "app" {
   metadata {
     name      = "my-app"
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
   }
 
   spec {
@@ -1217,7 +1299,7 @@ resource "kubernetes_deployment" "app" {
 
           env_from {
             config_map_ref {
-              name = kubernetes_config_map.app_config.metadata[0].name
+              name = kubernetes_config_map_v1.app_config.metadata[0].name
             }
           }
 
@@ -1239,7 +1321,7 @@ resource "kubernetes_deployment" "app" {
             </pre>
         </div>
 
-        <h3>Helm Provider</h3>
+        <h3 id="helm-provider">Helm Provider</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -1265,10 +1347,22 @@ provider "helm" {
 # Note: the community ingress-nginx project was retired (no releases or
 # security fixes after March 2026). Use AWS Load Balancer Controller, or a
 # Gateway API implementation such as Envoy Gateway.
+# The controller needs AWS credentials to create load balancers. Here EKS Pod
+# Identity maps its service account to an IAM role (aws_iam_role.lb_controller,
+# trusted by pods.eks.amazonaws.com, with the controller's IAM policy attached).
+# Pod Identity needs the eks-pod-identity-agent add-on (not on Fargate; use IRSA there).
+resource "aws_eks_pod_identity_association" "lb_controller" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "kube-system"
+  service_account = "aws-load-balancer-controller"
+  role_arn        = aws_iam_role.lb_controller.arn
+}
+
 resource "helm_release" "aws_lb_controller" {
   name       = "aws-load-balancer-controller"
   repository = "https://aws.github.io/eks-charts"
   chart      = "aws-load-balancer-controller"
+  version    = "3.8.0"
   namespace  = "kube-system"
 
   set = [
@@ -1277,25 +1371,39 @@ resource "helm_release" "aws_lb_controller" {
       value = module.eks.cluster_name
     },
     {
+      name  = "serviceAccount.name"
+      value = "aws-load-balancer-controller"
+    },
+    {
+      name  = "region"
+      value = var.aws_region
+    },
+    {
+      name  = "vpcId"
+      value = module.vpc.vpc_id
+    },
+    {
       name  = "replicaCount"
       value = "2"
     }
   ]
+
+  depends_on = [aws_eks_pod_identity_association.lb_controller]
 }
 
 # Install cert-manager
 resource "helm_release" "cert_manager" {
   name       = "cert-manager"
-  repository = "https://charts.jetstack.io"
+  repository = "oci://quay.io/jetstack/charts" # OCI chart, the source of truth per cert-manager docs
   chart      = "cert-manager"
-  version    = "1.13.2"
+  version    = "v1.22.0" # cert-manager chart versions keep the leading v
   namespace  = "cert-manager"
 
   create_namespace = true
 
   set = [
     {
-      name  = "installCRDs"
+      name  = "crds.enabled" # replaces the older installCRDs value
       value = "true"
     }
   ]
@@ -1306,7 +1414,7 @@ resource "helm_release" "prometheus" {
   name       = "prometheus"
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "kube-prometheus-stack"
-  version    = "54.0.0"
+  version    = "96.9.1" # moves often: pin and bump deliberately
   namespace  = "monitoring"
 
   create_namespace = true
@@ -1325,9 +1433,9 @@ resource "helm_release" "prometheus" {
         <!-- ============================================ -->
         <!-- 10. Best Practices -->
         <!-- ============================================ -->
-        <h2>10. Best Practices</h2>
+        <h2 id="best-practices">10. Best Practices</h2>
 
-        <h3>File Structure</h3>
+        <h3 id="file-structure">File Structure</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -1365,7 +1473,7 @@ terraform-infrastructure/
             </pre>
         </div>
 
-        <h3>Naming Conventions</h3>
+        <h3 id="naming-conventions">Naming Conventions</h3>
 
         <div class="card">
             <ul>
@@ -1378,7 +1486,7 @@ terraform-infrastructure/
             </ul>
         </div>
 
-        <h3>CI/CD Integration</h3>
+        <h3 id="ci-cd-integration">CI/CD Integration</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -1394,15 +1502,30 @@ on:
     branches: [main]
     paths: ['environments/**', 'modules/**']
 
+# OIDC: GitHub issues a short-lived token that AWS exchanges for role
+# credentials, so no long-lived AWS keys are stored in the repo.
+permissions:
+  id-token: write       # request the OIDC token
+  contents: read
+  pull-requests: write  # post the plan as a PR comment
+
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         environment: [staging, production]
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}  # read-only plan role
+          aws-region: us-east-1
 
       - name: Terraform Init
         working-directory: environments/${{ matrix.environment }}
@@ -1419,32 +1542,58 @@ jobs:
         working-directory: environments/${{ matrix.environment }}
         run: terraform plan -out=tfplan
 
+      # The plan file holds real values (including sensitive ones): keep it briefly
       - name: Upload Plan
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tfplan-${{ matrix.environment }}
           path: environments/${{ matrix.environment }}/tfplan
+          retention-days: 5
+
+      - name: Render Plan
+        if: github.event_name == 'pull_request'
+        working-directory: environments/${{ matrix.environment }}
+        run: terraform show -no-color tfplan &gt; plan.txt
 
       - name: Post Plan to PR
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        # ... post plan output as PR comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_FILE: environments/${{ matrix.environment }}/plan.txt
+          ENVIRONMENT: ${{ matrix.environment }}
+        with:
+          script: |
+            const fs = require('fs');
+            // GitHub comments are limited to 65,536 characters
+            const plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8').slice(0, 60000);
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `### Plan: ${process.env.ENVIRONMENT}\n\`\`\`\n${plan}\n\`\`\``,
+            });
 
   apply:
     needs: plan
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' &amp;&amp; github.event_name == 'push'
+    runs-on: ubuntu-24.04
     environment: production  # Requires approval
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}  # trusted only for the production environment
+          aws-region: us-east-1
 
       - name: Terraform Init
         working-directory: environments/production
         run: terraform init
 
       - name: Download Reviewed Plan
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tfplan-production
           path: environments/production
@@ -1455,7 +1604,9 @@ jobs:
             </pre>
         </div>
 
-        <h3>Tagging Strategy</h3>
+        <p>Every action above is pinned to a full commit SHA, so a moved or hijacked tag cannot change what runs. See <a href="supply-chain-security.html">Supply-Chain Security</a> for why and how. Plan review tools such as Atlantis, HCP Terraform or Spacelift replace this workflow when many teams share one repo.</p>
+
+        <h3 id="tagging-strategy">Tagging Strategy</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -1486,13 +1637,250 @@ provider "aws" {
         </div>
 
         <!-- ============================================ -->
-        <!-- 11. Interview Q&A -->
+        <!-- 11. Modern Terraform Workflow -->
         <!-- ============================================ -->
-        <h2>11. Interview Q&A - Terraform</h2>
+        <h2 id="modern-terraform-workflow">11. Modern Terraform Workflow</h2>
+
+        <p>Since Terraform 1.5 most day-2 operations that used to need <code>terraform state</code> or <code>terraform import</code> on a laptop are written as code instead. The change goes through review, shows in <code>terraform plan</code>, and runs the same way in CI for every environment.</p>
+
+        <table>
+            <tr><th>Task</th><th>Block or command</th><th>Since</th></tr>
+            <tr><td>Rename or move a resource</td><td><code>moved</code></td><td>1.1</td></tr>
+            <tr><td>Adopt an existing resource</td><td><code>import</code> (+ <code>-generate-config-out</code>)</td><td>1.5 (<code>for_each</code> in 1.7)</td></tr>
+            <tr><td>Continuous assertions</td><td><code>check</code></td><td>1.5</td></tr>
+            <tr><td>Unit and integration tests</td><td><code>terraform test</code> (<code>mock_provider</code> in 1.7)</td><td>1.6</td></tr>
+            <tr><td>Stop managing, keep the resource</td><td><code>removed</code></td><td>1.7</td></tr>
+            <tr><td>S3 state locking without DynamoDB</td><td><code>use_lockfile = true</code></td><td>1.11</td></tr>
+        </table>
+
+        <h3 id="import-blocks-and-config-generation">Import Blocks and Config Generation</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">imports.tf</span>
+                <span class="tag tag-blue">HCL - Terraform 1.7+</span>
+            </div>
+            <pre>
+# One resource
+import {
+  to = aws_instance.web
+  id = "i-1234567890abcdef0"
+}
+
+# Many resources at once (for_each in import blocks: 1.7+)
+locals {
+  buckets = {
+    logs   = "mycompany-logs"
+    assets = "mycompany-assets"
+  }
+}
+
+import {
+  for_each = local.buckets
+  to       = aws_s3_bucket.this[each.key]
+  id       = each.value
+}
+
+resource "aws_s3_bucket" "this" {
+  for_each = local.buckets
+  bucket   = each.value
+}
+            </pre>
+        </div>
+
+        <div class="cmd">terraform plan -generate-config-out=generated.tf</div>
+        <p>For an import block whose target has no resource block yet (<code>aws_instance.web</code> above), Terraform writes one to <code>generated.tf</code>. The file must not exist yet, and HashiCorp still marks generation experimental: review the output, remove conflicting or computed arguments it flags, and move the code where it belongs. Then <code>terraform apply</code> performs the import. The import blocks can be deleted after the apply.</p>
+
+        <h3 id="moved-and-removed-blocks">moved and removed Blocks</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">refactor.tf</span>
+                <span class="tag tag-blue">HCL</span>
+            </div>
+            <pre>
+# Rename: no destroy/recreate (1.1+)
+moved {
+  from = aws_instance.web
+  to   = aws_instance.web_server
+}
+
+# Move a resource into a module
+moved {
+  from = aws_s3_bucket.logs
+  to   = module.logging.aws_s3_bucket.this
+}
+
+# Stop managing a resource but keep it in AWS (1.7+).
+# Delete the resource block at the same time.
+removed {
+  from = aws_instance.legacy
+
+  lifecycle {
+    destroy = false
+  }
+}
+            </pre>
+        </div>
+        <p>In a shared module, keep <code>moved</code> blocks for a few releases so every caller upgrades cleanly. A <code>removed</code> block with <code>destroy = true</code> is the explicit way to say "delete this".</p>
+
+        <h3 id="check-blocks">check Blocks</h3>
+
+        <p>A <code>check</code> block (1.5+) runs its assertions on every plan and apply. A failure is reported as a warning and does not block the run, which makes it useful for health checks that should not stop a deploy. A <code>precondition</code> or <code>postcondition</code> is the tool when a failure must stop the run.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">checks.tf</span>
+                <span class="tag tag-blue">HCL - needs the hashicorp/http provider</span>
+            </div>
+            <pre>
+check "api_health" {
+  # Scoped data source: read only inside this check
+  data "http" "api" {
+    url = "https://api.example.com/health"
+  }
+
+  assert {
+    condition     = data.http.api.status_code == 200
+    error_message = "API health endpoint returned ${data.http.api.status_code}"
+  }
+}
+            </pre>
+        </div>
+
+        <h3 id="terraform-test">terraform test</h3>
+
+        <p><code>terraform test</code> (1.6+) runs <code>*.tftest.hcl</code> files from the root module and the <code>tests/</code> directory. Each <code>run</code> block does an <code>apply</code> by default, which creates real infrastructure and destroys it at the end of the file. <code>command = plan</code> makes it a unit test, and <code>mock_provider</code> (1.7+) replaces a provider with fake data so the tests need no cloud credentials.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">main.tf (module under test)</span>
+                <span class="tag tag-blue">HCL</span>
+            </div>
+            <pre>
+variable "bucket_prefix" {
+  type = string
+}
+
+variable "environment" {
+  type = string
+
+  validation {
+    condition     = contains(["dev", "staging", "production"], var.environment)
+    error_message = "environment must be dev, staging or production."
+  }
+}
+
+resource "aws_s3_bucket" "this" {
+  bucket = "${var.bucket_prefix}-${var.environment}-assets"
+}
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">tests/bucket.tftest.hcl</span>
+                <span class="tag tag-green">Terraform test</span>
+            </div>
+            <pre>
+# Fake AWS provider: no credentials, nothing is created
+mock_provider "aws" {}
+
+variables {
+  bucket_prefix = "test"
+  environment   = "dev"
+}
+
+run "bucket_name_follows_convention" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_bucket.this.bucket == "test-dev-assets"
+    error_message = "Bucket name did not follow prefix-environment-assets"
+  }
+}
+
+run "rejects_unknown_environment" {
+  command = plan
+
+  variables {
+    environment = "qa"
+  }
+
+  # Passes only if the variable's validation rule fails
+  expect_failures = [
+    var.environment,
+  ]
+}
+            </pre>
+        </div>
+        <div class="cmd">terraform test</div>
+
+        <p><strong>Policy as code:</strong> tests check your own module; policy checks the plan against organisation rules. Common choices are Checkov or Trivy on the code, and OPA/Conftest on the JSON plan (<code>terraform show -json tfplan &gt; tfplan.json</code>, then <code>conftest test tfplan.json</code>). HCP Terraform runs Sentinel or OPA policies itself.</p>
+
+        <h3 id="s3-native-locking">S3 Native Locking</h3>
+
+        <p>With <code>use_lockfile = true</code> (generally available in 1.11; the default is <code>false</code>) the S3 backend writes a lock object next to the state, <code>&lt;key&gt;.tflock</code>. The role running Terraform needs <code>s3:GetObject</code>, <code>s3:PutObject</code> and <code>s3:DeleteObject</code> on that object. DynamoDB locking (<code>dynamodb_table</code>) is deprecated. To migrate, set both for one rollout, so old and new runs respect the same lock, then remove <code>dynamodb_table</code> and the table. Section 8 shows the full backend block.</p>
+
+        <h3 id="opentofu">OpenTofu</h3>
+
+        <p>OpenTofu is the open-source (MPL 2.0) fork of Terraform, run under the Linux Foundation. It was created in 2023 after HashiCorp moved Terraform to the Business Source License (BUSL 1.1) from 1.6. The <code>tofu</code> CLI reads the same HCL, providers, modules and state format, so moving a Terraform 1.5 to 1.x project is usually <code>tofu init</code> and a plan with no changes. Since the fork the two have diverged, so check each feature you rely on.</p>
+
+        <table>
+            <tr><th>Feature</th><th>OpenTofu</th><th>Terraform</th></tr>
+            <tr><td>Licence</td><td>MPL 2.0 (open source)</td><td>BUSL 1.1 (source-available; licensor IBM)</td></tr>
+            <tr><td>State and plan encryption</td><td>Built in (1.7): <code>pbkdf2</code>, <code>aws_kms</code>, <code>gcp_kms</code>, <code>azure_vault</code>, <code>openbao</code> key providers</td><td>Not built in: rely on backend encryption (S3 SSE-KMS)</td></tr>
+            <tr><td>Variables in backend and module <code>source</code></td><td>Yes, early evaluation (1.8)</td><td>Backend values are literals or passed with <code>-backend-config</code></td></tr>
+            <tr><td><code>for_each</code> on provider blocks</td><td>Yes (1.9)</td><td>Only in Stacks configurations</td></tr>
+            <tr><td>Plan everything except some resources</td><td><code>-exclude</code> (1.9), the inverse of <code>-target</code></td><td><code>-target</code></td></tr>
+            <tr><td>Managed service</td><td>Third parties (Spacelift, env0, Scalr)</td><td>HCP Terraform and Terraform Enterprise (Stacks, Sentinel)</td></tr>
+        </table>
+        <p>Module authors who support both can put OpenTofu-only code in <code>.tofu</code> files: OpenTofu reads <code>main.tofu</code> instead of <code>main.tf</code>, and Terraform ignores it.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">encryption.tofu</span>
+                <span class="tag tag-purple">OpenTofu 1.8+</span>
+            </div>
+            <pre>
+variable "state_passphrase" {
+  type      = string
+  sensitive = true # at least 16 characters; pass it in, never commit it
+}
+
+terraform {
+  encryption {
+    key_provider "pbkdf2" "main" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "main" {
+      keys = key_provider.pbkdf2.main
+    }
+
+    state {
+      method   = method.aes_gcm.main
+      enforced = true # refuse to write unencrypted state
+    }
+
+    plan {
+      method   = method.aes_gcm.main
+      enforced = true
+    }
+  }
+}
+            </pre>
+        </div>
+        <p>To encrypt an existing state, first add an <code>unencrypted</code> method as a <code>fallback</code> and leave <code>enforced</code> off until the next apply has rewritten the state; back the state up before you start.</p>
+
+        <!-- ============================================ -->
+        <!-- 12. Interview Q&A -->
+        <!-- ============================================ -->
+        <h2 id="interview-q-a-terraform">12. Interview Q&amp;A - Terraform</h2>
 
         <div class="qa">
             <div class="q">Q: What is Terraform state and why is it important?</div>
-            <div class="a">Terraform state is a <strong>JSON file that maps your configuration to real-world resources</strong>. It stores resource IDs, attributes, and metadata. It's important because: (1) Terraform uses it to determine what changes are needed (plan), (2) it tracks dependencies between resources, (3) it improves performance by caching resource attributes, (4) it enables team collaboration when stored remotely. Without state, Terraform cannot know which resources it manages. State should be stored remotely (S3, GCS, Terraform Cloud) with encryption and locking enabled.</div>
+            <div class="a">Terraform state is a <strong>JSON file that maps your configuration to real-world resources</strong>. It stores resource IDs, attributes, and metadata. It's important because: (1) Terraform uses it to determine what changes are needed (plan), (2) it tracks dependencies between resources, (3) it improves performance by caching resource attributes, (4) it enables team collaboration when stored remotely. Without state, Terraform cannot know which resources it manages. State should be stored remotely (S3, GCS, HCP Terraform) with encryption and locking enabled.</div>
         </div>
 
         <div class="qa">
@@ -1502,7 +1890,7 @@ provider "aws" {
 
         <div class="qa">
             <div class="q">Q: How do you handle secrets in Terraform?</div>
-            <div class="a">Multiple layers of protection: (1) <strong>Never hardcode secrets</strong> in .tf files or commit .tfvars with secrets. (2) <strong>Mark variables as sensitive</strong>: <code>sensitive = true</code> hides values in plan output. (3) <strong>Use secret managers</strong>: reference AWS Secrets Manager, HashiCorp Vault, or SSM Parameter Store via data sources. (4) <strong>Encrypt state</strong>: state file contains sensitive values, so encrypt at rest (S3 SSE-KMS). (5) <strong>Environment variables</strong>: pass via <code>TF_VAR_</code> prefix in CI/CD. (6) <strong>Restrict state access</strong>: IAM policies limiting who can read state. State is the weakest link - it always contains the actual values.</div>
+            <div class="a">Multiple layers of protection: (1) <strong>Never hardcode secrets</strong> in .tf files or commit .tfvars with secrets. (2) <strong>Mark variables as sensitive</strong>: <code>sensitive = true</code> hides values in plan output. (3) <strong>Use secret managers</strong>: reference AWS Secrets Manager, HashiCorp Vault, or SSM Parameter Store via data sources. (4) <strong>Encrypt state</strong>: state file contains sensitive values, so encrypt at rest (S3 SSE-KMS). (5) <strong>Environment variables</strong>: pass via <code>TF_VAR_</code> prefix in CI/CD. (6) <strong>Restrict state access</strong>: IAM policies limiting who can read state. (7) <strong>Keep secrets out of plan and state</strong>: ephemeral resources and ephemeral variables (Terraform 1.10) and write-only arguments (1.11, for example <code>password_wo</code> on <code>aws_db_instance</code>) are never stored; letting the service own the secret (<code>manage_master_user_password</code> on RDS) also works. Note that <code>sensitive = true</code> only hides values in CLI output. State is the weakest link: unless you use ephemeral or write-only values, it contains the actual secret values.</div>
         </div>
 
         <div class="qa">
@@ -1532,7 +1920,14 @@ provider "aws" {
 
         <div class="qa">
             <div class="q">Q: How do you import existing resources into Terraform?</div>
-            <div class="a">Two approaches: (1) <strong>terraform import</strong> (traditional): Write the resource block in .tf, then run <code>terraform import aws_instance.web i-1234567890</code>. This adds the resource to state but you must manually write matching config. (2) <strong>Import blocks</strong> (Terraform 1.5+): Add an <code>import { to = aws_instance.web; id = "i-1234567890" }</code> block, then run <code>terraform plan -generate-config-out=generated.tf</code> to auto-generate the config. The second approach is better for bulk imports and generates matching HCL automatically. After import, run plan to verify no changes are shown.</div>
+            <div class="a"><p>Two approaches: (1) <strong>terraform import</strong> (traditional): Write the resource block in .tf, then run <code>terraform import aws_instance.web i-1234567890</code>. This adds the resource to state but you must manually write matching config. (2) <strong>Import blocks</strong> (Terraform 1.5+): Add a block such as</p>
+<pre>
+import {
+  to = aws_instance.web
+  id = "i-1234567890abcdef0"
+}
+</pre>
+<p>then run <code>terraform plan -generate-config-out=generated.tf</code> to generate the config (still marked experimental, so review and tidy it), and <code>terraform apply</code> to import. Since 1.7 an import block accepts <code>for_each</code>, which makes bulk imports one block. The second approach is better: it is code-reviewed, previewed in the plan and runs in CI. After import, run plan to verify no changes are shown. Section 11 has a full example.</p></div>
         </div>
 
         <div class="qa">
@@ -1546,9 +1941,9 @@ provider "aws" {
         </div>
 
         <!-- ============================================ -->
-        <!-- 12. Common Mistakes and Gotchas -->
+        <!-- 13. Common Mistakes and Gotchas -->
         <!-- ============================================ -->
-        <h2>12. Common Mistakes and Gotchas</h2>
+        <h2 id="common-mistakes-and-gotchas">13. Common Mistakes and Gotchas</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1558,7 +1953,7 @@ provider "aws" {
             <div class="scenario-body">
                 <p><strong>Mistake:</strong> Committing <code>terraform.tfstate</code> to Git.</p>
                 <p><strong>Why it's bad:</strong> State contains secrets (passwords, tokens, private IPs). Multiple people pulling/pushing creates conflicts and state corruption.</p>
-                <p><strong>Fix:</strong> Use remote backend (S3, GCS, Terraform Cloud). Add to <code>.gitignore</code>:</p>
+                <p><strong>Fix:</strong> Use remote backend (S3, GCS, HCP Terraform). Add to <code>.gitignore</code>:</p>
                 <div class="cmd">printf '%s\n' '*.tfstate*' '.terraform/' '*.tfvars' &gt;&gt; .gitignore</div>
             </div>
         </div>
@@ -1662,12 +2057,12 @@ provider "aws" {
                     </div>
                     <pre>
 terraform {
-  required_version = ">= 1.5.0, < 2.0.0"
+  required_version = "&gt;= 1.11.0, &lt; 2.0.0" # 1.11+ for S3 use_lockfile
 
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.30"  # Allows 5.30.x - 5.x, not 6.0
+      version = "~&gt; 6.0"  # Allows 6.x, not 7.0
     }
   }
 }
@@ -1684,9 +2079,24 @@ terraform {
             <div class="scenario-body">
                 <p><strong>Mistake:</strong> Deleting a resource block from .tf and running apply, expecting Terraform to "forget" about it.</p>
                 <p><strong>What happens:</strong> Terraform sees the resource in state but not in config, so it <em>destroys</em> the real resource.</p>
-                <p><strong>If you want to keep the resource but stop managing it:</strong></p>
+                <p><strong>If you want to keep the resource but stop managing it:</strong> replace the resource block with a <code>removed</code> block (Terraform 1.7+), so the plan shows "will no longer be managed" and reviewers see it:</p>
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">removed.tf</span>
+                        <span class="tag tag-green">Terraform 1.7+</span>
+                    </div>
+                    <pre>
+removed {
+  from = aws_instance.legacy
+
+  lifecycle {
+    destroy = false # forget it, do not destroy it
+  }
+}
+                    </pre>
+                </div>
+                <p>After the apply, delete the <code>removed</code> block. The resource continues to exist but is no longer managed by Terraform. On older versions, the fallback is the CLI:</p>
                 <div class="cmd">terraform state rm aws_instance.legacy</div>
-                <p>Then remove the code. The resource continues to exist but is no longer managed by Terraform.</p>
             </div>
         </div>
 

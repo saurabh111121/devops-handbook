@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Advanced - K8s/DevOps/SRE Reference</title>
+    <title>Kubernetes Advanced: All Topics - DevOps/SRE Reference</title>
+    <meta name="description" content="Advanced Kubernetes: Helm and operators, progressive delivery, service mesh, Argo CD, multi-tier apps, upgrades, Karpenter, troubleshooting and YAML templates.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Advanced: All Topics">
+    <meta property="og:description" content="Advanced Kubernetes: Helm and operators, progressive delivery, service mesh, Argo CD, multi-tier apps, upgrades, Karpenter, troubleshooting and YAML templates.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,17 +24,16 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">K8s Advanced</span></nav>
 
         <h1>Kubernetes Advanced</h1>
-        <p class="subtitle">Advanced Kubernetes topics including deployment strategies, Helm packaging, service mesh architectures, GitOps with ArgoCD, production troubleshooting, and a comprehensive YAML reference.</p>
+        <p class="subtitle">Advanced Kubernetes topics: deployment strategies and Helm, progressive delivery, service mesh, GitOps with ArgoCD, cluster upgrades, Karpenter node autoscaling, production troubleshooting, and a YAML reference.</p>
 
         <div class="toc-grid">
 
             <a href="advanced-topics.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Advanced Topics</h3>
+                <h2 id="advanced-topics">Advanced Topics</h2>
                 <p>Deployment strategies (blue/green, canary), CNI plugins, CSI drivers, CRDs, Operators, Helm charts, and cluster administration.</p>
                 <div class="topics">
                     <span class="tag tag-blue">CNI</span>
@@ -35,9 +43,21 @@
                 </div>
             </a>
 
+            <a href="progressive-delivery.html" class="toc-card">
+                <span class="priority priority-high">High</span>
+                <h2 id="progressive-delivery">Progressive Delivery</h2>
+                <p>Canary and blue/green with Argo Rollouts and Flagger, Prometheus analysis gates, feature flags and safe rollbacks.</p>
+                <div class="topics">
+                    <span class="tag tag-orange">Argo Rollouts</span>
+                    <span class="tag tag-blue">Flagger</span>
+                    <span class="tag tag-green">Canary</span>
+                    <span class="tag tag-purple">Feature Flags</span>
+                </div>
+            </a>
+
             <a href="service-mesh.html" class="toc-card">
                 <span class="priority priority-medium">Medium</span>
-                <h3>Service Mesh</h3>
+                <h2 id="service-mesh">Service Mesh</h2>
                 <p>Istio, Linkerd, sidecar proxies, mTLS, traffic management, observability, and service mesh architecture patterns.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Istio</span>
@@ -49,7 +69,7 @@
 
             <a href="argocd-gitops.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>ArgoCD & GitOps</h3>
+                <h2 id="argocd-gitops">ArgoCD & GitOps</h2>
                 <p>GitOps principles, ArgoCD architecture, Application CRDs, sync strategies, multi-cluster management, and Flux comparison.</p>
                 <div class="topics">
                     <span class="tag tag-blue">ArgoCD</span>
@@ -59,9 +79,33 @@
                 </div>
             </a>
 
+            <a href="cluster-lifecycle.html" class="toc-card">
+                <span class="priority priority-critical">Must Know</span>
+                <h2 id="cluster-upgrades-lifecycle">Cluster Upgrades &amp; Lifecycle</h2>
+                <p>Version skew, upgrade order, kubeadm and EKS upgrades, safe drains, removed APIs, and an etcd backup and restore runbook.</p>
+                <div class="topics">
+                    <span class="tag tag-blue">Upgrades</span>
+                    <span class="tag tag-red">etcd</span>
+                    <span class="tag tag-green">PDB</span>
+                    <span class="tag tag-purple">kubeadm</span>
+                </div>
+            </a>
+
+            <a href="karpenter.html" class="toc-card">
+                <span class="priority priority-high">High</span>
+                <h2 id="karpenter-eks-auto-mode">Karpenter &amp; EKS Auto Mode</h2>
+                <p>Groupless node autoscaling on EKS: NodePools, consolidation, Spot, drift-based upgrades, and when Auto Mode fits.</p>
+                <div class="topics">
+                    <span class="tag tag-blue">Karpenter</span>
+                    <span class="tag tag-orange">Spot</span>
+                    <span class="tag tag-green">EKS</span>
+                    <span class="tag tag-purple">Autoscaling</span>
+                </div>
+            </a>
+
             <a href="troubleshooting.html" class="toc-card">
                 <span class="priority priority-critical">Must Know</span>
-                <h3>Troubleshooting</h3>
+                <h2 id="troubleshooting">Troubleshooting</h2>
                 <p>Systematic debugging, CrashLoopBackOff, ImagePullBackOff, OOMKilled, networking issues, and real-world scenarios.</p>
                 <div class="topics">
                     <span class="tag tag-red">CrashLoop</span>
@@ -73,7 +117,7 @@
 
             <a href="yaml-reference.html" class="toc-card">
                 <span class="priority priority-critical">Must Know</span>
-                <h3>YAML Reference</h3>
+                <h2 id="yaml-reference">YAML Reference</h2>
                 <p>Complete YAML manifests for every resource type, common pitfalls, indentation errors, and production best practices.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Manifests</span>
@@ -85,7 +129,7 @@
 
             <a href="multi-tier-deployment.html" class="toc-card">
                 <span class="priority priority-high">High</span>
-                <h3>Multi-Tier Deployment</h3>
+                <h2 id="multi-tier-deployment">Multi-Tier Deployment</h2>
                 <p>Real-world 3-tier app on K8s — Frontend + Backend + Database with complete YAML, networking, scaling, and deployment strategies.</p>
                 <div class="topics">
                     <span class="tag tag-blue">3-Tier App</span>

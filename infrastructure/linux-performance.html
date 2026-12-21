@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linux Performance &amp; eBPF - DevOps/SRE Reference</title>
+    <meta name="description" content="Find Linux bottlenecks with the USE method, perf, PSI, bcc and bpftrace; cgroup v2 throttling and OOM kills, conntrack, systemd and journald.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/linux-performance.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Linux Performance &amp; eBPF">
+    <meta property="og:description" content="Find Linux bottlenecks with the USE method, perf, PSI, bcc and bpftrace; cgroup v2 throttling and OOM kills, conntrack, systemd and journald.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/linux-performance.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Linux Performance &amp; eBPF</span></nav>
+
+        <h1>Linux Performance &amp; eBPF</h1>
+        <p class="subtitle">How to find what is slow on a Linux host or Kubernetes node: a method first, then the CPU, memory, disk and network tools, eBPF tracing, systemd and journald, cgroup v2 limits, and four production scenarios.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: bpftrace 0.27 · bcc 0.37 · systemd · cgroup v2</p>
+
+        <!-- ============================================ -->
+        <!-- 1. A method before tools -->
+        <!-- ============================================ -->
+        <h2 id="method">1. A Method Before Tools</h2>
+
+        <p>Running random tools until something looks odd is slow and misleading: every busy host has something that looks odd. Two short methods tell you what to look at and in what order. Use <strong>RED</strong> to find <em>which service</em> is unhealthy, then <strong>USE</strong> to find <em>which resource</em> on its hosts is the cause. The 60-second checklist from Netflix's <a href="https://netflixtechblog.com/linux-performance-analysis-in-60-000-milliseconds-accc10403c55">Linux Performance Analysis in 60,000 Milliseconds</a> then covers every resource in one pass.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="use-per-resource" class="heading-sm">USE: per resource</h3>
+                <ul>
+                    <li><strong>Utilization:</strong> the share of time the resource was busy (CPU 85%, disk busy 60% of the time).</li>
+                    <li><strong>Saturation:</strong> extra work queued that the resource cannot serve yet (run queue, disk queue, swapping, listen backlog).</li>
+                    <li><strong>Errors:</strong> error events (disk I/O errors, NIC drops, TCP retransmits, OOM kills).</li>
+                    <li>Apply it to every resource: CPUs, memory, disks, network interfaces, and software limits such as file descriptors, conntrack entries and cgroup quotas.</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h3 id="red-per-service" class="heading-sm">RED: per service</h3>
+                <ul>
+                    <li><strong>Rate:</strong> requests per second.</li>
+                    <li><strong>Errors:</strong> failed requests per second.</li>
+                    <li><strong>Duration:</strong> latency distribution (p50, p99), not only the average.</li>
+                    <li>RED comes from the service's own metrics (see <a href="../kubernetes-core/observability.html">Kubernetes observability</a> and <a href="../devops/sre.html">SRE: USE and RED methods</a>). It tells you where users hurt; USE tells you why.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="use-checklist-where-to-read-each-signal">USE checklist: where to read each signal</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Resource</th>
+                    <th>Utilization</th>
+                    <th>Saturation</th>
+                    <th>Errors</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>CPU</td>
+                    <td><code>mpstat -P ALL 1</code> (100 - %idle), <code>pidstat 1</code></td>
+                    <td><code>vmstat 1</code> column <code>r</code> above CPU count, <code>/proc/pressure/cpu</code>, <code>runqlat</code>, cgroup <code>nr_throttled</code></td>
+                    <td>Rare: machine check events in <code>dmesg</code></td>
+                </tr>
+                <tr>
+                    <td>Memory</td>
+                    <td><code>free -m</code> (total minus available)</td>
+                    <td><code>vmstat 1</code> <code>si</code>/<code>so</code> (swap), <code>/proc/pressure/memory</code>, <code>memory.events</code> <code>high</code></td>
+                    <td>OOM kills in <code>dmesg</code>, <code>memory.events</code> <code>oom_kill</code></td>
+                </tr>
+                <tr>
+                    <td>Disk</td>
+                    <td><code>iostat -xz 1</code> <code>%util</code> (see the SSD caveat in section 4)</td>
+                    <td><code>aqu-sz</code>, <code>r_await</code>/<code>w_await</code>, <code>/proc/pressure/io</code></td>
+                    <td>I/O errors in <code>dmesg</code>, <code>smartctl</code>, <code>nvme smart-log</code></td>
+                </tr>
+                <tr>
+                    <td>Network</td>
+                    <td><code>sar -n DEV 1</code> throughput vs link speed</td>
+                    <td>Listen overflows, socket queues in <code>ss</code>, NIC ring drops</td>
+                    <td><code>ip -s link</code> errors and drops, retransmits, conntrack drops</td>
+                </tr>
+                <tr>
+                    <td>Limits</td>
+                    <td><code>/proc/sys/fs/file-nr</code>, <code>nf_conntrack_count</code></td>
+                    <td>Count close to <code>nf_conntrack_max</code>, PIDs close to <code>pids.max</code></td>
+                    <td>"Too many open files", "nf_conntrack: table full"</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 id="the-60-second-checklist">The 60-second checklist</h3>
+
+        <p>Run these in order the moment you log in to a slow host. Together they cover the USE signals for every resource in about a minute. Most need the <code>sysstat</code> package (<code>mpstat</code>, <code>pidstat</code>, <code>iostat</code>, <code>sar</code>). For <code>vmstat</code>, <code>iostat</code> and <code>sar</code>, ignore the first report: it is an average since boot.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Command</th>
+                    <th>What it tells you</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>uptime</code></td>
+                    <td>Load averages over 1, 5 and 15 minutes. Compare them to see the trend: 1-minute far above 15-minute means the problem is new and growing.</td>
+                </tr>
+                <tr>
+                    <td><code>dmesg -T | tail</code></td>
+                    <td>Recent kernel messages with readable times: OOM kills, "nf_conntrack: table full", disk and NFS errors, TCP SYN flood warnings, hung task warnings.</td>
+                </tr>
+                <tr>
+                    <td><code>vmstat 1</code></td>
+                    <td><code>r</code> runnable tasks (saturation if above CPU count), <code>b</code> tasks blocked in D state, <code>si</code>/<code>so</code> swap in and out, <code>us sy id wa st</code> CPU split, <code>cs</code> context switches per second.</td>
+                </tr>
+                <tr>
+                    <td><code>mpstat -P ALL 1</code></td>
+                    <td>Per-CPU breakdown. One CPU at 100% while others idle points to a single-threaded bottleneck or interrupts pinned to one core.</td>
+                </tr>
+                <tr>
+                    <td><code>pidstat 1</code></td>
+                    <td>CPU per process each second, so you see which process is busy now rather than top's snapshot.</td>
+                </tr>
+                <tr>
+                    <td><code>iostat -xz 1</code></td>
+                    <td>Per-device IOPS, throughput, latency (<code>r_await</code>, <code>w_await</code>), queue length (<code>aqu-sz</code>) and <code>%util</code>. <code>-z</code> hides idle devices.</td>
+                </tr>
+                <tr>
+                    <td><code>free -m</code></td>
+                    <td>Memory in MiB. Read the <code>available</code> column, not <code>free</code>: page cache is reclaimable.</td>
+                </tr>
+                <tr>
+                    <td><code>sar -n DEV 1</code></td>
+                    <td>Receive and transmit kB/s and packets/s per interface. Compare with the link or instance bandwidth limit.</td>
+                </tr>
+                <tr>
+                    <td><code>sar -n TCP,ETCP 1</code></td>
+                    <td><code>active/s</code> new outbound connections, <code>passive/s</code> new inbound connections, <code>retrans/s</code> retransmitted segments (network or remote host trouble).</td>
+                </tr>
+                <tr>
+                    <td><code>top</code></td>
+                    <td>A final overview to confirm what the previous commands showed. Press <code>1</code> for per-CPU lines.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">60-second checklist</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+uptime
+dmesg -T | tail
+vmstat 1 5
+mpstat -P ALL 1 3
+pidstat 1 3
+iostat -xz 1 3
+free -m
+sar -n DEV 1 3
+sar -n TCP,ETCP 1 3
+top -b -n 1 | head -n 20
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 2. CPU -->
+        <!-- ============================================ -->
+        <h2 id="cpu">2. CPU</h2>
+
+        <h3 id="load-average">Load average</h3>
+
+        <p>Linux load average is an exponentially damped average of the number of tasks that are <strong>runnable (R)</strong> or in <strong>uninterruptible sleep (D)</strong>, over 1, 5 and 15 minutes. Most other Unix systems count only runnable tasks. Linux adds D-state tasks, which are usually waiting on disk or NFS I/O, so a high load average does not prove the CPUs are busy.</p>
+
+        <ul>
+            <li>Compare load with the CPU count (<code>nproc</code>). Load 16 on 8 CPUs with high CPU use means tasks wait for a CPU about half the time.</li>
+            <li>Load 40 with CPUs 80% idle means tasks are stuck in D state: look at storage, not CPU (scenario 1 below).</li>
+            <li>Load is a host-wide number. It cannot tell you which container is starving, and inside a container it shows the host's load.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Runnable and blocked tasks</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+nproc                                   # CPU count to compare load against
+cat /proc/loadavg                       # 1, 5, 15 min load, running/total tasks, last PID
+
+# Tasks in D state and the kernel function they sleep in
+ps -eo state,pid,comm,wchan:32 | awk '$1 == "D"'
+
+# Count tasks by state (R running, S sleeping, D uninterruptible, Z zombie)
+ps -eo state= | sort | uniq -c
+            </pre>
+        </div>
+
+        <h3 id="run-queue-and-cpu-time-categories">Run queue and CPU time categories</h3>
+
+        <p>The run queue is the list of tasks ready to run but waiting for a CPU. <code>vmstat</code> column <code>r</code> shows its length (including running tasks); bcc's <code>runqlat</code> shows how long tasks wait, which is the number that affects latency. CPU time is split into categories:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Field</th>
+                    <th>Meaning</th>
+                    <th>When it is high</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>us</code> (user)</td>
+                    <td>Time running application code.</td>
+                    <td>Normal for compute work. Profile with <code>perf</code> to see which functions.</td>
+                </tr>
+                <tr>
+                    <td><code>sy</code> (system)</td>
+                    <td>Time in the kernel on behalf of processes: syscalls, page faults, networking.</td>
+                    <td>Above about 20 to 30% suggests too many syscalls (small reads and writes), lock contention or heavy packet processing.</td>
+                </tr>
+                <tr>
+                    <td><code>wa</code> (iowait)</td>
+                    <td>Time a CPU was <em>idle</em> while at least one task waited on disk I/O.</td>
+                    <td>It is idle time, not busy time. It can fall when CPU load rises even though I/O did not improve. Confirm with <code>iostat</code> and PSI io.</td>
+                </tr>
+                <tr>
+                    <td><code>hi</code>/<code>si</code> (irq, softirq)</td>
+                    <td>Hardware and software interrupt handling, mostly network receive.</td>
+                    <td>One CPU with high <code>si</code> in <code>mpstat</code>: receive traffic is not spread across queues (check RSS/RPS).</td>
+                </tr>
+                <tr>
+                    <td><code>st</code> (steal)</td>
+                    <td>Time the hypervisor ran something else while this virtual CPU wanted to run.</td>
+                    <td>A noisy neighbour, an oversubscribed host, or a burstable cloud instance that used up its CPU credits.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 id="context-switches">Context switches</h3>
+
+        <p>A context switch is the kernel taking one task off a CPU and putting another on. <code>vmstat</code> column <code>cs</code> gives the system rate. <code>pidstat -w</code> splits it per task:</p>
+        <ul>
+            <li><strong>cswch/s (voluntary):</strong> the task blocked by itself, on I/O, a lock or a sleep. High values mean it waits a lot.</li>
+            <li><strong>nvcswch/s (non-voluntary):</strong> the scheduler took the CPU away because the time slice ended. High values mean CPU contention, or a container hitting its CPU quota.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Context switches per task</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+vmstat 1 5                 # cs column: system-wide context switches per second
+pidstat -w 1 5             # cswch/s and nvcswch/s per task
+pidstat -wt -p "$(pgrep -o -x java)" 1 5   # per thread for one process
+            </pre>
+        </div>
+
+        <h3 id="profiling-with-perf-and-flame-graphs">Profiling with perf and flame graphs</h3>
+
+        <p><code>perf</code> samples stack traces at a fixed rate. Where most samples land is where CPU time goes. A <strong>flame graph</strong> draws those stacks: each box is a function, its width is its share of samples, and children sit on top of their callers. Read the widest towers first.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">CPU profile to flame graph</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Live view of the hottest functions across the system
+sudo perf top
+
+# Sample all CPUs at 99 Hz with call stacks for 30 seconds
+# (99, not 100, so sampling does not run in lockstep with timer-driven work)
+sudo perf record -F 99 -a -g -- sleep 30
+sudo perf report --stdio | head -n 50
+
+# Turn the samples into a flame graph with Brendan Gregg's FlameGraph scripts
+git clone https://github.com/brendangregg/FlameGraph.git
+sudo perf script | tee out.perf &gt; /dev/null
+./FlameGraph/stackcollapse-perf.pl out.perf | ./FlameGraph/flamegraph.pl &gt; cpu-flame.svg
+            </pre>
+        </div>
+
+        <div class="card card-warning">
+            <h4>Broken stacks and missing symbols</h4>
+            <ul>
+                <li>Many binaries are built without frame pointers, so stacks stop after one or two frames. Use <code>perf record --call-graph dwarf</code> or rebuild with <code>-fno-omit-frame-pointer</code>.</li>
+                <li>JIT runtimes need a symbol map: Java with <code>-XX:+PreserveFramePointer</code> plus a perf map agent, Node.js with <code>--perf-basic-prof</code>, Python 3.12 and later with <code>-X perf</code>.</li>
+                <li>Inside a container, perf needs the container's binaries to resolve symbols. Running it from the node usually works because perf reads <code>/proc/PID/root</code>.</li>
+            </ul>
+        </div>
+
+        <h3 id="container-cpu-throttling-cgroup-v2">Container CPU throttling (cgroup v2)</h3>
+
+        <p>A CPU limit on a container becomes a CFS bandwidth quota in the cgroup file <code>cpu.max</code>, written as <code>$MAX $PERIOD</code> in microseconds. The default is <code>max 100000</code> (no limit, 100 ms period). A Kubernetes limit of 2 CPUs gives <code>200000 100000</code>: 200 ms of CPU time in every 100 ms period, across all threads.</p>
+
+        <p>When the cgroup uses its quota before the period ends, every thread in it stops until the next period. That is <strong>throttling</strong>. A program with 8 busy threads and a 2-CPU limit uses the whole 200 ms in 25 ms of wall time, then waits 75 ms. Average CPU looks fine (well under the limit over a minute), but requests that land in the wait gain up to 75 ms of latency.</p>
+
+        <p><code>cpu.stat</code> reports the counters (they count throttling from this cgroup's own limit, not from parent cgroups):</p>
+        <ul>
+            <li><code>nr_periods</code>: periods in which the cgroup had runnable work.</li>
+            <li><code>nr_throttled</code>: periods in which it ran out of quota.</li>
+            <li><code>throttled_usec</code>: total time its threads were held back.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Reading throttling from the cgroup</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Inside a container, its own cgroup is mounted at /sys/fs/cgroup
+cat /sys/fs/cgroup/cpu.max          # e.g. "200000 100000" = 2 CPUs
+cat /sys/fs/cgroup/cpu.stat
+# usage_usec 81234567
+# user_usec 70123456
+# system_usec 11111111
+# nr_periods 12000
+# nr_throttled 3600        &lt;- 30% of periods throttled
+# throttled_usec 270000000 &lt;- 270 s spent waiting for quota
+# nr_bursts 0
+# burst_usec 0
+
+# Share of periods throttled
+awk '/^nr_periods/ {p=$2} /^nr_throttled/ {t=$2} END {if (p) printf "%.1f%% throttled\n", 100*t/p}' /sys/fs/cgroup/cpu.stat
+            </pre>
+        </div>
+
+        <p>In Prometheus, the same ratio is <code>rate(container_cpu_cfs_throttled_periods_total[5m]) / rate(container_cpu_cfs_periods_total[5m])</code>. Section 11 walks through fixing it.</p>
+
+        <h3 id="pressure-stall-information-cpu">Pressure stall information: CPU</h3>
+
+        <p>PSI (pressure stall information, kernel 4.20 and later) reports how much time tasks spent waiting for a resource. It measures the cost of a shortage directly, where utilization only measures how busy the resource was. Each file has two lines:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">/proc/pressure/cpu</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+cat /proc/pressure/cpu
+# some avg10=12.50 avg60=8.10 avg300=3.02 total=918273645
+# full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+
+# The same format exists per cgroup (container, systemd service)
+cat /sys/fs/cgroup/cpu.pressure
+            </pre>
+        </div>
+
+        <ul>
+            <li><strong>some:</strong> share of time at least one task was stalled waiting for the resource. <code>avg10</code>, <code>avg60</code> and <code>avg300</code> are percentages over 10, 60 and 300 seconds; <code>total</code> is cumulative stall time in microseconds.</li>
+            <li><strong>full:</strong> share of time all non-idle tasks were stalled at once. For CPU it is undefined at system level and reported as zero (since kernel 5.13); in a cgroup's <code>cpu.pressure</code> it is meaningful.</li>
+            <li>CPU <code>some avg10</code> above about 10 to 20% on a latency-sensitive host means tasks queue for CPU often enough to hurt tail latency.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 3. Memory -->
+        <!-- ============================================ -->
+        <h2 id="memory">3. Memory</h2>
+
+        <h3 id="page-cache-used-and-available">Page cache, used and available</h3>
+
+        <p>Linux uses spare RAM as <strong>page cache</strong>: copies of file data it has read or written. The cache can be dropped when programs need memory, so low <code>free</code> memory is normal and healthy. The number that matters is <strong>MemAvailable</strong>: the kernel's estimate of how much memory new work can get without swapping, counting free memory plus the reclaimable part of the cache and slab.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Reading memory</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+free -m
+#                total   used   free  shared  buff/cache  available
+# Mem:           15880   9120    310     220        6450       6290
+# Swap:              0      0      0
+# "free" is 310 MiB, but 6290 MiB is available: most of buff/cache can be reclaimed
+
+grep -E '^(MemTotal|MemAvailable|Cached|Dirty|AnonPages|Shmem|Slab|SReclaimable|SUnreclaim|SwapTotal|SwapFree):' /proc/meminfo
+            </pre>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Field</th>
+                    <th>Meaning</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><code>AnonPages</code></td><td>Process heap and stack memory not backed by a file. This is what a leak grows.</td></tr>
+                <tr><td><code>Cached</code></td><td>Page cache. Mostly reclaimable, except <code>Shmem</code>.</td></tr>
+                <tr><td><code>Shmem</code></td><td>Shared memory and tmpfs (including <code>/dev/shm</code> and memory-backed <code>emptyDir</code> volumes). Counted in cache, but cannot be dropped without swap.</td></tr>
+                <tr><td><code>Dirty</code></td><td>Cached data changed but not yet written to disk.</td></tr>
+                <tr><td><code>SReclaimable</code> / <code>SUnreclaim</code></td><td>Kernel slab memory the kernel can free (dentry and inode caches) or cannot. Steady growth in <code>SUnreclaim</code> points to a kernel or driver leak.</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="swap">Swap</h3>
+
+        <p>Swap moves rarely used anonymous pages to disk. Any non-zero <code>si</code>/<code>so</code> in <code>vmstat 1</code> during an incident means the host is short of memory and paying disk latency for page access. <code>vm.swappiness</code> (0 to 200) sets how readily the kernel swaps anonymous memory rather than dropping page cache. Many Kubernetes nodes run without swap; when swap is present, memory PSI and <code>si</code>/<code>so</code> are the signals to watch.</p>
+
+        <h3 id="the-oom-killer">The OOM killer</h3>
+
+        <p>When the kernel cannot reclaim enough memory to satisfy an allocation, it runs the <strong>OOM killer</strong>, which kills one process to free memory. It picks the process with the highest <code>/proc/PID/oom_score</code>. The score starts from the share of memory the process uses (resident memory, swap and page tables, scaled to 0 to 1000) and adds <code>/proc/PID/oom_score_adj</code>, a value from -1000 to 1000. A process with <code>oom_score_adj</code> of -1000 is never chosen.</p>
+
+        <p>There are two kinds of OOM kill, and the kernel log tells them apart:</p>
+        <ul>
+            <li><strong>Global OOM:</strong> the whole host ran out of memory. The victim can be any process on the host.</li>
+            <li><strong>Cgroup OOM:</strong> a container or service reached its own <code>memory.max</code>. The kernel only kills tasks inside that cgroup, and logs "Memory cgroup out of memory".</li>
+        </ul>
+
+        <p>On Kubernetes, the kubelet sets <code>oom_score_adj</code> for each container from its QoS class, so the kernel prefers to kill less protected pods:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>QoS class</th>
+                    <th>oom_score_adj</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Guaranteed (and pods with <code>system-node-critical</code> priority)</td><td>-997</td></tr>
+                <tr><td>BestEffort</td><td>1000</td></tr>
+                <tr><td>Burstable</td><td><code>min(max(2, 1000 - (1000 × memoryRequestBytes) / machineMemoryCapacityBytes), 999)</code></td></tr>
+            </tbody>
+        </table>
+
+        <div class="card card-warning">
+            <h4>OOM kill is not kubelet eviction</h4>
+            <p>The table above decides which process the <em>kernel</em> kills. Kubelet <em>eviction</em> under node memory pressure is a separate mechanism, and the kubelet does not rank pods by QoS class for it. It ranks by (1) whether the pod's usage exceeds its requests, (2) pod priority, then (3) how far usage is above requests. QoS class only lets you estimate the likely order. A Burstable pod's <code>oom_score_adj</code> depends on its memory request relative to node capacity, not on its usage. Sources: <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/">Kubernetes: Node-pressure Eviction</a>; see also <a href="../kubernetes-core/scaling.html">Kubernetes scaling and resources</a>.</p>
+        </div>
+
+        <p>On cgroup v2 nodes the kubelet also sets <code>memory.oom.group=1</code> on container cgroups by default, so an OOM kill takes down every process in the container together rather than leaving a half-dead container. The kubelet setting <code>singleProcessOOMKill: true</code> switches back to killing single processes.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Finding and inspecting OOM kills</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Kernel log: global and cgroup OOM kills
+dmesg -T | grep -iE 'out of memory|oom-kill|killed process'
+journalctl -k --since "2 hours ago" | grep -i 'killed process'
+
+# Score and adjustment of one process
+PID=$(pgrep -o -x java)
+cat "/proc/$PID/oom_score" "/proc/$PID/oom_score_adj"
+
+# Highest OOM scores on the host
+for p in /proc/[0-9]*; do
+  printf '%s %s %s\n' "$(cat "$p/oom_score" 2&gt;/dev/null)" "${p#/proc/}" "$(cat "$p/comm" 2&gt;/dev/null)"
+done | sort -rn | head -n 10
+            </pre>
+        </div>
+
+        <h3 id="cgroup-v2-memory-controls">cgroup v2 memory controls</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th>What it does</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><code>memory.current</code></td><td>Memory the cgroup uses now, including its page cache.</td></tr>
+                <tr><td><code>memory.max</code></td><td>Hard limit. When usage reaches it and reclaim cannot bring it down, the OOM killer runs inside the cgroup. Kubernetes writes the container memory limit here.</td></tr>
+                <tr><td><code>memory.high</code></td><td>Throttle limit. Above it, the cgroup's tasks are slowed and forced to reclaim memory. It never invokes the OOM killer. systemd's <code>MemoryHigh=</code> writes here.</td></tr>
+                <tr><td><code>memory.events</code></td><td>Counters: <code>low</code>, <code>high</code> (times throttled above memory.high), <code>max</code> (times usage hit memory.max), <code>oom</code>, <code>oom_kill</code> (processes killed by any OOM killer), <code>oom_group_kill</code>.</td></tr>
+                <tr><td><code>memory.stat</code></td><td>Breakdown: <code>anon</code> (heap), <code>file</code> (page cache), <code>kernel</code>, <code>slab</code>, <code>sock</code> and more.</td></tr>
+                <tr><td><code>memory.peak</code></td><td>Highest usage since the cgroup was created.</td></tr>
+                <tr><td><code>memory.pressure</code></td><td>PSI for this cgroup.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">A container's memory from the inside</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+cd /sys/fs/cgroup || exit 1
+cat memory.max memory.current memory.peak
+cat memory.events
+# low 0
+# high 0
+# max 412
+# oom 3
+# oom_kill 3          &lt;- processes in this cgroup killed by the OOM killer
+# oom_group_kill 3
+grep -E '^(anon|file|kernel|slab|sock|shmem) ' memory.stat
+            </pre>
+        </div>
+
+        <h3 id="pressure-stall-information-memory">Pressure stall information: memory</h3>
+
+        <p><code>/proc/pressure/memory</code> counts time tasks waited on memory: reclaim, swap-in, and refaulting pages that were just evicted. <code>some</code> above zero means memory is tight. Sustained <code>full</code> means every task is stalled on memory: the host is <strong>thrashing</strong> and does little useful work while it waits for the OOM killer. Tools such as <code>systemd-oomd</code> watch memory PSI and kill a cgroup before the kernel OOM killer is reached.</p>
+
+        <h3 id="finding-a-memory-leak">Finding a memory leak</h3>
+
+        <ol>
+            <li><strong>Confirm it grows without bound.</strong> Record resident memory over time: <code>pidstat -r -p "$PID" 60</code>, or in a container <code>memory.current</code> and <code>memory.stat</code> <code>anon</code>. A leak grows steadily regardless of traffic; a cache or a limit set too low levels off.</li>
+            <li><strong>Separate heap from cache.</strong> Growth in <code>anon</code> is the program's own memory. Growth in <code>file</code> is page cache, which the kernel reclaims under pressure. Kubernetes' <code>container_memory_working_set_bytes</code> includes active page cache, so check <code>memory.stat</code> before blaming the application.</li>
+            <li><strong>Find where it grows.</strong> <code>/proc/PID/smaps_rollup</code> gives the process totals; <code>pmap -x "$PID"</code> shows which mappings are large. Then use the runtime's heap tools: Java heap dumps and Native Memory Tracking, Go <code>pprof</code> heap profiles, Python <code>tracemalloc</code>. For native code, bcc's <code>memleak</code> reports outstanding allocations by stack (it adds noticeable overhead).</li>
+            <li><strong>Check the kernel too.</strong> If <code>MemAvailable</code> shrinks while no process grows, look at slab (below), <code>Shmem</code> and tmpfs mounts.</li>
+        </ol>
+
+        <h3 id="slab">Slab</h3>
+
+        <p>Slab is memory the kernel allocates for its own objects: dentries, inodes, socket buffers, conntrack entries. <code>slabtop</code> lists the largest caches. Large <code>dentry</code> caches are usually reclaimable (<code>SReclaimable</code>); a steadily growing unreclaimable cache points to a kernel or driver leak.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Slab usage</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+grep -E '^(Slab|SReclaimable|SUnreclaim):' /proc/meminfo
+sudo slabtop -o -s c | head -n 15     # caches sorted by size, one-shot output
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 4. Disk I/O -->
+        <!-- ============================================ -->
+        <h2 id="disk-io">4. Disk I/O</h2>
+
+        <h3 id="iostat-x-fields">iostat -x fields</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Extended device statistics</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+iostat -xz 1 3
+# Device   r/s    w/s   rkB/s   wkB/s  r_await w_await aqu-sz rareq-sz wareq-sz %util
+# nvme1n1  120.0 2400.0 1920.0  38400.0   0.45   18.20  43.80    16.00    16.00  99.6
+            </pre>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Field</th>
+                    <th>Meaning</th>
+                    <th>How to read it</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>r/s</code>, <code>w/s</code></td>
+                    <td>Completed reads and writes per second (IOPS).</td>
+                    <td>Compare with the device's or cloud volume's IOPS limit.</td>
+                </tr>
+                <tr>
+                    <td><code>r_await</code>, <code>w_await</code></td>
+                    <td>Average time in ms for a read or write, including time waiting in the queue.</td>
+                    <td>The latency your application sees. Local NVMe is well under 1 ms; network block storage is often 1 to a few ms. Tens of ms means queueing or throttling.</td>
+                </tr>
+                <tr>
+                    <td><code>aqu-sz</code></td>
+                    <td>Average number of requests queued or in flight (older versions call it <code>avgqu-sz</code>).</td>
+                    <td>A rising queue with rising await is saturation.</td>
+                </tr>
+                <tr>
+                    <td><code>rareq-sz</code>, <code>wareq-sz</code></td>
+                    <td>Average request size in kB.</td>
+                    <td>Small sizes (4 kB) mean random I/O; IOPS limits matter more than throughput.</td>
+                </tr>
+                <tr>
+                    <td><code>%util</code></td>
+                    <td>Share of time the device had at least one request in flight.</td>
+                    <td>Meaningful for a single spinning disk. Misleading for SSD and NVMe (below).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="card card-warning">
+            <h4>Why %util misleads on SSD and NVMe</h4>
+            <p><code>%util</code> only measures whether the device was busy at all, not how much of its capacity was used. A spinning disk serves one request at a time, so 100% busy means full. An SSD or NVMe device serves many requests in parallel across many hardware queues: it can show 100% <code>%util</code> while handling a fraction of the IOPS it is capable of. On these devices judge saturation by <code>r_await</code>/<code>w_await</code> rising with <code>aqu-sz</code>, by PSI io, and by the provider's IOPS and throughput limits (cloud volumes are usually throttled long before the hardware is).</p>
+        </div>
+
+        <h3 id="who-is-doing-the-i-o">Who is doing the I/O</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Per-process I/O</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+sudo iotop -oPa          # only processes doing I/O, per process, accumulated totals
+pidstat -d 1 5           # kB read and written per process per second, no root needed
+
+# bcc: latency histogram per disk (10-second summary) and per-I/O trace
+sudo biolatency -D 10 1
+sudo biosnoop
+            </pre>
+        </div>
+
+        <ul>
+            <li><strong>biolatency</strong> shows the distribution of block I/O latency. An average await of 5 ms can hide a second mode at 200 ms; the histogram shows both.</li>
+            <li><strong>biosnoop</strong> prints each I/O with process, disk, sector, size and latency, which tells you which process issued the slow requests.</li>
+            <li>On Ubuntu and Debian the bcc tools are named with a suffix (<code>biolatency-bpfcc</code>); see section 7.</li>
+        </ul>
+
+        <h3 id="fsync-heavy-workloads">fsync-heavy workloads</h3>
+
+        <p><code>fsync()</code> and <code>fdatasync()</code> do not return until data has reached stable storage. Databases (PostgreSQL WAL, MySQL redo log), etcd and Kafka call them for every commit, so each commit pays one full storage round trip, and they cannot be cached away. On network block storage that is often 1 to several ms per call; on a throttled volume it can be tens of ms.</p>
+        <ul>
+            <li>etcd is the classic case: slow WAL fsync makes leader elections and Kubernetes API calls slow. etcd's guidance is a p99 <code>etcd_disk_wal_fsync_duration_seconds</code> under 10 ms.</li>
+            <li>Find slow syncs with bcc <code>ext4slower</code> or <code>xfsslower</code> (operation <code>S</code> is a sync) and with <code>biolatency</code> on the log device.</li>
+            <li>Fixes: a faster or provisioned-IOPS volume, a separate volume for the write-ahead log, batching commits (group commit), and keeping other write-heavy work off that disk.</li>
+        </ul>
+
+        <h3 id="pressure-stall-information-io">Pressure stall information: io</h3>
+
+        <p><code>/proc/pressure/io</code> reports time tasks waited for I/O. <code>some</code> means some tasks were waiting; <code>full</code> means every non-idle task was waiting on I/O at once, so the CPU did no useful work. Unlike iowait, PSI io is not distorted by how busy the CPUs are, and the per-cgroup <code>io.pressure</code> tells you which container is suffering.</p>
+
+        <!-- ============================================ -->
+        <!-- 5. Network -->
+        <!-- ============================================ -->
+        <h2 id="network">5. Network</h2>
+
+        <p>This section covers performance signals. For TCP/IP, DNS and routing basics see <a href="linux-networking.html">Linux &amp; Networking Fundamentals</a>.</p>
+
+        <h3 id="sockets-with-ss">Sockets with ss</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Socket views</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+ss -s                      # totals per state: estab, timewait, orphaned
+sudo ss -tanp              # all TCP sockets, numeric, with owning process
+ss -lnt                    # listening sockets: Recv-Q = accept queue now, Send-Q = backlog limit
+ss -ti state established   # per-connection rtt, cwnd, retrans counters
+
+# Count connections by state
+ss -tan | awk 'NR &gt; 1 {print $1}' | sort | uniq -c | sort -rn
+            </pre>
+        </div>
+
+        <h3 id="listen-queue-overflows">Listen-queue overflows</h3>
+
+        <p>When a server accepts connections more slowly than they arrive, completed connections wait in the listening socket's accept queue. Its size is the smaller of the application's <code>listen()</code> backlog and <code>net.core.somaxconn</code>. When the queue is full the kernel drops new connections, and clients see connect timeouts or retries a second later. The kernel counts each drop:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Accept queue drops</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# -a absolute counters, -z include zero values
+nstat -az TcpExtListenOverflows TcpExtListenDrops
+
+# A listening socket with Recv-Q at or near Send-Q is full right now
+ss -lnt 'sport = :8080'
+
+sysctl net.core.somaxconn net.ipv4.tcp_max_syn_backlog
+            </pre>
+        </div>
+
+        <p>If the counters rise during the incident, the fix is in the application (accept faster, more workers, a larger <code>listen()</code> backlog) and only then in <code>somaxconn</code>. Raising the limit alone hides a server that cannot keep up.</p>
+
+        <h3 id="retransmits">Retransmits</h3>
+
+        <p>A retransmit is TCP sending a segment again because it was not acknowledged in time. Retransmits add at least one round trip and often a 200 ms or longer timeout, so a small rate shows up in p99 latency.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Retransmit counters and tracing</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+nstat -az TcpRetransSegs TcpOutSegs TcpExtTCPTimeouts
+sar -n ETCP 1 5            # retrans/s, plus atmptf/s (failed connects) and estres/s (resets)
+sudo tcpretrans            # bcc: each retransmit with addresses, ports and TCP state
+            </pre>
+        </div>
+
+        <p>Divide retransmitted segments by sent segments over the same interval. Well under 1% is typical; several percent means packet loss on the path, an overloaded peer, or drops on this host (check NIC drops and conntrack below). <code>tcpretrans</code> shows whether retransmits go to one destination (a sick peer) or everywhere (local or network-wide).</p>
+
+        <h3 id="conntrack-exhaustion">Conntrack exhaustion</h3>
+
+        <p>Netfilter connection tracking (<strong>conntrack</strong>) keeps an entry for every flow that iptables NAT or stateful rules see. Kubernetes nodes depend on it: kube-proxy in iptables or nftables mode (and the deprecated IPVS mode) translates Service IPs through it, and every DNS query over UDP creates an entry. When the table reaches <code>nf_conntrack_max</code>, the kernel drops packets for new flows and logs <code>nf_conntrack: table full, dropping packet</code>. Existing connections keep working, so the symptom is random new-connection timeouts.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Conntrack health</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+dmesg -T | grep -i 'nf_conntrack: table full'
+
+# Per-CPU statistics: watch drop, early_drop and insert_failed grow
+sudo conntrack -S
+sudo conntrack -C          # current entry count
+            </pre>
+        </div>
+
+        <h3 id="nic-drops">NIC drops</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Interface and driver counters</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+ip -s link show dev eth0                       # RX/TX errors, dropped, missed, overrun
+ethtool -S eth0 | grep -iE 'drop|discard|miss|err|allowance'
+ethtool -g eth0                                # ring buffer sizes: current vs maximum
+            </pre>
+        </div>
+
+        <ul>
+            <li><strong>RX dropped or missed</strong> growing: the ring buffer filled before the kernel drained it. Look at softirq CPU in <code>mpstat</code>, receive queue spread and ring size.</li>
+            <li><strong>Cloud instance limits:</strong> on AWS the ENA driver reports <code>bw_in_allowance_exceeded</code>, <code>bw_out_allowance_exceeded</code>, <code>pps_allowance_exceeded</code> and <code>conntrack_allowance_exceeded</code>. These are drops by the instance's network allowance, outside the guest's own counters.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 6. eBPF -->
+        <!-- ============================================ -->
+        <h2 id="ebpf">6. eBPF</h2>
+
+        <p><strong>eBPF</strong> lets you load small programs into the running Linux kernel and attach them to events. A program runs each time its event fires, reads the event's data, and records results in shared memory called <strong>maps</strong>. User-space tools read the maps. This gives custom, low-overhead tracing of production systems without rebooting, recompiling the kernel or loading a kernel module.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">eBPF program lifecycle</div>
+            <pre>
+  bpftrace / bcc / libbpf tool          Kernel
+  +---------------------------+         +------------------------------------------+
+  | program (C or bpftrace)   |         |                                          |
+  |   compiled to BPF bytecode| -load-&gt; | verifier: safe? bounded? valid memory?   |
+  +---------------------------+         |    | yes                                 |
+                                        |    v                                     |
+                                        | JIT compile to native machine code       |
+                                        |    |                                     |
+                                        |    v attach                              |
+                                        | kprobe | tracepoint | uprobe | perf event|
+                                        | XDP | tc | cgroup | LSM                  |
+                                        |    | runs on every event                 |
+                                        |    v                                     |
+  +---------------------------+  read   | maps: hash, array, per-CPU, ring buffer  |
+  | histograms, counts, events| &lt;------ |       stack traces, LRU                  |
+  +---------------------------+         +------------------------------------------+
+            </pre>
+        </div>
+
+        <h3 id="where-programs-attach">Where programs attach</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Attach point</th>
+                    <th>What it hooks</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>kprobe / kretprobe</td>
+                    <td>Entry and return of almost any kernel function.</td>
+                    <td>Most flexible, but kernel functions are internal and change between versions, so programs can break on upgrade.</td>
+                </tr>
+                <tr>
+                    <td>fentry / fexit</td>
+                    <td>Kernel function entry and exit using BTF type information.</td>
+                    <td>Lower overhead than kprobes, with typed arguments. Older bpftrace called them kfunc and kretfunc.</td>
+                </tr>
+                <tr>
+                    <td>Tracepoints</td>
+                    <td>Static events the kernel developers placed on purpose (<code>sched:sched_switch</code>, <code>block:block_rq_issue</code>, <code>tcp:tcp_retransmit_skb</code>).</td>
+                    <td>Stable interface: prefer them when one exists. List with <code>bpftrace -l 'tracepoint:*'</code>.</td>
+                </tr>
+                <tr>
+                    <td>uprobe / uretprobe, USDT</td>
+                    <td>Functions in user programs and libraries (<code>readline</code> in bash, <code>SSL_write</code> in OpenSSL), and static probes some runtimes ship.</td>
+                    <td>Each hit costs a trap into the kernel, far more than a kprobe. Avoid on functions called millions of times a second.</td>
+                </tr>
+                <tr>
+                    <td>Perf events</td>
+                    <td>Timed sampling and hardware counters.</td>
+                    <td>Used for CPU profiling: sample stacks at 99 Hz on every CPU.</td>
+                </tr>
+                <tr>
+                    <td>XDP</td>
+                    <td>Network receive, in the driver, before the kernel builds a socket buffer.</td>
+                    <td>Fastest place to drop or redirect packets: DDoS filtering, load balancers.</td>
+                </tr>
+                <tr>
+                    <td>tc (traffic control)</td>
+                    <td>Ingress and egress packets with full socket buffer context.</td>
+                    <td>Used by Cilium for pod networking and policy.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h3 id="maps">Maps</h3>
+
+        <p>Maps are key-value stores shared between eBPF programs and user space: hash maps, arrays, per-CPU variants that avoid lock contention, LRU hashes, stack-trace maps and ring buffers for streaming events. Tools aggregate in the kernel (count per process, latency histogram) and send only the summary to user space. That is why a tool can trace millions of events per second cheaply: it never copies each event out.</p>
+
+        <h3 id="co-re-and-btf">CO-RE and BTF</h3>
+
+        <ul>
+            <li><strong>BTF</strong> (BPF Type Format) is compact type information about the running kernel's structures, exposed at <code>/sys/kernel/btf/vmlinux</code> when the kernel is built with <code>CONFIG_DEBUG_INFO_BTF</code>. Most current distributions ship it.</li>
+            <li><strong>CO-RE</strong> (compile once, run everywhere): a program compiled once records which struct fields it reads; at load time libbpf uses the target kernel's BTF to fix up field offsets. One binary then runs on many kernel versions.</li>
+            <li>The older bcc model compiles each tool with Clang on the target host at start-up and needs kernel headers there. CO-RE tools (bcc's <code>libbpf-tools</code>, Cilium, Falco's modern probe, Tetragon) need neither.</li>
+            <li>bpftrace 0.25 and later needs BTF to read tracepoint arguments (<code>args</code>). Without kernel BTF you can point the <code>BPFTRACE_BTF</code> environment variable at a BTF file.</li>
+        </ul>
+
+        <h3 id="why-it-is-safe-for-production">Why it is safe for production</h3>
+
+        <ul>
+            <li><strong>The verifier</strong> checks every program before it loads: all memory access must be checked, loops must be bounded, only approved helper functions may be called, and the program must finish. A program that fails verification is rejected, so a tracing mistake cannot crash the kernel the way a bad kernel module can.</li>
+            <li><strong>JIT compilation</strong> turns programs into native code, so each event costs nanoseconds to a few microseconds.</li>
+            <li><strong>Read-only by default:</strong> tracing programs observe; they cannot change kernel state except through specific helpers.</li>
+            <li><strong>The real risk is overhead,</strong> which scales with event frequency. Tracing every packet, every syscall or a hot user function on a busy host can cost noticeable CPU. Start with tracepoints and in-kernel aggregation, and test on one host first.</li>
+        </ul>
+
+        <h3 id="requirements">Requirements</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Requirement</th>
+                    <th>Detail</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Kernel</td>
+                    <td>Basic tracing works on 4.x kernels, but current tools expect 5.8 or later (BPF ring buffer, <code>CAP_BPF</code>). Falco's modern probe and similar CO-RE tools need ring buffer support and BTF.</td>
+                </tr>
+                <tr>
+                    <td>BTF</td>
+                    <td><code>/sys/kernel/btf/vmlinux</code> present. Required for CO-RE tools and for bpftrace's typed tracepoint arguments.</td>
+                </tr>
+                <tr>
+                    <td>Privileges</td>
+                    <td>Root, or since kernel 5.8 <code>CAP_BPF</code> plus <code>CAP_PERFMON</code> for tracing and <code>CAP_NET_ADMIN</code> for networking programs. Unprivileged eBPF is disabled by default on current distributions (<code>kernel.unprivileged_bpf_disabled</code>).</td>
+                </tr>
+                <tr>
+                    <td>Containers</td>
+                    <td>A tracing container needs those capabilities (usually privileged), the host PID namespace to see other processes, and access to <code>/sys/kernel/btf</code> and tracefs.</td>
+                </tr>
+                <tr>
+                    <td>Kernel lockdown</td>
+                    <td>With Secure Boot, kernel lockdown in confidentiality mode blocks reading kernel memory, which breaks many tracing tools.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Is this host ready for eBPF?</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+uname -r
+ls -l /sys/kernel/btf/vmlinux
+sysctl kernel.unprivileged_bpf_disabled
+cat /sys/kernel/security/lockdown 2&gt;/dev/null
+sudo bpftool prog list | head      # eBPF programs already loaded (Cilium, systemd, agents)
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 7. bcc and bpftrace -->
+        <!-- ============================================ -->
+        <h2 id="bcc-bpftrace">7. bcc and bpftrace</h2>
+
+        <p>Two projects package eBPF for everyday use. <strong>bcc</strong> ships about a hundred ready-made tools, each answering one question. <strong>bpftrace</strong> is a small language for one-off questions, written as one-liners or short scripts. Reach for a bcc tool first; write bpftrace when no tool asks your question.</p>
+
+        <h3 id="bcc-v0-37-tools">bcc v0.37 tools</h3>
+
+        <p>Packages: <code>bpfcc-tools</code> on Ubuntu and Debian, where every command ends in <code>-bpfcc</code> (<code>execsnoop-bpfcc</code>); <code>bcc-tools</code> on RHEL, Fedora and Amazon Linux, installed under <code>/usr/share/bcc/tools/</code>. All need root.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Tool</th>
+                    <th>What it shows</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><code>execsnoop</code></td><td>Every new process (each <code>exec()</code>), with arguments. Catches short-lived processes that <code>top</code> never shows, such as a crash-looping health-check script.</td></tr>
+                <tr><td><code>opensnoop</code></td><td>Every file open with path and result. <code>-x</code> shows only failed opens: missing config files, permission errors.</td></tr>
+                <tr><td><code>biolatency</code></td><td>Histogram of block I/O latency; <code>-D</code> per disk.</td></tr>
+                <tr><td><code>tcpconnect</code></td><td>Every outbound TCP connection attempt: process, source, destination and port.</td></tr>
+                <tr><td><code>tcpretrans</code></td><td>Each TCP retransmit with addresses, ports and connection state. Traces only retransmits, so overhead is low.</td></tr>
+                <tr><td><code>runqlat</code></td><td>Histogram of how long tasks waited in the run queue for a CPU. The direct measure of CPU saturation.</td></tr>
+                <tr><td><code>profile</code></td><td>Timed stack sampling of CPUs. <code>-f</code> prints folded stacks ready for a flame graph.</td></tr>
+                <tr><td><code>offcputime</code></td><td>Time threads spent blocked off-CPU, by stack: shows what a slow but idle process waits on (locks, I/O, sleeps).</td></tr>
+                <tr><td><code>ext4slower</code> / <code>xfsslower</code></td><td>File system reads, writes, opens and syncs slower than a threshold (default 10 ms), with process and file name.</td></tr>
+                <tr><td><code>cachestat</code></td><td>Page cache hits, misses and dirty pages per interval; a falling hit ratio explains rising disk reads.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">bcc usage examples (RHEL-style paths shown via PATH)</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# RHEL, Fedora, Amazon Linux: put the tools on PATH for this shell
+export PATH="$PATH:/usr/share/bcc/tools"
+
+sudo execsnoop -T                       # with timestamps
+sudo opensnoop -x                       # failed opens only
+sudo biolatency -D 10 1                 # per disk, one 10-second histogram
+sudo tcpconnect
+sudo tcpretrans -l                      # include tail loss probe attempts
+sudo runqlat 10 1                       # run-queue latency, one 10-second histogram
+sudo profile -F 99 -f 30 | tee cpu.folded &gt; /dev/null   # 30 s of folded stacks
+sudo offcputime -f -p "$(pgrep -o -x java)" 30 | tee offcpu.folded &gt; /dev/null
+sudo ext4slower 1                       # ext4 operations slower than 1 ms
+sudo cachestat 1
+
+# Ubuntu and Debian: same tools with a suffix
+sudo execsnoop-bpfcc -T
+            </pre>
+        </div>
+
+        <h3 id="bpftrace-v0-27-one-liners">bpftrace v0.27 one-liners</h3>
+
+        <p>Syntax notes for current versions, from the bpftrace 0.27 documentation and migration guide:</p>
+        <ul>
+            <li>Read tracepoint arguments with the dot operator: <code>args.filename</code>. The older <code>args-&gt;filename</code> is still accepted as an alias. Since 0.25, <code>args</code> needs kernel BTF.</li>
+            <li><code>delete()</code> takes the map and the key as two arguments: <code>delete(@start, tid)</code>; a multi-part key is a tuple: <code>delete(@start, (args.dev, args.sector))</code>.</li>
+            <li>Since 0.24, a probe that fails to attach stops the program with an error instead of a warning.</li>
+            <li><code>bpftrace -lv 'tracepoint:block:block_rq_issue'</code> lists a tracepoint's argument names and types before you use them.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">bpftrace one-liners</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Syscalls counted by process name (Ctrl-C prints the map)
+sudo bpftrace -e 'tracepoint:raw_syscalls:sys_enter { @[comm] = count(); }'
+
+# Files opened, with process name
+sudo bpftrace -e 'tracepoint:syscalls:sys_enter_openat { printf("%s %s\n", comm, str(args.filename)); }'
+
+# Block I/O latency histogram in microseconds
+sudo bpftrace -e 'tracepoint:block:block_rq_issue { @start[args.dev, args.sector] = nsecs; }
+  tracepoint:block:block_rq_complete /@start[args.dev, args.sector]/ {
+    @usecs = hist((nsecs - @start[args.dev, args.sector]) / 1000);
+    delete(@start, (args.dev, args.sector)); }'
+
+# TCP retransmits counted by destination IPv4 address and port
+sudo bpftrace -e 'tracepoint:tcp:tcp_retransmit_skb { @[ntop(args.daddr), args.dport] = count(); }'
+
+# Discover probes and their arguments
+sudo bpftrace -l 'tracepoint:tcp:*'
+sudo bpftrace -lv 'tracepoint:tcp:tcp_retransmit_skb'
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 8. eBPF tools in Kubernetes -->
+        <!-- ============================================ -->
+        <h2 id="ebpf-kubernetes">8. eBPF Tools in Kubernetes</h2>
+
+        <p>These projects run eBPF programs on every node, usually as a DaemonSet, and add Kubernetes context (pod, namespace, labels) to what the kernel sees. For the metrics, logs and traces pipeline around them, see <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a>.</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Tool</th>
+                    <th>What it does</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><a href="https://docs.cilium.io/en/stable/observability/hubble/">Cilium / Hubble</a></td>
+                    <td>Cilium is a CNI that implements pod networking, Services and network policy with eBPF (tc and XDP) and can replace kube-proxy. Hubble, built on it, shows network flows between services at L3/L4 and L7, including policy drops.</td>
+                </tr>
+                <tr>
+                    <td><a href="https://falco.org/docs/">Falco</a></td>
+                    <td>Runtime threat detection: watches syscalls and raises alerts from rules (a shell spawned in a container, a write to <code>/etc</code>). Its default driver is the modern eBPF probe, which needs BPF ring buffer support and kernel BTF.</td>
+                </tr>
+                <tr>
+                    <td><a href="https://github.com/cilium/tetragon">Tetragon</a></td>
+                    <td>Security observability and runtime enforcement from the Cilium project: process execution, syscalls and file and network access, with policies that can act on events in the kernel, such as killing a process.</td>
+                </tr>
+                <tr>
+                    <td><a href="https://github.com/pixie-io/pixie">Pixie</a></td>
+                    <td>Automatic telemetry with no code changes: captures full-body protocol requests, resource and network metrics and CPU profiles with eBPF, queried in-cluster. A CNCF sandbox project.</td>
+                </tr>
+                <tr>
+                    <td><a href="https://github.com/parca-dev/parca-agent">Parca</a></td>
+                    <td>Continuous profiling: the Parca Agent samples user and kernel stacks with eBPF (19 times per second by default) for compiled and many interpreted languages and builds pprof profiles.</td>
+                </tr>
+                <tr>
+                    <td><a href="https://github.com/inspektor-gadget/inspektor-gadget">Inspektor Gadget</a></td>
+                    <td>Ad-hoc debugging: gadgets are OCI images holding eBPF programs (trace exec, open, DNS, TCP), run with <code>kubectl gadget run trace_open:latest</code> or the <code>ig</code> binary on a host. The closest thing to bcc tools with pod names attached.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 9. systemd and journald -->
+        <!-- ============================================ -->
+        <h2 id="systemd-journald">9. systemd and journald</h2>
+
+        <h3 id="unit-file-anatomy">Unit file anatomy</h3>
+
+        <p>A <strong>unit</strong> is anything systemd manages: a service, a timer, a mount, a socket. A service unit has three sections: <code>[Unit]</code> for description and ordering, <code>[Service]</code> for how to run the process and its resource limits, and <code>[Install]</code> for which target enables it at boot. systemd places every service in its own cgroup, so resource settings map straight to cgroup v2 files.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">orders-api.service (unit file)</span>
+                <span class="tag tag-green">systemd</span>
+            </div>
+            <pre>
+# /etc/systemd/system/orders-api.service
+[Unit]
+Description=Orders API
+# Start after the network is actually up, and pull that target in
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=orders
+ExecStart=/usr/local/bin/orders-api --port 8080
+Restart=on-failure
+RestartSec=5
+# Resource control (cgroup v2): written to memory.high, memory.max, cpu.max, pids.max
+MemoryHigh=900M
+MemoryMax=1G
+CPUQuota=200%
+TasksMax=512
+LimitNOFILE=65536
+# Per-service journald rate limit override
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=20000
+
+[Install]
+WantedBy=multi-user.target
+            </pre>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Setting</th>
+                    <th>cgroup v2 file</th>
+                    <th>Effect</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><code>MemoryHigh=</code></td><td><code>memory.high</code></td><td>Throttle and reclaim above this; never OOM-kills.</td></tr>
+                <tr><td><code>MemoryMax=</code></td><td><code>memory.max</code></td><td>Hard limit; the OOM killer runs inside the service's cgroup.</td></tr>
+                <tr><td><code>CPUQuota=200%</code></td><td><code>cpu.max</code></td><td>At most 2 CPUs of time; throttled beyond that, like a container CPU limit.</td></tr>
+                <tr><td><code>TasksMax=</code></td><td><code>pids.max</code></td><td>Maximum processes and threads; stops fork bombs and thread leaks.</td></tr>
+                <tr><td><code>CPUWeight=</code>, <code>IOWeight=</code></td><td><code>cpu.weight</code>, <code>io.weight</code></td><td>Relative share under contention, like a Kubernetes CPU request.</td></tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Inspecting and changing services</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+systemctl status orders-api          # state, main PID, cgroup tree, last log lines
+systemctl cat orders-api             # the unit file plus every drop-in, in order
+sudo systemctl edit orders-api       # create a drop-in override; reloads on save
+sudo systemctl daemon-reload         # needed after editing unit files by hand
+sudo systemctl restart orders-api
+
+# Effective values after all drop-ins
+systemctl show orders-api -p MemoryMax -p MemoryHigh -p CPUQuotaPerSecUSec -p TasksMax
+
+# Change a limit on a running service (persists; add --runtime for until reboot)
+sudo systemctl set-property orders-api.service MemoryMax=1500M
+
+systemd-cgtop                        # live CPU, memory and I/O per cgroup
+systemctl --failed                   # units that failed
+            </pre>
+        </div>
+
+        <h3 id="boot-time">Boot time</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Why boot is slow</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+systemd-analyze                      # total time in firmware, loader, kernel, userspace
+systemd-analyze blame | head -n 15   # units sorted by how long they took to start
+systemd-analyze critical-chain       # the chain of units that actually delayed boot
+systemd-analyze verify /etc/systemd/system/orders-api.service
+            </pre>
+        </div>
+
+        <p><code>blame</code> lists every unit's start time, but units start in parallel, so the slowest unit may not delay boot at all. <code>critical-chain</code> shows the dependency chain that did; fix that first.</p>
+
+        <h3 id="journalctl">journalctl</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Querying the journal</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+journalctl -u orders-api                  # one service
+journalctl -u orders-api -b               # this boot only
+journalctl -b -1 -p err                   # errors and worse from the previous boot
+journalctl -u orders-api --since "1 hour ago"
+journalctl -u orders-api --since "2026-12-21 09:00" --until "2026-12-21 09:30"
+journalctl -u orders-api -f               # follow new lines
+journalctl -k -p warning                  # kernel messages, warning and worse
+journalctl -u orders-api -o json --no-pager | head -n 2   # structured fields
+journalctl --list-boots
+            </pre>
+        </div>
+
+        <h3 id="storage-size-and-rate-limiting">Storage, size and rate limiting</h3>
+
+        <ul>
+            <li><strong>Persistence:</strong> <code>Storage=persistent</code> keeps logs in <code>/var/log/journal</code> across reboots; <code>volatile</code> keeps them only in memory under <code>/run/log/journal</code>; <code>auto</code> is persistent only if <code>/var/log/journal</code> exists. The built-in default is set when systemd is compiled, so check your distribution: if <code>journalctl --list-boots</code> shows only the current boot, logs are not persistent.</li>
+            <li><strong>Size:</strong> <code>SystemMaxUse=</code> caps disk use; the default is 10% of the file system, capped at 4G. <code>SystemKeepFree=</code> (default 5% of the file system, also capped at 4G) leaves space free for everything else; journald honours whichever limit is stricter. Vacuuming only deletes archived journal files, never the active one.</li>
+            <li><strong>Rate limiting:</strong> by default journald drops a service's messages beyond 10000 in 30 seconds (<code>RateLimitBurst=</code>, <code>RateLimitIntervalSec=</code>), scaled up by available disk space, and logs how many it suppressed. A unit can set its own limits with <code>LogRateLimitIntervalSec=</code> and <code>LogRateLimitBurst=</code>. If logs from a chatty service have gaps, search for "Suppressed".</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Journal disk usage</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+journalctl --disk-usage
+sudo journalctl --vacuum-size=500M        # delete archived files until under 500 MB
+sudo journalctl --vacuum-time=14d         # delete archived files older than 14 days
+journalctl -u systemd-journald | grep -i suppressed
+
+# Persistent settings: a drop-in, then restart journald
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G\n' | sudo tee /etc/systemd/journald.conf.d/size.conf
+sudo systemctl restart systemd-journald
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 10. Containers and Kubernetes -->
+        <!-- ============================================ -->
+        <h2 id="containers-kubernetes">10. Containers and Kubernetes</h2>
+
+        <h3 id="cgroup-v2-everywhere">cgroup v2 everywhere</h3>
+
+        <p>cgroup v2 is the single unified hierarchy that every file on this page belongs to. Kubernetes deprecated cgroup v1 in 1.35: the kubelet setting <code>failCgroupV1</code> now defaults to <code>true</code>, so the kubelet refuses to start on a cgroup v1 node unless an administrator sets it to <code>false</code>. cgroup v2 needs Linux 5.8 or later, a distribution that enables it (Ubuntu 21.10+, Debian 11+, RHEL 9+, Container-Optimized OS M97+), and the systemd cgroup driver in both the kubelet and the container runtime (<a href="https://kubernetes.io/docs/concepts/architecture/cgroups/">Kubernetes: About cgroup v2</a>). Moving old cgroup v1 nodes is part of upgrade planning; see <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Which cgroup version?</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+stat -fc %T /sys/fs/cgroup/     # cgroup2fs = v2, tmpfs = v1
+            </pre>
+        </div>
+
+        <h3 id="requests-and-limits-as-the-kernel-sees-them">Requests and limits, as the kernel sees them</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Pod spec</th>
+                    <th>cgroup v2 file</th>
+                    <th>What happens at runtime</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>CPU request</td>
+                    <td><code>cpu.weight</code></td>
+                    <td>Relative share when CPUs are contended. Never limits a container on an idle node.</td>
+                </tr>
+                <tr>
+                    <td>CPU limit</td>
+                    <td><code>cpu.max</code></td>
+                    <td>Quota per 100 ms period. Exceeding it throttles every thread until the next period, even if the node is idle.</td>
+                </tr>
+                <tr>
+                    <td>Memory request</td>
+                    <td>(scheduling, <code>oom_score_adj</code>)</td>
+                    <td>Used to place the pod and, for Burstable pods, to set its OOM score. The MemoryQoS feature gate, off by default, also maps it to <code>memory.min</code>.</td>
+                </tr>
+                <tr>
+                    <td>Memory limit</td>
+                    <td><code>memory.max</code></td>
+                    <td>Hard limit: the container is OOM-killed (exit code 137, reason <code>OOMKilled</code>).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p>CPU is compressible: going over the limit makes the container slower. Memory is not: going over the limit kills it. A common policy is to set CPU requests on everything, CPU limits only where you need hard isolation, and memory limits everywhere. Runtimes must also know their CPU budget: Go 1.25 and later sets <code>GOMAXPROCS</code> from the cgroup CPU limit, and current JVMs size thread pools from it, but older runtimes see every node CPU and create too many threads, which makes throttling worse.</p>
+
+        <h3 id="getting-onto-the-node">Getting onto the node</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Node debugging</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# A debug pod in the node's host namespaces; the node's root file system is at /host
+kubectl debug node/ip-10-0-1-23.ec2.internal -it --profile=sysadmin --image=busybox:1.38
+# then inside the pod:  chroot /host
+
+# From the node: find a container, its stats and its host PID
+crictl ps --name orders-api
+CID=$(crictl ps --name orders-api -q | head -n 1)
+crictl stats "$CID"
+crictl inspect "$CID" | jq '.info.pid'
+PID=$(crictl inspect "$CID" | jq -r '.info.pid')
+
+# Run node tools inside the container's network namespace
+nsenter -t "$PID" -n ss -tanp
+nsenter -t "$PID" -n nstat -az TcpExtListenOverflows
+            </pre>
+        </div>
+
+        <p><code>nsenter -n</code> enters only the network namespace, so you use the node's binaries (<code>ss</code>, <code>tcpdump</code>) against the container's sockets, even when the container image has no tools.</p>
+
+        <h3 id="reading-a-container-s-cgroup-files">Reading a container's cgroup files</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">From the node, by container PID</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+cat "/proc/$PID/cgroup"
+# 0::/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod1f2e....slice/cri-containerd-9ab3....scope
+
+CG="/sys/fs/cgroup$(cut -d: -f3 &lt; "/proc/$PID/cgroup")"
+cat "$CG/cpu.max" "$CG/cpu.stat"
+cat "$CG/memory.max" "$CG/memory.current" "$CG/memory.events"
+cat "$CG/cpu.pressure" "$CG/memory.pressure" "$CG/io.pressure"
+            </pre>
+        </div>
+
+        <p>For the full pod debugging workflow (CrashLoopBackOff, pending pods, DNS), see <a href="../kubernetes-advanced/troubleshooting.html">Kubernetes troubleshooting</a>.</p>
+
+        <!-- ============================================ -->
+        <!-- 11. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">11. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">1.</span>
+                <span class="title">Load average 40, CPUs only 20% busy</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> An 8-CPU node shows load average 40 and alerts fire, but <code>top</code> shows the CPUs 80% idle. Requests that touch disk hang.</p>
+
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Linux load counts D-state tasks. Check <code>vmstat 1</code>: a large <code>b</code> column (blocked tasks) with small <code>r</code> confirms tasks are waiting on I/O, not CPU.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>List the D-state tasks and the kernel function they sleep in. <code>nfs_</code> or <code>rpc_</code> functions point to NFS; <code>io_schedule</code>, <code>blk_</code> or <code>jbd2</code> point to local or block storage.</span>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">Diagnose D-state load</span>
+                        <span class="tag tag-blue">bash</span>
+                    </div>
+                    <pre>
+vmstat 1 5
+ps -eo state,pid,comm,wchan:32 | awk '$1 == "D"' | head -n 20
+cat /proc/pressure/io
+iostat -xz 1 3
+dmesg -T | grep -iE 'not responding|hung task|blocked for more than|i/o error'
+mount -t nfs,nfs4
+                    </pre>
+                </div>
+
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Block storage: <code>iostat</code> shows high <code>w_await</code> and <code>aqu-sz</code>, and PSI io <code>full</code> is high. Check the volume's IOPS and throughput limits; a cloud volume that has used up its burst credits looks exactly like this.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>NFS: <code>dmesg</code> shows "nfs: server ... not responding, still trying". With the default <code>hard</code> mount option, every process touching the mount waits in D state until the server returns, and cannot be killed. Fix the server or network path; for non-critical data consider <code>soft</code> mounts with timeouts, accepting I/O errors instead of hangs.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Alert on PSI io and disk latency rather than on load average alone; load is a symptom that mixes CPU and I/O.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">2.</span>
+                <span class="title">p99 latency spikes from CPU throttling</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> A service's p99 latency jumps from 40 ms to 250 ms at busy times. Its CPU usage dashboard shows 1.2 cores against a 2-core limit, so CPU "looks fine".</p>
+
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Per-minute CPU averages hide 100 ms periods. Check the throttling counters in the container's <code>cpu.stat</code>: a share of throttled periods above a few percent on a latency-sensitive service is the cause.</span>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">Prove throttling</span>
+                        <span class="tag tag-blue">bash</span>
+                    </div>
+                    <pre>
+kubectl exec deploy/orders-api -- cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat
+# 200000 100000
+# nr_periods 50211
+# nr_throttled 14800      &lt;- 29% of periods throttled
+# throttled_usec 912000000
+
+# Thread count: many threads burn the quota early in each period
+kubectl exec deploy/orders-api -- sh -c 'ls /proc/1/task | wc -l'
+                    </pre>
+                </div>
+
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>In Prometheus, plot <code>rate(container_cpu_cfs_throttled_periods_total[5m]) / rate(container_cpu_cfs_periods_total[5m])</code> next to p99 latency; the two rise together.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Cause: 16 worker threads on a 2-CPU quota. A burst uses the 200 ms of quota in about 12 ms of wall time and the service then waits about 88 ms for the next period.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Fix, in order of preference: size thread pools and <code>GOMAXPROCS</code> or JVM processor count to the limit; raise the CPU limit or remove it and rely on the CPU request for fair sharing; scale out with the HPA (see <a href="../kubernetes-core/scaling.html">scaling</a>) so each pod runs further from its limit.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Alert on the throttled-period ratio for latency-critical services, not only on CPU usage.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">3.</span>
+                <span class="title">Random connection timeouts on a busy node (conntrack full)</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> Pods on one busy node see intermittent connect timeouts and DNS lookups that take 5 seconds. Existing connections are fine. Pods on other nodes are fine.</p>
+
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>"Only new connections, only one node" points at a per-node table. Check the kernel log and the conntrack count against the maximum.</span>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">Confirm conntrack exhaustion</span>
+                        <span class="tag tag-blue">bash</span>
+                    </div>
+                    <pre>
+dmesg -T | grep -i 'nf_conntrack: table full'
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+sudo conntrack -S | head -n 4         # drop, early_drop, insert_failed per CPU
+
+# What fills the table: entries by protocol and by TCP state
+sudo conntrack -L 2&gt;/dev/null | awk '{print $1}' | sort | uniq -c | sort -rn
+sudo conntrack -L -p tcp 2&gt;/dev/null | awk '{print $4}' | sort | uniq -c | sort -rn
+                    </pre>
+                </div>
+
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>Typical causes: a client opening a new connection per request (thousands of <code>TIME_WAIT</code> entries), DNS over UDP from every pod, or a scan or flood.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Immediate relief: raise <code>net.netfilter.nf_conntrack_max</code> (each entry costs a few hundred bytes of kernel memory). On Kubernetes, kube-proxy sets this value at start-up from its <code>conntrack</code> settings, so change it there, or your sysctl is overwritten.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Lasting fixes: connection pooling and keep-alive in the clients; NodeLocal DNSCache to cut per-pod DNS entries; shorter timeouts for idle states; an eBPF dataplane (Cilium kube-proxy replacement) that uses its own maps instead of netfilter conntrack for Service traffic.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>On AWS also check <code>ethtool -S eth0 | grep conntrack_allowance_exceeded</code>: the instance has its own connection-tracking allowance, separate from the kernel table.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">4.</span>
+                <span class="title">A leak killed by the OOM killer (prove it)</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> A pod restarts every 6 to 8 hours with exit code 137. The team wants to raise the memory limit from 1 GiB to 4 GiB.</p>
+
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Prove it was the OOM killer, not a liveness probe or a node eviction: the container's last state says <code>OOMKilled</code>, the cgroup's <code>oom_kill</code> counter rises, and the kernel log names the process.</span>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">Prove the OOM kill</span>
+                        <span class="tag tag-blue">bash</span>
+                    </div>
+                    <pre>
+kubectl get pod orders-api-7d9c4 -o jsonpath='{.status.containerStatuses[0].lastState.terminated}{"\n"}'
+# {"exitCode":137,"reason":"OOMKilled",...}
+
+kubectl exec orders-api-7d9c4 -- cat /sys/fs/cgroup/memory.events
+# oom_kill 4
+
+# On the node: the kernel's record, with the cgroup path and RSS at kill time
+journalctl -k --since "12 hours ago" | grep -iE 'memory cgroup out of memory|killed process'
+                    </pre>
+                </div>
+
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>Prove it is a leak, not a limit set too low: graph memory per pod over several restarts. A leak climbs steadily at the same slope at night and at peak, then drops at each restart (a sawtooth). A too-low limit tracks traffic and stays flat when traffic is flat.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Prove it is the application's heap: <code>anon</code> in <code>memory.stat</code> grows while <code>file</code> stays flat. Growth in <code>file</code> or <code>shmem</code> would point to page cache or a memory-backed volume instead.</span>
+                </div>
+
+                <div class="code-block">
+                    <div class="code-header">
+                        <span class="filename">Track heap growth</span>
+                        <span class="tag tag-blue">bash</span>
+                    </div>
+                    <pre>
+for _ in 1 2 3 4 5 6; do
+  kubectl exec orders-api-7d9c4 -- sh -c 'grep -E "^(anon|file|shmem) " /sys/fs/cgroup/memory.stat'
+  sleep 600
+done
+                    </pre>
+                </div>
+
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Find the code: take two heap profiles an hour apart (Go <code>pprof</code>, Java heap dump, Python <code>tracemalloc</code>) and compare what grew. Typical finds: an unbounded cache map, listeners never removed, a per-request goroutine or thread that never exits.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Raising the limit to 4 GiB only stretches the restart interval to about a day and wastes node memory. Fix the leak, then set the limit from measured peak plus headroom.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 12. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">12. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: A host with 8 CPUs has a load average of 16. Is it overloaded?</div>
+            <div class="a"><p>Not necessarily. Linux load counts runnable tasks <strong>and</strong> tasks in uninterruptible sleep (D state, usually disk or NFS I/O). First check CPU use: if CPUs are near 100% and <code>vmstat</code> <code>r</code> is about 16, tasks wait for a CPU about half the time and the host is CPU-saturated. If CPUs are mostly idle and <code>b</code> is high, the load comes from blocked I/O and the problem is storage. Then look at the trend (1 vs 15 minutes) and at PSI, which measures the actual stall time.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: What does iowait mean, and why is it a poor saturation signal?</div>
+            <div class="a"><p>iowait is time a CPU was <strong>idle</strong> while some task had disk I/O outstanding. It is a kind of idle time, not work. If other tasks start using the CPU, iowait drops even though the I/O is just as slow; on a many-core host one blocked task barely moves it. Use disk latency (<code>r_await</code>, <code>w_await</code>), queue length (<code>aqu-sz</code>) and <code>/proc/pressure/io</code> instead.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What is steal time, and what do you do when it is high?</div>
+            <div class="a"><p>Steal is time the hypervisor ran something else while this virtual CPU was ready to run. The guest cannot fix it from inside. Causes: an oversubscribed host, a noisy neighbour, or a burstable instance that has spent its CPU credits. Responses: move to a non-burstable or larger instance type, enable unlimited credits, or replace the instance so it lands on another host.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: Explain the USE and RED methods and when you use each.</div>
+            <div class="a"><p><strong>RED</strong> (rate, errors, duration) is measured per service and tells you which service users are hurting on. <strong>USE</strong> (utilization, saturation, errors) is checked per resource: CPU, memory, disk, network and software limits such as conntrack and file descriptors. Start with RED to find the unhealthy service, then apply USE to its hosts or containers to find the resource that causes it. Saturation is usually the most telling of the three, because a resource can be 70% utilized and still queue work.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: <code>free</code> shows almost no free memory. Is the host short of memory?</div>
+            <div class="a"><p>Usually not. Linux fills spare RAM with page cache, which it drops when programs need memory. Read <code>MemAvailable</code> (the <code>available</code> column), which estimates what new work can get without swapping. Real shortage shows as low available memory together with swap activity (<code>si</code>/<code>so</code>), memory PSI above zero, or OOM kills. Exceptions: <code>Shmem</code>/tmpfs counts as cache but cannot be dropped without swap.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: How does the OOM killer choose a victim, and how does Kubernetes influence it?</div>
+            <div class="a"><p>The kernel kills the process with the highest <code>oom_score</code>: its share of memory (resident plus swap and page tables, scaled to 0 to 1000) plus <code>oom_score_adj</code> (-1000 to 1000; -1000 exempts it). In a cgroup that hits <code>memory.max</code>, only that cgroup's tasks are candidates. The kubelet sets <code>oom_score_adj</code> by QoS class: -997 for Guaranteed, 1000 for BestEffort, and for Burstable <code>min(max(2, 1000 - 1000 × memoryRequest / nodeMemory), 999)</code>, so it depends on the request, not on usage. This is separate from kubelet eviction, which ranks pods by usage above requests, then priority, then how far usage exceeds requests, and does not use QoS class directly.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: A container's CPU usage averages 50% of its limit, yet p99 latency is bad and improves when you raise the limit. Why?</div>
+            <div class="a"><p>CFS bandwidth control enforces the limit per 100 ms period (<code>cpu.max</code>). A multi-threaded process can use the whole period's quota in the first few milliseconds, then all its threads wait for the next period. Per-minute averages hide this. Confirm with <code>nr_throttled</code> and <code>throttled_usec</code> in <code>cpu.stat</code>, or the cAdvisor throttled-periods metric. Fix by matching thread pools and <code>GOMAXPROCS</code> to the limit, raising or removing the limit (keeping the request), or scaling out.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: iostat shows 100% %util on an NVMe disk. Is the disk saturated?</div>
+            <div class="a"><p>Not necessarily. <code>%util</code> is the share of time at least one request was in flight. That means full for a spinning disk serving one request at a time, but NVMe serves many requests in parallel across many queues and can do far more work at 100% <code>%util</code>. Judge saturation by latency rising together with <code>aqu-sz</code>, by PSI io, and by the volume's provisioned IOPS and throughput limits.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: What is eBPF, and why is it considered safe to run in production when a kernel module is not?</div>
+            <div class="a"><p>eBPF lets you load small programs into the kernel and attach them to events (kprobes, tracepoints, uprobes, perf events, XDP, tc). They store results in maps that user space reads. Before loading, the <strong>verifier</strong> proves the program terminates, checks every memory access and allows only approved helper calls; unsafe programs are rejected. Programs are JIT-compiled and aggregate in the kernel, so overhead is low. A kernel module has none of these checks and can crash the host. The remaining risk is overhead on very frequent events, such as uprobes on hot functions.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: What are BTF and CO-RE, and how do they change eBPF tooling?</div>
+            <div class="a"><p>BTF is compact type information for the running kernel, at <code>/sys/kernel/btf/vmlinux</code>. CO-RE (compile once, run everywhere) uses it: a program compiled once records which struct fields it reads, and libbpf fixes up the offsets for the target kernel at load time. Classic bcc tools compile with Clang on each host and need kernel headers there; CO-RE tools are small static binaries that need neither. bpftrace 0.25 and later also needs BTF to read tracepoint arguments.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: Clients see random connection timeouts to a service on one node. How do you tell a full accept queue from conntrack exhaustion?</div>
+            <div class="a"><p>Both drop new connections while existing ones work. A full <strong>accept queue</strong> belongs to one listening socket: <code>nstat</code> <code>TcpExtListenOverflows</code> rises and <code>ss -lnt</code> shows Recv-Q at the Send-Q limit for that port; only that service is affected, and the fix is in the application's accept rate and backlog. <strong>Conntrack exhaustion</strong> is node-wide: <code>dmesg</code> shows "nf_conntrack: table full", <code>nf_conntrack_count</code> equals <code>nf_conntrack_max</code>, and new flows of every pod on the node fail, including DNS. Fix by raising the limit (through kube-proxy settings on Kubernetes), connection reuse, NodeLocal DNSCache or an eBPF dataplane.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: What is the difference between memory.high and memory.max, and how would you use them for a systemd service?</div>
+            <div class="a"><p><code>memory.max</code> (systemd <code>MemoryMax=</code>) is a hard limit: when reclaim cannot keep usage under it, the OOM killer kills tasks in that cgroup. <code>memory.high</code> (<code>MemoryHigh=</code>) is a soft limit: above it the kernel throttles the cgroup and forces reclaim, but never OOM-kills. Set <code>MemoryHigh</code> somewhat below <code>MemoryMax</code> so a growing service slows down and shows up in <code>memory.events</code> <code>high</code> and memory PSI before it is killed. Apply them with a drop-in (<code>systemctl edit</code>) or live with <code>systemctl set-property</code>.</p></div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 13. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">13. Official Documentation</h2>
+        <ul>
+            <li><a href="https://docs.kernel.org/accounting/psi.html">Linux kernel: Pressure Stall Information (PSI)</a>: the /proc/pressure file format, some and full, per-cgroup pressure files</li>
+            <li><a href="https://docs.kernel.org/admin-guide/cgroup-v2.html">Linux kernel: Control Group v2</a>: cpu.max, cpu.stat, memory.high, memory.max, memory.events, memory.oom.group</li>
+            <li><a href="https://github.com/iovisor/bcc/tree/v0.37.0/tools">bcc v0.37.0 tools</a>: every tool's source, with an _example.txt file of annotated output for each</li>
+            <li><a href="https://github.com/bpftrace/bpftrace/blob/v0.27.0/docs/language.md">bpftrace v0.27.0 language reference</a>: probes, args access, maps, delete() and other syntax</li>
+            <li><a href="https://github.com/bpftrace/bpftrace/blob/v0.27.0/docs/migration_guide.md">bpftrace migration guide</a>: syntax and behaviour changes between versions (args needs BTF from 0.25)</li>
+            <li><a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html">systemd.service</a>: service unit anatomy, Type=, ExecStart=, Restart=</li>
+            <li><a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html">systemd.resource-control</a>: MemoryMax=, MemoryHigh=, CPUQuota=, TasksMax= and their cgroup v2 files</li>
+            <li><a href="https://www.freedesktop.org/software/systemd/man/latest/journalctl.html">journalctl</a>: filters (-u, -b, -p, --since), output formats, --disk-usage and --vacuum-*</li>
+            <li><a href="https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html">journald.conf</a>: Storage=, SystemMaxUse=, SystemKeepFree=, rate limiting</li>
+            <li><a href="https://www.brendangregg.com/usemethod.html">Brendan Gregg: The USE Method</a>: utilization, saturation and errors per resource, with Linux checklists</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

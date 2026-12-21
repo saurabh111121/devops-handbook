@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Linux & Networking Fundamentals - DevOps/SRE Reference</title>
+    <title>Linux &amp; Networking Fundamentals - DevOps/SRE Reference</title>
+    <meta name="description" content="Linux processes, systemd, cgroups, troubleshooting, conntrack, MTU, TCP, load balancing, DNS, Route 53 and VPC design, with interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/infrastructure/linux-networking.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Linux &amp; Networking Fundamentals">
+    <meta property="og:description" content="Linux processes, systemd, cgroups, troubleshooting, conntrack, MTU, TCP, load balancing, DNS, Route 53 and VPC design, with interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/infrastructure/linux-networking.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,20 +23,19 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / Linux & Networking
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Infrastructure</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Linux &amp; Networking</span></nav>
 
         <h1>Linux & Networking Fundamentals</h1>
         <p class="subtitle">Core Linux internals, process management, TCP/IP networking, and cloud infrastructure patterns</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Linux with cgroup v2 and nftables · Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. Process Management -->
         <!-- ============================================ -->
-        <h2>1. Process Management</h2>
+        <h2 id="process-management">1. Process Management</h2>
 
         <div class="card card-info">
-            <h4>Process Fundamentals</h4>
+            <h3 id="process-fundamentals" class="heading-sm">Process Fundamentals</h3>
             <ul>
                 <li><strong>PID:</strong> Process ID - unique identifier assigned by the kernel. PID 1 is the init process (systemd on modern Linux)</li>
                 <li><strong>PPID:</strong> Parent Process ID - the PID of the process that spawned this one</li>
@@ -36,7 +44,7 @@
             </ul>
         </div>
 
-        <h3>Signals</h3>
+        <h3 id="signals">Signals</h3>
 
         <table>
             <thead>
@@ -101,7 +109,7 @@
             </tbody>
         </table>
 
-        <h3>Process States</h3>
+        <h3 id="process-states">Process States</h3>
 
         <div class="diagram">
             <div class="diagram-label">Linux Process State Transitions</div>
@@ -152,7 +160,7 @@
             </pre>
         </div>
 
-        <h3>Zombie Processes</h3>
+        <h3 id="zombie-processes">Zombie Processes</h3>
 
         <div class="card card-warning">
             <h4>What is a Zombie Process?</h4>
@@ -160,13 +168,13 @@
             <ul>
                 <li><strong>Cause:</strong> Parent did not call <code>wait()</code> or <code>waitpid()</code></li>
                 <li><strong>Problem:</strong> Zombies consume PID entries (limited resource)</li>
-                <li><strong>Detection:</strong> <code>ps aux | grep Z</code> shows state as Z (zombie)</li>
+                <li><strong>Detection:</strong> <code>ps -eo pid,ppid,stat,cmd | awk '$3 ~ /^Z/'</code> lists only processes whose state starts with Z (zombie); the PPID column names the parent that is not reaping</li>
                 <li><strong>Fix:</strong> Kill the parent process (orphaned zombies are adopted by init/systemd which reaps them)</li>
-                <li><strong>In containers:</strong> PID 1 must handle SIGCHLD - this is the "PID 1 problem" (use tini or --init)</li>
+                <li><strong>In containers:</strong> PID 1 must reap its children (handle SIGCHLD and call <code>wait()</code>) - this is the "PID 1 problem" (use tini or <code>docker run --init</code>)</li>
             </ul>
         </div>
 
-        <h3>systemctl Commands</h3>
+        <h3 id="systemctl-commands">systemctl Commands</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -178,7 +186,7 @@
 systemctl start nginx          # Start a service
 systemctl stop nginx           # Stop a service
 systemctl restart nginx        # Restart (stop + start)
-systemctl reload nginx         # Reload config without restart (SIGHUP)
+systemctl reload nginx         # Runs the unit's ExecReload= (nginx's unit sends SIGHUP); fails if the unit defines none
 systemctl status nginx         # Show status, PID, logs
 
 # Boot behavior
@@ -202,14 +210,14 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 2. Containers & Linux Primitives -->
         <!-- ============================================ -->
-        <h2>2. Containers & Linux Primitives</h2>
+        <h2 id="containers-linux-primitives">2. Containers & Linux Primitives</h2>
 
         <div class="card card-info">
-            <h4>What Makes a Container?</h4>
+            <h3 id="what-makes-a-container" class="heading-sm">What Makes a Container?</h3>
             <p>A container is NOT a VM. It is a regular Linux process with <strong>namespaces</strong> for isolation and <strong>cgroups</strong> for resource limits. The container sees its own isolated view of the system.</p>
         </div>
 
-        <h3>Linux Namespaces</h3>
+        <h3 id="linux-namespaces">Linux Namespaces</h3>
 
         <table>
             <thead>
@@ -259,14 +267,14 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 </tr>
                 <tr>
                     <td><strong>Cgroup</strong></td>
-                    <td>Cgroup root directory</td>
-                    <td>Own cgroup hierarchy view</td>
-                    <td>Resource isolation per container</td>
+                    <td>Cgroup root directory (the view of <code>/proc/self/cgroup</code> and the cgroup mount)</td>
+                    <td>Its own cgroup appears as the root <code>/</code></td>
+                    <td>Hides the host cgroup path from the container (the limits themselves come from the cgroup controllers, not this namespace)</td>
                 </tr>
             </tbody>
         </table>
 
-        <h3>Control Groups (cgroups)</h3>
+        <h3 id="control-groups-cgroups">Control Groups (cgroups)</h3>
 
         <div class="diagram">
             <div class="diagram-label">How Kubernetes Uses Namespaces + Cgroups</div>
@@ -306,7 +314,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                     <li><strong>Period:</strong> Default 100ms (second field of cpu.max)</li>
                     <li><strong>cpuset.cpus:</strong> Pin to specific CPU cores</li>
                 </ul>
-                <p>cgroup v2 is the default on current distros; kubelet 1.35+ refuses to start on cgroup v1 by default.</p>
+                <p>cgroup v2 is the default on current distros; kubelet 1.35+ refuses to start on cgroup v1 by default (cgroup v1 support is deprecated; <code>failCgroupV1: false</code> in the kubelet config overrides this).</p>
                 <p><code>K8s 100m = 100 millicores = 10% of one core</code></p>
             </div>
             <div class="card">
@@ -324,9 +332,11 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 3. Performance Troubleshooting -->
         <!-- ============================================ -->
-        <h2>3. Performance Troubleshooting</h2>
+        <h2 id="performance-troubleshooting">3. Performance Troubleshooting</h2>
 
-        <h3>CPU Troubleshooting</h3>
+        <p>The tables below are the first-minute commands. For a method (USE: utilization, saturation, errors), CPU profiling with <code>perf</code>, and eBPF tools such as bpftrace, <code>execsnoop</code>, <code>tcpretrans</code> and <code>biolatency</code>, see <a href="linux-performance.html">Linux Performance &amp; eBPF</a>.</p>
+
+        <h3 id="cpu-troubleshooting">CPU Troubleshooting</h3>
 
         <table>
             <thead>
@@ -360,7 +370,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
-        <h3>Memory Troubleshooting</h3>
+        <h3 id="memory-troubleshooting">Memory Troubleshooting</h3>
 
         <table>
             <thead>
@@ -394,7 +404,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
-        <h3>Disk I/O Troubleshooting</h3>
+        <h3 id="disk-i-o-troubleshooting">Disk I/O Troubleshooting</h3>
 
         <table>
             <thead>
@@ -433,7 +443,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
-        <h3>Network Troubleshooting</h3>
+        <h3 id="network-troubleshooting">Network Troubleshooting</h3>
 
         <table>
             <thead>
@@ -470,14 +480,14 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                     <td>Per-hop latency and packet loss</td>
                 </tr>
                 <tr>
-                    <td><code>curl -w @- -o /dev/null -s</code></td>
+                    <td><code>curl -o /dev/null -s -w 'dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\n' https://example.com</code></td>
                     <td>HTTP timing breakdown</td>
-                    <td>DNS, connect, TLS, TTFB, total time</td>
+                    <td>DNS, connect, TLS, TTFB, total time (each value is seconds since the start, not a per-phase duration)</td>
                 </tr>
             </tbody>
         </table>
 
-        <h3>System-Level Troubleshooting</h3>
+        <h3 id="system-level-troubleshooting">System-Level Troubleshooting</h3>
 
         <table>
             <thead>
@@ -495,8 +505,8 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 </tr>
                 <tr>
                     <td><code>sar -n DEV 1</code></td>
-                    <td>Historical system stats</td>
-                    <td>Network, CPU, memory, disk over time</td>
+                    <td>Network interface throughput (live, every second)</td>
+                    <td>rxkB/s, txkB/s, packets/s per interface. For history, enable sysstat collection and read a day's file: <code>sar -f /var/log/sa/saDD</code> (<code>/var/log/sysstat/</code> on Debian/Ubuntu)</td>
                 </tr>
                 <tr>
                     <td><code>dmesg -T</code></td>
@@ -511,12 +521,61 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
+        <h3 id="resource-exhaustion-oom-pressure-file-descriptors-inodes">Resource Exhaustion: OOM, Pressure, File Descriptors, Inodes</h3>
+
+        <div class="grid-2">
+            <div class="card card-warning">
+                <h4>OOM Killer</h4>
+                <ul>
+                    <li><strong>Host-wide OOM:</strong> the kernel picks the process with the highest <code>oom_score</code> (mostly memory use, shifted by <code>oom_score_adj</code>, -1000 to 1000) and kills it</li>
+                    <li><strong>Cgroup OOM:</strong> a container over <code>memory.max</code> is killed inside its own cgroup even when the host has free memory; <code>memory.events</code> counts <code>oom_kill</code></li>
+                    <li><strong>Kubernetes sets <code>oom_score_adj</code>:</strong> Guaranteed -997, BestEffort 1000, Burstable <code>min(max(2, 1000 - 1000*memoryRequest/nodeMemory), 999)</code></li>
+                    <li><strong>Evidence:</strong> <code>dmesg -T | grep -i 'killed process'</code>; in Kubernetes, <code>lastState.terminated.reason: OOMKilled</code> (exit code 137)</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h4>PSI (Pressure Stall Information)</h4>
+                <ul>
+                    <li><strong>What:</strong> the share of time tasks were stalled waiting for CPU, memory or I/O (kernel 4.20+)</li>
+                    <li><strong>Files:</strong> <code>/proc/pressure/cpu</code>, <code>memory</code>, <code>io</code>; per cgroup in v2: <code>cpu.pressure</code>, <code>memory.pressure</code>, <code>io.pressure</code></li>
+                    <li><strong>Fields:</strong> <code>some</code> = at least one task stalled, <code>full</code> = all non-idle tasks stalled; <code>avg10/avg60/avg300</code> are percentages</li>
+                    <li><strong>Why:</strong> shows saturation directly; utilization alone ("CPU at 70%") does not</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Exhaustion checks</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Memory, CPU and I/O pressure (look at avg10 / avg60)
+cat /proc/pressure/memory
+cat /proc/pressure/io
+
+# OOM kills and a process's OOM score
+dmesg -T | grep -i 'killed process'
+cat /proc/1234/oom_score /proc/1234/oom_score_adj
+
+# File descriptors: "Too many open files" (EMFILE) is a per-process limit
+ulimit -n                                  # soft limit of this shell
+grep 'open files' /proc/1234/limits        # limit of a running process
+ls /proc/1234/fd | wc -l                   # descriptors it has open now
+cat /proc/sys/fs/file-nr                   # system-wide: allocated, unused, max
+# systemd services: raise with LimitNOFILE= in the unit, not with ulimit
+
+# Inodes: "No space left on device" while df -h shows free space
+df -i                                      # IUse% at 100% = no inodes left
+            </pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- 4. TCP/IP Networking -->
         <!-- ============================================ -->
-        <h2>4. TCP/IP Networking</h2>
+        <h2 id="tcp-ip-networking">4. TCP/IP Networking</h2>
 
-        <h3>OSI Model</h3>
+        <h3 id="osi-model">OSI Model</h3>
 
         <table>
             <thead>
@@ -581,7 +640,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
-        <h3>TCP Three-Way Handshake</h3>
+        <h3 id="tcp-three-way-handshake">TCP Three-Way Handshake</h3>
 
         <div class="diagram">
             <div class="diagram-label">TCP Connection Establishment (3-Way Handshake)</div>
@@ -615,14 +674,15 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
       |&lt;--------------------------------------|   Server: LAST_ACK
       |                                       |
       |  4. ACK (ack=v+1)                     |
-      |--------------------------------------&gt;|   Client: TIME_WAIT (2*MSL)
+      |--------------------------------------&gt;|   Client: TIME_WAIT
       |                                       |   Server: CLOSED
-      |  (wait 2*MSL = ~60s)                  |
+      |  (RFC: 2*MSL = 4 min; Linux: fixed    |
+      |   60s, TCP_TIMEWAIT_LEN)              |
       |  Client: CLOSED                       |
             </pre>
         </div>
 
-        <h3>TCP vs UDP</h3>
+        <h3 id="tcp-vs-udp">TCP vs UDP</h3>
 
         <table>
             <thead>
@@ -676,7 +736,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
-        <h3>Common Ports</h3>
+        <h3 id="common-ports">Common Ports</h3>
 
         <table>
             <thead>
@@ -702,24 +762,132 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </tbody>
         </table>
 
+        <h3 id="mtu-path-mtu-discovery-and-mss-clamping">MTU, Path MTU Discovery and MSS Clamping</h3>
+
+        <div class="card card-info">
+            <h4>Why large packets vanish</h4>
+            <ul>
+                <li><strong>MTU:</strong> the largest IP packet a link carries. Ethernet: 1500 bytes. AWS allows jumbo frames (9001) inside a VPC, but traffic through an internet gateway or a VPN is limited to 1500 or less</li>
+                <li><strong>Overlays shrink it:</strong> VXLAN adds 50 bytes (pod MTU 1450 on a 1500 network), WireGuard 60-80 bytes, IPsec a variable amount. A pod MTU larger than the path allows is a classic CNI misconfiguration</li>
+                <li><strong>PMTUD:</strong> the sender sets Don't Fragment; a router that cannot forward the packet returns ICMP "Fragmentation needed" (IPv4 type 3 code 4) or ICMPv6 "Packet Too Big", and the sender lowers its packet size</li>
+                <li><strong>Black hole:</strong> if a firewall drops that ICMP, the TCP handshake and small requests work but large responses (TLS certificates, big API payloads) hang. Allow ICMP type 3 code 4 / Packet Too Big</li>
+                <li><strong>MSS clamping:</strong> a router or VPN gateway rewrites the TCP MSS in SYN packets to fit the path MTU, so TCP never sends oversized segments</li>
+            </ul>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Find and fix MTU problems</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# Interface MTU
+ip link show eth0
+
+# Probe the path: 1472 data + 28 bytes ICMP/IP header = 1500, Don't Fragment set
+ping -M do -s 1472 -c 3 10.0.2.15
+tracepath 10.0.2.15                     # reports the path MTU hop by hop
+
+# MSS clamping on a Linux router or VPN gateway (nftables, then legacy iptables)
+# (the nft rule assumes an existing "ip filter" table with a "forward" chain)
+nft add rule ip filter forward tcp flags syn tcp option maxseg size set rt mtu
+iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+
+# Let TCP probe the path itself when ICMP is filtered (packetization-layer PMTUD)
+sysctl -w net.ipv4.tcp_mtu_probing=1
+            </pre>
+        </div>
+
+        <h3 id="netfilter-conntrack-iptables-vs-nftables-kube-proxy">Netfilter: conntrack, iptables vs nftables, kube-proxy</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>conntrack</h4>
+                <ul>
+                    <li><strong>What:</strong> the kernel's connection-tracking table. Stateful firewalls, NAT (including Kubernetes Service DNAT) and Docker port mapping depend on it</li>
+                    <li><strong>Limit:</strong> <code>net.netfilter.nf_conntrack_max</code>; current use in <code>nf_conntrack_count</code></li>
+                    <li><strong>Symptom when full:</strong> <code>nf_conntrack: table full, dropping packet</code> in <code>dmesg</code>, random timeouts on new connections while existing ones work</li>
+                    <li><strong>UDP/DNS:</strong> stale conntrack entries can keep sending traffic to a deleted pod IP; kube-proxy clears them for UDP Services</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>iptables vs nftables</h4>
+                <ul>
+                    <li><strong>nftables</strong> is the successor to iptables in the kernel: one tool (<code>nft</code>), sets and maps, atomic rule-set updates</li>
+                    <li>On most current distros, the <code>iptables</code> command is <code>iptables-nft</code>: it writes nftables rules through the old syntax (<code>iptables -V</code> shows <code>(nf_tables)</code>)</li>
+                    <li>Mixing <code>iptables-legacy</code> and nftables rules on one host makes rules hard to reason about: pick one backend</li>
+                    <li>See everything: <code>nft list ruleset</code></li>
+                </ul>
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>kube-proxy mode</th>
+                    <th>Status (as of Kubernetes 1.38, December 2026)</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>iptables</strong></td>
+                    <td>Default when <code>mode</code> is unset</td>
+                    <td>Rule chains grow with Services and endpoints; a future release will switch the default to nftables, so set <code>mode</code> explicitly</td>
+                </tr>
+                <tr>
+                    <td><strong>nftables</strong></td>
+                    <td>GA in 1.33; needs kernel 5.13+</td>
+                    <td>Faster endpoint updates and packet processing; recommended replacement for ipvs</td>
+                </tr>
+                <tr>
+                    <td><strong>ipvs</strong></td>
+                    <td>Deprecated in 1.35; to be disabled by default in 1.40</td>
+                    <td>Migrate to nftables</td>
+                </tr>
+                <tr>
+                    <td><strong>No kube-proxy</strong></td>
+                    <td>CNI replacement</td>
+                    <td>eBPF datapaths (for example Cilium's kube-proxy replacement) program Service load balancing without netfilter rules</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">Inspect conntrack and Service rules</span>
+                <span class="tag tag-blue">bash</span>
+            </div>
+            <pre>
+# conntrack usage vs limit, and per-CPU drop/insert_failed counters
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+conntrack -S
+conntrack -L -d 10.96.0.10 -p udp      # entries for one destination (here a DNS Service IP)
+
+# Service rules written by kube-proxy
+nft list table ip kube-proxy           # nftables mode
+iptables-save -t nat | grep KUBE-SVC   # iptables mode
+            </pre>
+        </div>
+
         <!-- ============================================ -->
         <!-- 5. HTTP/2 & gRPC -->
         <!-- ============================================ -->
-        <h2>5. HTTP/2 & gRPC</h2>
+        <h2 id="http-2-grpc">5. HTTP/2 & gRPC</h2>
 
         <div class="grid-2">
             <div class="card card-info">
-                <h4>HTTP/2 Key Features</h4>
+                <h3 id="http-2-key-features" class="heading-sm">HTTP/2 Key Features</h3>
                 <ul>
                     <li><strong>Multiplexing:</strong> Multiple requests/responses over a single TCP connection simultaneously (no head-of-line blocking at HTTP level)</li>
                     <li><strong>Header Compression:</strong> HPACK reduces redundant headers (cookies, user-agent sent once)</li>
                     <li><strong>Server Push (deprecated):</strong> Server could send resources before the client requested them; removed from Chrome (106) and Firefox (132). Use <code>103 Early Hints</code> instead</li>
                     <li><strong>Binary Framing:</strong> More efficient parsing than HTTP/1.1 text-based</li>
-                    <li><strong>Stream Prioritization:</strong> Client can indicate priority of requests</li>
+                    <li><strong>Stream Prioritization:</strong> The original HTTP/2 priority tree is deprecated (RFC 9113); Extensible Priorities (RFC 9218: the <code>Priority</code> header and <code>PRIORITY_UPDATE</code> frame) replace it, for HTTP/2 and HTTP/3</li>
                 </ul>
             </div>
             <div class="card card-success">
-                <h4>gRPC</h4>
+                <h3 id="grpc" class="heading-sm">gRPC</h3>
                 <ul>
                     <li><strong>Built on HTTP/2:</strong> Gets multiplexing, streaming, header compression for free</li>
                     <li><strong>Protocol Buffers:</strong> Binary serialization (smaller, faster than JSON)</li>
@@ -756,7 +924,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 6. Load Balancing -->
         <!-- ============================================ -->
-        <h2>6. Load Balancing</h2>
+        <h2 id="load-balancing">6. Load Balancing</h2>
 
         <table>
             <thead>
@@ -807,8 +975,14 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 <tr>
                     <td><strong>Random</strong></td>
                     <td>Randomly select a server</td>
-                    <td>Simple, works well at scale (power of 2 random choices)</td>
+                    <td>Simple, many load balancers with no shared state</td>
                     <td>Can create hotspots at small scale</td>
+                </tr>
+                <tr>
+                    <td><strong>Power of Two Choices (P2C)</strong></td>
+                    <td>Pick 2 servers at random, send to the less loaded one (fewer active requests)</td>
+                    <td>Large fleets, distributed LBs (Envoy's default for least request)</td>
+                    <td>Needs a load signal per server</td>
                 </tr>
             </tbody>
         </table>
@@ -843,9 +1017,9 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 7. Resilience Patterns -->
         <!-- ============================================ -->
-        <h2>7. Resilience Patterns</h2>
+        <h2 id="resilience-patterns">7. Resilience Patterns</h2>
 
-        <h3>Circuit Breaker</h3>
+        <h3 id="circuit-breaker">Circuit Breaker</h3>
 
         <div class="diagram">
             <div class="diagram-label">Circuit Breaker State Machine</div>
@@ -881,11 +1055,11 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </pre>
         </div>
 
-        <h3>Retry with Exponential Backoff</h3>
+        <h3 id="retry-with-exponential-backoff">Retry with Exponential Backoff</h3>
 
         <div class="card">
             <h4>Formula</h4>
-            <p><code>wait_time = base_delay * 2^attempt + random_jitter</code></p>
+            <p><code>wait_time = min(cap, base_delay * 2^(attempt-1)) + random_jitter</code> (attempts numbered from 1)</p>
             <ul>
                 <li><strong>Attempt 1:</strong> wait 1s + jitter</li>
                 <li><strong>Attempt 2:</strong> wait 2s + jitter</li>
@@ -894,10 +1068,10 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 <li><strong>Max retries:</strong> Cap at N attempts or max_delay</li>
             </ul>
             <p><strong>Jitter is critical:</strong> Without jitter, all clients retry at the same time ("thundering herd"). Random jitter spreads retries over time.</p>
-            <p><strong>Full jitter:</strong> <code>wait_time = random(0, base_delay * 2^attempt)</code></p>
+            <p><strong>Full jitter:</strong> <code>wait_time = random(0, min(cap, base_delay * 2^(attempt-1)))</code>. The cap keeps late attempts from waiting minutes; the AWS Architecture Blog writes the same formula with attempts counted from 0.</p>
         </div>
 
-        <h3>Rate Limiting - Token Bucket</h3>
+        <h3 id="rate-limiting-token-bucket">Rate Limiting - Token Bucket</h3>
 
         <div class="diagram">
             <div class="diagram-label">Token Bucket Algorithm</div>
@@ -936,7 +1110,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 8. DNS -->
         <!-- ============================================ -->
-        <h2>8. DNS</h2>
+        <h2 id="dns">8. DNS</h2>
 
         <div class="diagram">
             <div class="diagram-label">DNS Resolution Steps</div>
@@ -947,7 +1121,9 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
   1. Browser Cache (local)
        |  miss
        v
-  2. OS Resolver Cache (/etc/resolv.conf)
+  2. OS resolver: /etc/hosts (order set in /etc/nsswitch.conf),
+     then a local cache if one runs (systemd-resolved, nscd);
+     /etc/resolv.conf only names the recursive resolver to ask
        |  miss
        v
   3. Recursive Resolver (ISP or 8.8.8.8)
@@ -960,18 +1136,20 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
        |  "Ask example.com authoritative NS"
        v
   6. Authoritative Nameserver (ns1.example.com)
-       |  "www.example.com = 93.184.216.34"
+       |  "www.example.com = 192.0.2.10"
        v
   7. Response cached at each level (per TTL)
        |
        v
-  8. Browser connects to 93.184.216.34
+  8. Browser connects to 192.0.2.10
+
+  (192.0.2.0/24 is a documentation range, RFC 5737)
 
   Total: ~50-200ms (first query), ~0ms (cached)
             </pre>
         </div>
 
-        <h3>DNS Record Types</h3>
+        <h3 id="dns-record-types">DNS Record Types</h3>
 
         <table>
             <thead>
@@ -985,12 +1163,12 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 <tr>
                     <td><strong>A</strong></td>
                     <td>Maps hostname to IPv4 address</td>
-                    <td><code>example.com -> 93.184.216.34</code></td>
+                    <td><code>example.com -> 192.0.2.10</code></td>
                 </tr>
                 <tr>
                     <td><strong>AAAA</strong></td>
                     <td>Maps hostname to IPv6 address</td>
-                    <td><code>example.com -> 2606:2800:220:1:...</code></td>
+                    <td><code>example.com -> 2001:db8::10</code> (documentation range, RFC 3849)</td>
                 </tr>
                 <tr>
                     <td><strong>CNAME</strong></td>
@@ -1020,7 +1198,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 <tr>
                     <td><strong>PTR</strong></td>
                     <td>Reverse DNS (IP to hostname)</td>
-                    <td><code>34.216.184.93.in-addr.arpa -> example.com</code></td>
+                    <td><code>10.2.0.192.in-addr.arpa -> example.com</code></td>
                 </tr>
                 <tr>
                     <td><strong>SOA</strong></td>
@@ -1040,7 +1218,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </ul>
         </div>
 
-        <h3>Route 53 Routing Policies</h3>
+        <h3 id="route-53-routing-policies">Route 53 Routing Policies</h3>
 
         <table>
             <thead>
@@ -1086,13 +1264,23 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                     <td>Simple load balancing</td>
                     <td>Returns up to 8 healthy records (client picks)</td>
                 </tr>
+                <tr>
+                    <td><strong>IP-based</strong></td>
+                    <td>Route by the client's network (for example an ISP's ranges)</td>
+                    <td>Maps CIDR blocks you upload (CIDR collections) to records</td>
+                </tr>
+                <tr>
+                    <td><strong>AZ-affinity</strong></td>
+                    <td>Keep traffic in the caller's AZ (latency, cross-AZ cost)</td>
+                    <td>Answers with the resource in the same Availability Zone, Zone Group or Region as the query, falling back to a less specific location</td>
+                </tr>
             </tbody>
         </table>
 
         <!-- ============================================ -->
         <!-- 9. VPC & Cloud Networking -->
         <!-- ============================================ -->
-        <h2>9. VPC & Cloud Networking</h2>
+        <h2 id="vpc-cloud-networking">9. VPC & Cloud Networking</h2>
 
         <div class="diagram">
             <div class="diagram-label">AWS VPC Architecture</div>
@@ -1125,7 +1313,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
   |  |  10.0.5.0/24              |    |  10.0.6.0/24              |    |
   |  |  +------+ +------+       |    |  +------+ +------+       |    |
   |  |  |  RDS | | Redis|       |    |  |  RDS | | Redis|       |    |
-  |  |  |(Prim)| |      |       |    |  |(Repl)| |      |       |    |
+  |  |  |(Prim)| |      |       |    |  |(Stby)| |      |       |    |
   |  |  +------+ +------+       |    |  +------+ +------+       |    |
   |  +---------------------------+    +---------------------------+    |
   |                                                                    |
@@ -1140,7 +1328,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             </pre>
         </div>
 
-        <h3>Security Groups vs NACLs</h3>
+        <h3 id="security-groups-vs-nacls">Security Groups vs NACLs</h3>
 
         <table>
             <thead>
@@ -1178,8 +1366,8 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
                 </tr>
                 <tr>
                     <td><strong>Default</strong></td>
-                    <td>Deny all inbound, allow all outbound</td>
-                    <td>Allow all inbound and outbound</td>
+                    <td>New SG: no inbound rules, all outbound allowed. The VPC's default SG also allows inbound from members of the same SG</td>
+                    <td>The VPC's default NACL allows all inbound and outbound. A new custom NACL denies everything until you add rules</td>
                 </tr>
                 <tr>
                     <td><strong>Reference SG</strong></td>
@@ -1198,7 +1386,7 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
             <h4>Key VPC Components</h4>
             <ul>
                 <li><strong>Internet Gateway (IGW):</strong> Allows public subnet resources to reach the internet</li>
-                <li><strong>NAT Gateway:</strong> Allows private subnet resources to reach internet (outbound only)</li>
+                <li><strong>NAT Gateway:</strong> Allows private subnet resources to reach internet (outbound only). A zonal NAT gateway lives in one AZ's public subnet; a regional NAT gateway is one gateway that expands across the AZs where you have workloads and needs no public subnet (it does not support private NAT)</li>
                 <li><strong>Route Tables:</strong> Define traffic routing rules per subnet</li>
                 <li><strong>VPC Peering:</strong> Connect two VPCs (non-transitive)</li>
                 <li><strong>Transit Gateway:</strong> Hub-and-spoke connectivity for multiple VPCs</li>
@@ -1210,46 +1398,46 @@ journalctl -u nginx --since "1 hour ago"  # Recent logs
         <!-- ============================================ -->
         <!-- 10. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
-        <div class="card">
-            <h4>Q1: What is the difference between cgroups and namespaces?</h4>
-            <p><strong>Answer:</strong> Namespaces provide <strong>isolation</strong> (what a process can see) - PID namespace gives own PID tree, network namespace gives own interfaces/IPs. Cgroups provide <strong>resource limits</strong> (how much a process can use) - CPU shares/quotas, memory limits, I/O bandwidth. Together they make containers: namespaces isolate the view, cgroups limit the resources. A container is just a process with both applied.</p>
+        <div class="qa">
+            <div class="q">Q1: What is the difference between cgroups and namespaces?</div>
+            <div class="a"><p>Namespaces provide <strong>isolation</strong> (what a process can see) - PID namespace gives own PID tree, network namespace gives own interfaces/IPs. Cgroups provide <strong>resource limits</strong> (how much a process can use) - CPU shares/quotas, memory limits, I/O bandwidth. Together they make containers: namespaces isolate the view, cgroups limit the resources. A container is just a process with both applied.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q2: What is the PID 1 problem in containers?</h4>
-            <p><strong>Answer:</strong> In a container, the main process becomes PID 1 (init). PID 1 has special responsibilities: (1) it must reap zombie processes (call wait() on children), (2) it must forward signals properly (SIGTERM for graceful shutdown). Most applications are NOT designed to be PID 1 and ignore SIGTERM or don't reap zombies. Solution: use a lightweight init like <code>tini</code> (Docker's --init flag) or <code>dumb-init</code> as the entrypoint, which handles signal forwarding and zombie reaping, then execs your application.</p>
+        <div class="qa">
+            <div class="q">Q2: What is the PID 1 problem in containers?</div>
+            <div class="a"><p>In a container, the main process becomes PID 1 (init) of its PID namespace. Two things follow. (1) The kernel does not apply default signal actions to PID 1: a signal such as SIGTERM that the process has no handler for is simply ignored, so <code>docker stop</code> or pod termination waits out the grace period and ends in SIGKILL. (2) PID 1 adopts orphaned processes and must reap them (call <code>wait()</code>), or they pile up as zombies. Most applications install no SIGTERM handler and never reap children. A shell-form <code>ENTRYPOINT</code>/<code>CMD</code> makes it worse: <code>sh -c</code> becomes PID 1 and does not forward signals to your app. Fixes: use the exec form (<code>CMD ["app"]</code>) or <code>exec app</code> at the end of wrapper scripts, handle SIGTERM in the app, or run a small init such as <code>tini</code> (<code>docker run --init</code>) or <code>dumb-init</code> that forwards signals and reaps zombies.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q3: Explain the TCP three-way handshake and why it is needed.</h4>
-            <p><strong>Answer:</strong> The 3-way handshake (SYN, SYN-ACK, ACK) establishes a reliable TCP connection. (1) Client sends SYN with initial sequence number x. (2) Server responds with SYN-ACK: acknowledges x+1 and sends its own sequence number y. (3) Client sends ACK acknowledging y+1. Purpose: both sides agree on initial sequence numbers (needed for ordering), confirm both can send AND receive, and allocate resources (buffers). Without it, you cannot guarantee reliable, ordered communication.</p>
+        <div class="qa">
+            <div class="q">Q3: Explain the TCP three-way handshake and why it is needed.</div>
+            <div class="a"><p>The 3-way handshake (SYN, SYN-ACK, ACK) establishes a reliable TCP connection. (1) Client sends SYN with initial sequence number x. (2) Server responds with SYN-ACK: acknowledges x+1 and sends its own sequence number y. (3) Client sends ACK acknowledging y+1. Purpose: both sides agree on initial sequence numbers (needed for ordering), confirm both can send AND receive, and allocate resources (buffers). Without it, you cannot guarantee reliable, ordered communication.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q4: What is the difference between a reverse proxy and a load balancer?</h4>
-            <p><strong>Answer:</strong> A <strong>reverse proxy</strong> sits in front of servers, terminating client connections and creating new ones to backends. It can cache, compress, terminate TLS, and hide backend topology. A <strong>load balancer</strong> distributes traffic across multiple servers using algorithms (round-robin, least-connections). In practice, they overlap heavily: Nginx/Envoy/HAProxy do both. Key distinction: a reverse proxy can work with one backend (security, caching), a load balancer implies multiple backends for availability and scaling.</p>
+        <div class="qa">
+            <div class="q">Q4: What is the difference between a reverse proxy and a load balancer?</div>
+            <div class="a"><p>A <strong>reverse proxy</strong> sits in front of servers, terminating client connections and creating new ones to backends. It can cache, compress, terminate TLS, and hide backend topology. A <strong>load balancer</strong> distributes traffic across multiple servers using algorithms (round-robin, least-connections). In practice, they overlap heavily: Nginx/Envoy/HAProxy do both. Key distinction: a reverse proxy can work with one backend (security, caching), a load balancer implies multiple backends for availability and scaling.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q5: Walk through what happens when you type a URL in a browser.</h4>
-            <p><strong>Answer:</strong> (1) DNS resolution: browser cache -> OS cache -> recursive resolver -> root -> TLD -> authoritative NS. (2) TCP connection: 3-way handshake with server IP. (3) TLS handshake: client hello, server hello + cert, key exchange, finished. (4) HTTP request: GET / with headers. (5) Server processes request, returns response (status code + body). (6) Browser parses HTML, discovers sub-resources (CSS, JS, images), fetches them (HTTP/2 multiplexing). (7) Render: DOM tree + CSSOM -> render tree -> layout -> paint.</p>
+        <div class="qa">
+            <div class="q">Q5: Walk through what happens when you type a URL in a browser.</div>
+            <div class="a"><p>(1) DNS resolution: browser cache -&gt; OS (<code>/etc/hosts</code>, local cache) -&gt; recursive resolver -&gt; root -&gt; TLD -&gt; authoritative NS. (2) TCP connection: 3-way handshake with server IP. (3) TLS handshake: client hello, server hello + cert, key exchange, finished. (4) HTTP request: GET / with headers. (5) Server processes request, returns response (status code + body). (6) Browser parses HTML, discovers sub-resources (CSS, JS, images), fetches them (HTTP/2 multiplexing). (7) Render: DOM tree + CSSOM -&gt; render tree -&gt; layout -&gt; paint.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q6: How would you design a VPC for a production workload?</h4>
-            <p><strong>Answer:</strong> Multi-AZ for HA (minimum 2, preferably 3). Three subnet tiers: public (ALB, NAT GW), private (application), private-data (RDS, ElastiCache). Use /16 VPC CIDR with /24 subnets (allows growth). Security: SGs for instance-level (reference other SGs, not CIDRs), NACLs for subnet guardrails. NAT GW in each AZ for resilience. VPC endpoints for AWS services (avoid internet routing). Flow logs enabled for troubleshooting. Consider: CIDR ranges should not overlap if VPC peering is needed later.</p>
+        <div class="qa">
+            <div class="q">Q6: How would you design a VPC for a production workload?</div>
+            <div class="a"><p>Multi-AZ for HA (minimum 2, preferably 3). Three subnet tiers: public (ALB, NAT GW), private (application), private-data (RDS, ElastiCache). Size for IP use: a /16 VPC with large private subnets (/19 or /20 per AZ) for nodes and pods, because the EKS VPC CNI gives every pod a subnet IP and a /24 has only 251 usable addresses (AWS reserves 5). Add a secondary CIDR or prefix delegation if you run out. Public subnets can stay small. Security: SGs for instance-level (reference other SGs, not CIDRs), NACLs for subnet guardrails. Egress: one zonal NAT gateway per AZ for resilience, or a regional NAT gateway that spans the AZs by itself (no public subnet needed). VPC endpoints for AWS services (avoid internet routing). Flow logs enabled for troubleshooting. Consider: CIDR ranges should not overlap if VPC peering is needed later.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q7: What is consistent hashing and why is it used in load balancing?</h4>
-            <p><strong>Answer:</strong> Consistent hashing maps both servers and requests onto a ring (0 to 2^32). A request is routed to the nearest server clockwise on the ring. When a server is added/removed, only K/N keys need to remap (K=total keys, N=servers) rather than reshuffling everything. This is critical for caches (Memcached clients using ketama) and distributed stores (Cassandra, DynamoDB) where remapping means cache misses or data movement. Note: Redis Cluster does not use consistent hashing; it uses 16384 fixed hash slots (CRC16(key) mod 16384) assigned to nodes. Virtual nodes (multiple points per server on the ring) improve distribution uniformity.</p>
+        <div class="qa">
+            <div class="q">Q7: What is consistent hashing and why is it used in load balancing?</div>
+            <div class="a"><p>Consistent hashing maps both servers and requests onto a ring (0 to 2^32). A request is routed to the nearest server clockwise on the ring. When a server is added/removed, only K/N keys need to remap (K=total keys, N=servers) rather than reshuffling everything. This is critical for caches (Memcached clients using ketama) and distributed stores (Cassandra, DynamoDB) where remapping means cache misses or data movement. Note: Redis Cluster does not use consistent hashing; it uses 16384 fixed hash slots (CRC16(key) mod 16384) assigned to nodes. Virtual nodes (multiple points per server on the ring) improve distribution uniformity.</p></div>
         </div>
 
-        <div class="card">
-            <h4>Q8: How does a circuit breaker prevent cascade failures?</h4>
-            <p><strong>Answer:</strong> Without a circuit breaker, when service B is down, service A keeps sending requests that timeout, consuming threads/connections, eventually making A unresponsive too (cascade failure). The circuit breaker monitors failure rate and OPENS (trips) after a threshold, immediately rejecting calls to B without waiting for timeouts. This frees A's resources to serve other requests. After a timeout, it enters HALF-OPEN to test if B recovered. This pattern gives failing services time to recover without being overwhelmed by retry storms.</p>
+        <div class="qa">
+            <div class="q">Q8: How does a circuit breaker prevent cascade failures?</div>
+            <div class="a"><p>Without a circuit breaker, when service B is down, service A keeps sending requests that timeout, consuming threads/connections, eventually making A unresponsive too (cascade failure). The circuit breaker monitors failure rate and OPENS (trips) after a threshold, immediately rejecting calls to B without waiting for timeouts. This frees A's resources to serve other requests. After a timeout, it enters HALF-OPEN to test if B recovered. This pattern gives failing services time to recover without being overwhelmed by retry storms.</p></div>
         </div>
 
     </div>

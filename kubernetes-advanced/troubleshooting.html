@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kubernetes Troubleshooting | K8s/DevOps/SRE</title>
+    <title>Kubernetes Troubleshooting Guide - DevOps/SRE Reference</title>
+    <meta name="description" content="Kubernetes troubleshooting playbook: exact commands, root causes and fixes for pod, DNS, network, node, rollout and storage failures.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/troubleshooting.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kubernetes Troubleshooting Guide">
+    <meta property="og:description" content="Kubernetes troubleshooting playbook: exact commands, root causes and fixes for pod, DNS, network, node, rollout and storage failures.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/troubleshooting.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,18 +21,17 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Troubleshooting
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Troubleshooting</span></nav>
 
     <h1>Kubernetes Troubleshooting Guide</h1>
     <p class="subtitle">The most practical page in this reference. Real scenarios, exact commands, root causes, and fixes for every common Kubernetes failure you will encounter in production.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Gateway API 1.7</p>
 
     <!-- ============================================================ -->
     <!-- ESSENTIAL DEBUG COMMANDS -->
     <!-- ============================================================ -->
 
-    <h2>1. Essential Debug Commands</h2>
+    <h2 id="essential-debug-commands">1. Essential Debug Commands</h2>
 
     <table>
         <thead>
@@ -67,7 +75,7 @@
             <tr>
                 <td><code>debug</code></td>
                 <td>Attach ephemeral debug container to running pod</td>
-                <td><code>kubectl debug -it &lt;pod&gt; --image=busybox --target=&lt;container&gt;</code></td>
+                <td><code>kubectl debug -it &lt;pod&gt; --image=busybox:1.38 --target=&lt;container&gt;</code></td>
             </tr>
             <tr>
                 <td><code>port-forward</code></td>
@@ -80,9 +88,9 @@
                 <td><code>kubectl auth can-i get pods --as=system:serviceaccount:&lt;ns&gt;:&lt;sa&gt;</code></td>
             </tr>
             <tr>
-                <td><code>get endpoints</code></td>
-                <td>Verify Service has backends registered</td>
-                <td><code>kubectl get endpoints &lt;service-name&gt; -n &lt;ns&gt;</code></td>
+                <td><code>get endpointslice</code></td>
+                <td>Verify Service has backends registered (the v1 Endpoints API is deprecated since 1.33)</td>
+                <td><code>kubectl get endpointslice -l kubernetes.io/service-name=&lt;service-name&gt; -n &lt;ns&gt;</code></td>
             </tr>
         </tbody>
     </table>
@@ -91,10 +99,10 @@
     <!-- POD TROUBLESHOOTING -->
     <!-- ============================================================ -->
 
-    <h2>2. Pod Troubleshooting</h2>
+    <h2 id="pod-troubleshooting">2. Pod Troubleshooting</h2>
 
     <!-- CrashLoopBackOff -->
-    <h3>Scenario: CrashLoopBackOff</h3>
+    <h3 id="scenario-crashloopbackoff">Scenario: CrashLoopBackOff</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Pod starts, crashes, restarts, crashes again with exponential backoff (10s, 20s, 40s... up to 5 minutes).</p>
@@ -117,13 +125,17 @@ kubectl describe pod my-app-xyz | tail -20
 
 # 4. Check exit code (reveals WHY it crashed)
 kubectl get pod my-app-xyz -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}'
-# Exit code 1 = application error
-# Exit code 137 = OOMKilled (SIGKILL)
+# Exit code 1   = application error
+# Exit code 137 = SIGKILL (128+9) from any cause: OOM killer, failed liveness
+#                 probe, or grace period expired. Confirm OOM with:
+#   kubectl get pod my-app-xyz -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'
+#   (prints OOMKilled)
+# Exit code 143 = SIGTERM (128+15), usually a normal stop
 # Exit code 139 = Segfault (SIGSEGV)
 
-# 5. If the app starts but crashes quickly, exec into it to debug
-kubectl run debug --image=my-app:1.0 --command -- sleep 3600
-kubectl exec -it debug -- /bin/sh
+# 5. If the app crashes too fast to exec into, debug a copy of the pod
+#    with the command replaced (see "Debugging Distroless Images" below)
+kubectl debug my-app-xyz -it --copy-to=my-app-debug --container=app -- sh
 
 # 6. Check if config/secrets are mounted correctly
 kubectl exec my-app-xyz -- cat /etc/config/app.yaml 2>/dev/null || echo "Container crashed too fast"
@@ -137,8 +149,43 @@ kubectl describe pod my-app-xyz | grep -A 3 "Limits"</code></pre>
         <p><strong>Prevention:</strong> Use init containers to wait for dependencies. Add startup probes with generous failure thresholds. Test container images locally before deploying.</p>
     </div>
 
+    <h3 id="debug-distroless">Debugging Distroless Images with kubectl debug</h3>
+    <p>Distroless and scratch images have no shell, so <code>kubectl exec -- sh</code> fails with "executable file not found". <code>kubectl debug</code> brings the tools with it. Three modes:</p>
+    <pre><code># 1. Ephemeral container in the RUNNING pod (GA since 1.25). --target shares
+#    the app container's process namespace, so ps shows the app and its
+#    files are under /proc/&lt;pid&gt;/root
+kubectl debug -it my-app-xyz --image=busybox:1.38 --target=app
+#   / # ps aux
+#   / # ls /proc/1/root/etc/config
+
+# 2. COPY of the pod, for pods that crash too fast to attach to.
+#    Replace the app container's command with a shell (needs a shell in
+#    the image: add --set-image=app=busybox:1.38 for distroless)...
+kubectl debug my-app-xyz -it --copy-to=my-app-debug --container=app -- sh
+#    ...or add a debug container to the copy and share processes
+kubectl debug my-app-xyz -it --copy-to=my-app-debug --image=busybox:1.38 --share-processes
+kubectl delete pod my-app-debug   # clean up the copy afterwards
+
+# 3. NODE debugging: host namespaces, node filesystem at /host
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38</code></pre>
+    <table>
+        <thead>
+            <tr><th><code>--profile</code></th><th>Use it for</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>legacy</code></td><td>The default when you pass none (1.22 behaviour); planned for deprecation, so pass a profile explicitly</td></tr>
+            <tr><td><code>general</code></td><td>Everyday debugging; the recommended choice</td></tr>
+            <tr><td><code>baseline</code> / <code>restricted</code></td><td>Namespaces that enforce those Pod Security Standards (the debug container must pass admission too)</td></tr>
+            <tr><td><code>netadmin</code></td><td>Packet capture and network tools (adds <code>NET_ADMIN</code> and <code>NET_RAW</code>)</td></tr>
+            <tr><td><code>sysadmin</code></td><td>Root on the node: <code>chroot /host</code>, <code>iptables</code>, <code>systemctl</code></td></tr>
+        </tbody>
+    </table>
+    <div class="card card-info">
+        <p><strong>Notes:</strong> An ephemeral container cannot be removed or restarted; it lives until the pod is deleted. A copy made with <code>--copy-to</code> is a new pod: it does not get the original's traffic and its labels are dropped by default (so the Service does not route to it).</p>
+    </div>
+
     <!-- ImagePullBackOff -->
-    <h3>Scenario: ImagePullBackOff</h3>
+    <h3 id="scenario-imagepullbackoff">Scenario: ImagePullBackOff</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Kubernetes cannot pull the container image from the registry.</p>
@@ -183,7 +230,7 @@ aws ecr describe-images --repository-name app --image-ids imageTag=v2.1
 curl -s "https://hub.docker.com/v2/repositories/library/nginx/tags/latest"
 
 # 8. Check if the node can reach the registry (network/firewall)
-kubectl debug node/worker-1 -it --image=busybox -- nslookup myregistry.io</code></pre>
+kubectl debug node/worker-1 -it --image=busybox:1.38 -- nslookup myregistry.io</code></pre>
 
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Typo in image name/tag, image tag doesn't exist, missing or expired imagePullSecret, private registry without credentials, network policy blocking egress to registry.</p>
@@ -192,7 +239,7 @@ kubectl debug node/worker-1 -it --image=busybox -- nslookup myregistry.io</code>
     </div>
 
     <!-- Pending -->
-    <h3>Scenario: Pod Stuck in Pending</h3>
+    <h3 id="scenario-pod-stuck-in-pending">Scenario: Pod Stuck in Pending</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Pod stays in Pending state indefinitely -- the scheduler cannot place it on any node.</p>
@@ -211,9 +258,10 @@ kubectl describe pod my-app-xyz | grep -A 10 "Events"
 # 2. Common scheduling failure messages:
 #    "Insufficient cpu"        = no node has enough CPU
 #    "Insufficient memory"     = no node has enough memory
-#    "node(s) had taint"       = all nodes have taints pod doesn't tolerate
-#    "persistentvolumeclaim not found" = PVC doesn't exist
-#    "no nodes match selector" = nodeSelector/affinity doesn't match any node
+#    "node(s) had untolerated taint {key: value}" = taints the pod doesn't tolerate
+#    "persistentvolumeclaim \"data\" not found" = PVC doesn't exist
+#    "node(s) didn't match Pod's node affinity/selector" = nodeSelector/affinity
+#                                                          matches no node
 
 # 3. Check node resources
 kubectl describe nodes | grep -A 5 "Allocated resources"
@@ -238,11 +286,11 @@ kubectl logs -n kube-system -l component=kube-scheduler --tail=50</code></pre>
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Insufficient cluster resources, unsatisfiable nodeSelector/affinity, unbound PVC, taints with no matching tolerations, ResourceQuota exceeded.</p>
         <p><strong>Fix:</strong> Scale up cluster, adjust resource requests, add tolerations, fix PVC, relax affinity rules.</p>
-        <p><strong>Prevention:</strong> Set up cluster autoscaler. Use PodDisruptionBudgets. Monitor cluster capacity with alerts at 80% utilization.</p>
+        <p><strong>Prevention:</strong> Set up node autoscaling (Cluster Autoscaler or Karpenter). Monitor cluster capacity with alerts at 80% utilization.</p>
     </div>
 
     <!-- Terminating Stuck -->
-    <h3>Scenario: Pod Stuck in Terminating</h3>
+    <h3 id="scenario-pod-stuck-in-terminating">Scenario: Pod Stuck in Terminating</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Pod stays in Terminating state and won't go away.</p>
@@ -283,7 +331,7 @@ kubectl patch pod my-app-xyz -p '{"metadata":{"finalizers":null}}'</code></pre>
     </div>
 
     <!-- OOMKilled -->
-    <h3>Scenario: OOMKilled</h3>
+    <h3 id="scenario-oomkilled">Scenario: OOMKilled</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Container is killed by the kernel OOM killer because it exceeded its memory limit.</p>
@@ -318,8 +366,10 @@ kubectl exec my-app-xyz -- cat /sys/fs/cgroup/memory.current   # cgroup v2 (defa
 # Legacy cgroup v1 nodes only: /sys/fs/cgroup/memory/memory.usage_in_bytes
 kubectl exec my-app-xyz -- cat /proc/meminfo
 
-# 6. Check JVM heap settings (Java apps are common OOM culprits)
-kubectl exec my-app-xyz -- java -XX:+PrintFlagsFinal -version 2>&1 | grep -i heap
+# 6. Check the running JVM's heap flags (Java apps are common OOM culprits).
+#    jcmd asks the live process (PID 1); "java -XX:+PrintFlagsFinal" would
+#    start a new JVM and show only its defaults
+kubectl exec my-app-xyz -- jcmd 1 VM.flags
 
 # 7. Fix: increase memory limit
 kubectl patch deployment my-app -p '{"spec":{"template":{"spec":{"containers":[{"name":"app","resources":{"limits":{"memory":"512Mi"}}}]}}}}'</code></pre>
@@ -327,26 +377,54 @@ kubectl patch deployment my-app -p '{"spec":{"template":{"spec":{"containers":[{
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Memory limit too low for actual usage, memory leak in application, JVM heap exceeds container limit, fork bomb / subprocess spawning.</p>
         <p><strong>Fix:</strong> Increase memory limit to match actual needs, fix memory leak, set JVM -Xmx to 75% of container limit.</p>
-        <p><strong>Prevention:</strong> Load test to determine real memory needs. Set requests = observed P95 usage, limits = 1.5x requests. Use VPA (Vertical Pod Autoscaler) for automatic right-sizing.</p>
+        <p><strong>Prevention:</strong> Load test to determine real memory needs. For memory, set the limit equal to (or close to) the request, based on observed peak usage: memory cannot be throttled, so overcommitting it leads to node-level OOM kills and evictions. Overcommit CPU only. Use VPA (Vertical Pod Autoscaler) for automatic right-sizing.</p>
+    </div>
+
+    <!-- CPU throttling -->
+    <h3 id="scenario-cpu-throttling-slow-but-not-crashing">Scenario: CPU Throttling (Slow, but Not Crashing)</h3>
+
+    <div class="card card-danger">
+        <p><strong>Problem:</strong> p99 latency is high or health checks time out, yet <code>kubectl top</code> shows the pod well under its CPU limit. The CPU limit is enforced by the kernel's CFS quota per 100 ms period: a multi-threaded app can burn its whole quota in the first 20 ms and then sit frozen for the remaining 80 ms. A per-minute average hides that.</p>
+    </div>
+
+    <pre><code># 1. Fraction of CFS periods in which the container was throttled (PromQL).
+#    Above ~25% for a latency-sensitive service is worth acting on
+sum by (namespace, pod, container) (rate(container_cpu_cfs_throttled_periods_total{container!=""}[5m]))
+  / sum by (namespace, pod, container) (rate(container_cpu_cfs_periods_total{container!=""}[5m]))
+
+# 2. CPU use against the request and the limit
+sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="&lt;ns&gt;", container!=""}[5m]))
+kube_pod_container_resource_limits{namespace="&lt;ns&gt;", resource="cpu"}     # kube-state-metrics
+
+# 3. Inside the container (cgroup v2): nr_throttled and throttled_usec grow
+kubectl exec my-app-xyz -- cat /sys/fs/cgroup/cpu.stat
+
+# 4. Check the limit and the thread count the runtime picks (JVM, Go, Node)
+kubectl get pod my-app-xyz -o jsonpath='{.spec.containers[0].resources}'</code></pre>
+
+    <div class="card card-info">
+        <p><strong>Root Causes:</strong> CPU limit too low for bursty or multi-threaded work; runtime sizing thread pools by node cores instead of the limit (older JVMs, Go before 1.25 without automaxprocs).</p>
+        <p><strong>Fix:</strong> Raise the CPU limit, or remove it and rely on requests: requests set each container's CFS weight, so under contention CPU is shared in proportion to requests and an unlimited pod only uses idle CPU. Size thread pools to the limit.</p>
+        <p><strong>Prevention:</strong> Alert on the throttling ratio, not only on CPU usage. Set CPU requests from observed usage. Keep memory limits (memory cannot be throttled; see OOMKilled above).</p>
     </div>
 
     <!-- ============================================================ -->
     <!-- SERVICE & NETWORKING -->
     <!-- ============================================================ -->
 
-    <h2>3. Service & Networking</h2>
+    <h2 id="service-networking">3. Service & Networking</h2>
 
     <!-- Service not routing -->
-    <h3>Scenario: Service Not Routing (Empty Endpoints)</h3>
+    <h3 id="scenario-service-not-routing-empty-endpoints">Scenario: Service Not Routing (Empty Endpoints)</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Service exists but no traffic reaches the pods. Endpoints list is empty.</p>
         <p><strong>What You See:</strong></p>
     </div>
 
-    <pre><code>$ kubectl get endpoints my-service
-NAME         ENDPOINTS   AGE
-my-service   &lt;none&gt;      5m
+    <pre><code>$ kubectl get endpointslice -l kubernetes.io/service-name=my-service
+NAME               ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+my-service-7x2kq   IPv4          &lt;unset&gt;   &lt;unset&gt;     5m
 
 $ curl http://my-service:8080
 # Connection refused or timeout</code></pre>
@@ -378,17 +456,20 @@ curl http://localhost:8080
 # 7. Check if NetworkPolicy is blocking traffic
 kubectl get networkpolicies -n &lt;ns&gt;
 
-# 8. Fix: correct the label mismatch
-kubectl label pod &lt;pod-name&gt; app=my-app --overwrite</code></pre>
+# 8. Fix: correct the label mismatch in the manifest, not on the live pod.
+#    Edit the Service selector or the Deployment's pod template labels
+#    in Git and re-apply. (Relabelling a running pod is temporary: it can
+#    orphan the pod from its ReplicaSet, and the next rollout undoes it.)
+kubectl apply -f service.yaml</code></pre>
 
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Label selector mismatch between Service and Pod, pods not passing readiness probe, pods not in Running state, wrong namespace.</p>
         <p><strong>Fix:</strong> Align labels, fix readiness probe, ensure pods are healthy.</p>
-        <p><strong>Prevention:</strong> Always use the same label in Deployment template and Service selector. Use <code>kubectl get endpoints</code> in your deployment verification.</p>
+        <p><strong>Prevention:</strong> Always use the same label in Deployment template and Service selector. Check <code>kubectl get endpointslice -l kubernetes.io/service-name=&lt;svc&gt;</code> in your deployment verification.</p>
     </div>
 
     <!-- DNS not resolving -->
-    <h3>Scenario: DNS Not Resolving</h3>
+    <h3 id="scenario-dns-not-resolving">Scenario: DNS Not Resolving</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Pods cannot resolve service names or external DNS.</p>
@@ -412,16 +493,21 @@ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
 kubectl get svc -n kube-system kube-dns
 # Should show ClusterIP (usually 10.96.0.10)
 
-# 4. Test DNS from inside a debug pod
-kubectl run dns-test --image=busybox:1.36 --rm -it -- nslookup kubernetes.default
-kubectl run dns-test --image=busybox:1.36 --rm -it -- nslookup my-service.my-namespace.svc.cluster.local
+# 4. Test DNS from inside a debug pod. Use the image from the Kubernetes
+#    DNS debugging guide: busybox's nslookup can mislead with search domains
+kubectl run dns-test --image=registry.k8s.io/e2e-test-images/agnhost:2.39 \
+  --restart=Never --command -- sleep 3600
+kubectl exec dns-test -- nslookup kubernetes.default
+kubectl exec dns-test -- nslookup my-service.my-namespace.svc.cluster.local
+kubectl delete pod dns-test
 
 # 5. Check if the pod's resolv.conf is correct
 kubectl exec my-pod -- cat /etc/resolv.conf
 # Should contain: nameserver &lt;kube-dns-ClusterIP&gt;
 #                 search &lt;namespace&gt;.svc.cluster.local svc.cluster.local cluster.local
 
-# 6. Check if NetworkPolicy blocks DNS (UDP port 53 to kube-system)
+# 6. Check if NetworkPolicy blocks DNS (UDP and TCP port 53 to kube-system;
+#    TCP carries responses over 512 bytes)
 kubectl get networkpolicies -n &lt;ns&gt; -o yaml | grep -A 20 "egress"
 
 # 7. Check CoreDNS ConfigMap for errors
@@ -431,36 +517,81 @@ kubectl get configmap coredns -n kube-system -o yaml
 kubectl rollout restart deployment coredns -n kube-system</code></pre>
 
     <div class="card card-info">
-        <p><strong>Root Causes:</strong> CoreDNS pods crashed or overloaded, NetworkPolicy blocking UDP/53 egress, wrong resolv.conf in pod (dnsPolicy misconfigured), CoreDNS ConfigMap corruption.</p>
+        <p><strong>Root Causes:</strong> CoreDNS pods crashed or overloaded, NetworkPolicy blocking UDP/TCP 53 egress, wrong resolv.conf in pod (dnsPolicy misconfigured), CoreDNS ConfigMap corruption.</p>
         <p><strong>Fix:</strong> Restart CoreDNS, fix NetworkPolicy to allow DNS, check pod dnsPolicy setting.</p>
-        <p><strong>Prevention:</strong> Monitor CoreDNS health and latency. Always allow DNS egress in NetworkPolicies. Use <code>dnsPolicy: ClusterFirst</code> (default).</p>
+        <p><strong>Prevention:</strong> Monitor CoreDNS health and latency. Always allow DNS egress (UDP and TCP 53) in NetworkPolicies. Use <code>dnsPolicy: ClusterFirst</code> (default).</p>
+    </div>
+
+    <h3 id="scenario-slow-or-intermittent-dns">Scenario: Slow or Intermittent DNS</h3>
+    <p>DNS works, but lookups sometimes take 5 seconds or time out, and the app's latency spikes with them. Three common causes:</p>
+    <table>
+        <thead>
+            <tr><th>Cause</th><th>What happens</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>ndots:5</code> in the pod's resolv.conf</td>
+                <td>Any name with fewer than 5 dots is tried with every search domain first. <code>api.example.com</code> becomes up to 4 queries per record type (3 cluster search domains, then the real name), doubled for A and AAAA, before the right answer.</td>
+                <td>Use a fully qualified name with a trailing dot (<code>api.example.com.</code>) for external hosts, or lower ndots per pod: <code>dnsConfig: {options: [{name: ndots, value: "2"}]}</code>.</td>
+            </tr>
+            <tr>
+                <td>conntrack race on UDP</td>
+                <td>glibc sends the A and AAAA queries in parallel from the same socket. Under kube-proxy's DNAT, one can be dropped by a conntrack insert race, and the client waits its 5-second timeout before retrying.</td>
+                <td>NodeLocal DNSCache (below), or <code>options: [{name: single-request-reopen}]</code> for glibc images.</td>
+            </tr>
+            <tr>
+                <td>CoreDNS overloaded</td>
+                <td>Too few replicas for the query rate, often made worse by ndots amplification.</td>
+                <td>Scale CoreDNS (the cluster-proportional-autoscaler add-on), and watch <code>coredns_dns_request_duration_seconds</code> and <code>coredns_forward_requests_total</code>.</td>
+            </tr>
+        </tbody>
+    </table>
+    <pre><code># See the search path and ndots a pod really uses
+kubectl exec my-pod -- cat /etc/resolv.conf
+
+# Time a lookup from the pod (repeat it: intermittent means some take ~5s)
+kubectl exec dns-test -- sh -c 'time nslookup api.example.com'
+
+# CoreDNS p99 latency per server (PromQL)
+histogram_quantile(0.99, sum by (le, server) (rate(coredns_dns_request_duration_seconds_bucket[5m])))</code></pre>
+    <div class="card card-info">
+        <p><strong>NodeLocal DNSCache</strong> runs a DNS cache as a DaemonSet on every node (listening on a link-local address, usually <code>169.254.20.10</code>). Pods query their own node, cache hits never cross the network, and the cache can be set to talk to CoreDNS over TCP, which avoids the UDP conntrack race. Most managed clusters offer it as an add-on. If you run it, NetworkPolicies must also allow egress to the node-local address on port 53.</p>
     </div>
 
     <!-- Ingress 502/503 -->
-    <h3>Scenario: Ingress Returning 502/503</h3>
+    <h3 id="scenario-ingress-returning-502-503">Scenario: Ingress Returning 502/503</h3>
+
+    <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
 
     <div class="card card-danger">
-        <p><strong>Problem:</strong> Ingress controller returns 502 Bad Gateway or 503 Service Unavailable.</p>
+        <p><strong>Problem:</strong> The Ingress controller or Gateway returns 502 Bad Gateway or 503 Service Unavailable. The steps below work for any controller; replace the namespace and labels with your controller's (for example <code>ingress-nginx</code>, <code>envoy-gateway-system</code>, <code>istio-system</code>).</p>
         <p><strong>What You See:</strong></p>
     </div>
 
     <pre><code>$ curl -I https://my-app.example.com
 HTTP/2 502
-server: nginx
+server: nginx          # or envoy, istio-envoy: names the proxy that answered
 
 # Or 503:
-HTTP/2 503
-server: nginx</code></pre>
+HTTP/2 503</code></pre>
 
     <p><strong>Debug Steps:</strong></p>
-    <pre><code># 1. Check ingress controller logs
-kubectl logs -n ingress-nginx -l app.kubernetes.io/name=ingress-nginx --tail=100
+    <pre><code># 1. Check the controller's proxy logs (find its pods first)
+kubectl get pods -n &lt;controller-ns&gt;
+kubectl logs -n &lt;controller-ns&gt; &lt;proxy-pod&gt; --tail=100
 
-# 2. Check the Ingress resource configuration
+# 2a. Ingress: check the resource and its events
 kubectl describe ingress my-ingress -n &lt;ns&gt;
 
+# 2b. Gateway API: check that the Gateway is programmed and the route attached
+kubectl get gateway,httproute -n &lt;ns&gt;
+kubectl get httproute my-route -n &lt;ns&gt; -o jsonpath='{.status.parents[*].conditions}'
+# Need Accepted=True (the Gateway took the route: hostname, namespace and
+# listener match) and ResolvedRefs=True (backend Service and port exist;
+# a cross-namespace backend needs a ReferenceGrant)
+
 # 3. Verify the backend Service has endpoints
-kubectl get endpoints &lt;backend-service&gt; -n &lt;ns&gt;
+kubectl get endpointslice -l kubernetes.io/service-name=&lt;backend-service&gt; -n &lt;ns&gt;
 # If empty -- this is your problem (see "Service not routing" above)
 
 # 4. Check if backend pods are healthy and responding
@@ -475,20 +606,22 @@ kubectl get ingress my-ingress -n &lt;ns&gt; -o yaml | grep -A 5 "backend:"
 kubectl get secret &lt;tls-secret&gt; -n &lt;ns&gt;
 kubectl describe ingress my-ingress | grep -A 3 "TLS"
 
-# 7. Check for annotation issues (wrong proxy settings)
+# 7. Check for annotation issues (controller-specific proxy settings)
 kubectl get ingress my-ingress -o jsonpath='{.metadata.annotations}'
 
-# 8. Check nginx config generated by the controller
-kubectl exec -n ingress-nginx &lt;nginx-pod&gt; -- cat /etc/nginx/nginx.conf | grep -A 10 "my-app"</code></pre>
+# 8. Inspect the config the controller generated, if it lets you:
+#    Envoy-based proxies expose it at the admin endpoint (localhost:19000)
+kubectl port-forward -n &lt;controller-ns&gt; &lt;proxy-pod&gt; 19000:19000
+curl -s localhost:19000/config_dump | grep -A 5 my-app</code></pre>
 
     <div class="card card-info">
         <p><strong>Root Causes:</strong> (502) Backend pods are down or not responding on the expected port. (503) No endpoints for the backend service. TLS termination mismatch. Timeout on slow backends.</p>
         <p><strong>Fix:</strong> Ensure backends are healthy, ports align through the chain (Ingress -> Service -> Pod), and TLS settings are correct.</p>
-        <p><strong>Prevention:</strong> Always configure readiness probes. Set appropriate proxy timeouts via annotations. Monitor ingress error rates.</p>
+        <p><strong>Prevention:</strong> Always configure readiness probes. Set proxy timeouts (HTTPRoute <code>timeouts</code>, or controller annotations). Monitor ingress error rates. A burst of 502s during every rollout points to missing preStop delays (see "Rolling Update Causing Downtime").</p>
     </div>
 
     <!-- Pod can't reach internet -->
-    <h3>Scenario: Pod Cannot Reach the Internet</h3>
+    <h3 id="scenario-pod-cannot-reach-the-internet">Scenario: Pod Cannot Reach the Internet</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Pod cannot make outbound connections to external services.</p>
@@ -510,7 +643,7 @@ kubectl get networkpolicies -n &lt;ns&gt; -o yaml
 # A deny-all egress policy blocks all outbound traffic
 
 # 4. Check if the node itself can reach the internet
-kubectl debug node/&lt;node-name&gt; -it --image=busybox -- wget -qO- --timeout=5 http://1.1.1.1
+kubectl debug node/&lt;node-name&gt; -it --image=busybox:1.38 -- wget -qO- --timeout=5 http://1.1.1.1
 
 # 5. Check NAT gateway / routing (cloud environments)
 # AWS: Check route table for 0.0.0.0/0 -> NAT Gateway
@@ -519,10 +652,17 @@ kubectl debug node/&lt;node-name&gt; -it --image=busybox -- wget -qO- --timeout=
 # 6. Check if there's a proxy configured
 kubectl exec my-pod -- env | grep -i proxy
 
-# 7. Check iptables/SNAT rules on the node
-kubectl debug node/&lt;node-name&gt; -it --image=busybox -- iptables -t nat -L POSTROUTING
+# 7. Check SNAT rules on the node. busybox has no iptables, and reading
+#    them needs root (sysadmin profile). Many nodes now use nftables
+#    (kube-proxy nftables mode is GA since 1.33)
+kubectl debug node/&lt;node-name&gt; -it --profile=sysadmin --image=nicolaka/netshoot:v0.17 -- iptables-save -t nat
+kubectl debug node/&lt;node-name&gt; -it --profile=sysadmin --image=nicolaka/netshoot:v0.17 -- nft list ruleset
 
-# 8. Fix NetworkPolicy: allow egress to external
+# 8. Fix NetworkPolicy: allow DNS, the in-cluster services the app needs,
+#    and HTTPS to the internet. Egress rules are OR-ed: a packet is allowed
+#    if any rule matches. The ipBlock excludes private ranges, so without
+#    the DNS rule the pod cannot reach kube-dns (a 10.x ClusterIP) and you
+#    still get "could not resolve host"
 cat &lt;&lt;EOF | kubectl apply -f -
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -536,6 +676,28 @@ spec:
   policyTypes:
   - Egress
   egress:
+  # 1. DNS to CoreDNS (UDP and TCP)
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  # 2. In-cluster destinations the app calls (example: its database)
+  - to:
+    - podSelector:
+        matchLabels:
+          app: postgres
+    ports:
+    - protocol: TCP
+      port: 5432
+  # 3. Public internet over HTTPS, private ranges excluded
   - to:
     - ipBlock:
         cidr: 0.0.0.0/0
@@ -543,22 +705,25 @@ spec:
         - 10.0.0.0/8
         - 172.16.0.0/12
         - 192.168.0.0/16
+    ports:
+    - protocol: TCP
+      port: 443
 EOF</code></pre>
 
     <div class="card card-info">
         <p><strong>Root Causes:</strong> NetworkPolicy blocking egress, missing NAT gateway in private subnet, DNS not resolving external names, node routing misconfiguration.</p>
         <p><strong>Fix:</strong> Update NetworkPolicy to allow egress, configure NAT gateway, fix DNS resolution.</p>
-        <p><strong>Prevention:</strong> Always allow DNS (port 53) in egress policies. Document which pods need external access. Test connectivity in staging before production.</p>
+        <p><strong>Prevention:</strong> Always allow DNS (UDP and TCP 53 to kube-dns) in egress policies. Document which pods need external access. Test connectivity in staging before production.</p>
     </div>
 
     <!-- ============================================================ -->
     <!-- NODE ISSUES -->
     <!-- ============================================================ -->
 
-    <h2>4. Node Issues</h2>
+    <h2 id="node-issues">4. Node Issues</h2>
 
     <!-- Node NotReady -->
-    <h3>Scenario: Node NotReady</h3>
+    <h3 id="scenario-node-notready">Scenario: Node NotReady</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> A node transitions to NotReady state. Pods on it become unreachable.</p>
@@ -567,35 +732,43 @@ EOF</code></pre>
 
     <pre><code>$ kubectl get nodes
 NAME       STATUS     ROLES    AGE   VERSION
-worker-1   NotReady   &lt;none&gt;   30d   v1.28.2
-worker-2   Ready      &lt;none&gt;   30d   v1.28.2</code></pre>
+worker-1   NotReady   &lt;none&gt;   30d   v1.37.4
+worker-2   Ready      &lt;none&gt;   30d   v1.37.4</code></pre>
 
     <p><strong>Debug Steps:</strong></p>
     <pre><code># 1. Check node conditions (tells you WHY it's NotReady)
 kubectl describe node worker-1 | grep -A 20 "Conditions:"
 # Look for: MemoryPressure, DiskPressure, PIDPressure, NetworkUnavailable
 
-# 2. Check kubelet status on the node (requires SSH or debug pod)
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host systemctl status kubelet
+# A debug pod needs a working kubelet on that node, so on a NotReady node
+# it usually never starts. Get a shell another way: SSH, AWS SSM Session
+# Manager (aws ssm start-session --target &lt;instance-id&gt;), or the cloud
+# serial console. Then run the commands after "chroot /host" directly.
+# kubectl debug node/... works for a node that is Ready but unhealthy.
+
+# 2. Check kubelet status on the node
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host systemctl status kubelet
 
 # 3. Check kubelet logs
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host journalctl -u kubelet --tail=50
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host journalctl -u kubelet -n 50 --no-pager
 
 # 4. Check container runtime status
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host systemctl status containerd
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host systemctl status containerd
 
 # 5. Check disk space
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host df -h
-# / filesystem > 85% triggers DiskPressure
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host df -h
+# DiskPressure (default hard eviction thresholds): nodefs.available &lt; 10%
+# (about 90% used), imagefs.available &lt; 15%, or nodefs.inodesFree &lt; 5%.
+# Image garbage collection starts earlier, at 85% disk use
 
 # 6. Check if certificates expired
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout -dates
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout -dates
 
 # 7. Check if the node can reach the API server
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host curl -k https://&lt;api-server&gt;:6443/healthz
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host curl -k https://&lt;api-server&gt;:6443/healthz
 
 # 8. Check for OOM on the node
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host dmesg | grep -i "oom\|killed"
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host dmesg | grep -i "oom\|killed"
 
 # 9. What happens to pods on NotReady node:
 kubectl get pods -o wide --field-selector spec.nodeName=worker-1
@@ -604,11 +777,13 @@ kubectl get pods -o wide --field-selector spec.nodeName=worker-1
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Kubelet crashed or can't start, container runtime (containerd) down, disk full, certificate expired, network partition (node can't reach API server), kernel panic.</p>
         <p><strong>Fix:</strong> Restart kubelet, clean up disk space, renew certificates, fix network connectivity.</p>
-        <p><strong>Prevention:</strong> Monitor node health metrics. Set up alerts for disk usage > 80%. Use cluster autoscaler to replace unhealthy nodes. Configure automatic certificate rotation.</p>
+        <p><strong>Prevention:</strong> Monitor node health metrics. Set up alerts for disk usage > 80%. Replace unhealthy nodes automatically (managed node group health repair, or Karpenter node repair).</p>
+        <p><strong>See also:</strong> <a href="cluster-lifecycle.html#node-lifecycle">node replacement and upgrades</a>, and the <a href="../infrastructure/linux-performance.html#the-60-second-checklist">60-second Linux checklist</a> for when you are on the node.</p>
+        <p><strong>Note:</strong> When a node goes NotReady, pods are evicted after 5 minutes by default (the default <code>tolerationSeconds: 300</code> for the <code>node.kubernetes.io/not-ready</code> and <code>unreachable</code> taints). Configure automatic certificate rotation.</p>
     </div>
 
     <!-- Disk Pressure -->
-    <h3>Scenario: Node Disk Pressure Evictions</h3>
+    <h3 id="scenario-node-disk-pressure-evictions">Scenario: Node Disk Pressure Evictions</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Node starts evicting pods due to disk pressure. Workloads disappear unexpectedly.</p>
@@ -624,23 +799,23 @@ LAST SEEN   TYPE      REASON    OBJECT        MESSAGE
 
     <p><strong>Debug Steps:</strong></p>
     <pre><code># 1. Check disk usage on the node
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host df -h
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host df -h
 
 # 2. Find what's consuming disk space
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host du -sh /var/lib/containerd/*
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host du -sh /var/log/*
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host du -sh /var/lib/containerd/*
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host du -sh /var/log/*
 
 # 3. Check for large container logs
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host find /var/log/pods -size +100M
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host find /var/log/pods -size +100M
 
 # 4. Check for unused images consuming space
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host crictl images | sort -k 4 -h
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host crictl images | sort -k 4 -h
 
 # 5. Clean up unused images
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host crictl rmi --prune
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host crictl rmi --prune
 
 # 6. Check kubelet garbage collection settings
-kubectl debug node/worker-1 -it --image=busybox -- chroot /host cat /var/lib/kubelet/config.yaml | grep -A 5 "eviction"
+kubectl debug node/worker-1 -it --profile=sysadmin --image=busybox:1.38 -- chroot /host cat /var/lib/kubelet/config.yaml | grep -A 5 "eviction"
 
 # 7. Check which pods were evicted and why
 kubectl get pods -A --field-selector status.phase=Failed -o json | \
@@ -653,17 +828,17 @@ kubectl get pods -A --field-selector status.phase=Failed | grep Evicted | \
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Container logs growing unbounded, unused container images, emptyDir volumes filling up, application writing large temp files.</p>
         <p><strong>Fix:</strong> Implement log rotation, prune images, set emptyDir sizeLimit, increase node disk size.</p>
-        <p><strong>Prevention:</strong> Configure container log max-size in containerd config. Set <code>ephemeral-storage</code> limits on pods. Use emptyDir with sizeLimit. Monitor disk usage with alerts at 70%.</p>
+        <p><strong>Prevention:</strong> Tune kubelet log rotation: with CRI runtimes the kubelet rotates container logs (<code>containerLogMaxSize</code>, default 10Mi; <code>containerLogMaxFiles</code>, default 5 in the kubelet config file). Set <code>ephemeral-storage</code> limits on pods. Use emptyDir with sizeLimit. Monitor disk usage with alerts at 70%.</p>
     </div>
 
     <!-- ============================================================ -->
     <!-- DEPLOYMENT ISSUES -->
     <!-- ============================================================ -->
 
-    <h2>5. Deployment Issues</h2>
+    <h2 id="deployment-issues">5. Deployment Issues</h2>
 
     <!-- Rollout Stuck -->
-    <h3>Scenario: Rollout Stuck</h3>
+    <h3 id="scenario-rollout-stuck">Scenario: Rollout Stuck</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Deployment rollout started but never completes. Old pods keep running alongside new failing pods.</p>
@@ -713,13 +888,13 @@ kubectl rollout status deployment/my-app
 kubectl get pods -l app=my-app</code></pre>
 
     <div class="card card-info">
-        <p><strong>Root Causes:</strong> New image has a bug (crashes on start), missing ConfigMap/Secret for new version, resource quota exhausted (can't create new pods), PDB blocking old pod termination.</p>
+        <p><strong>Root Causes:</strong> New image has a bug (crashes on start), missing ConfigMap/Secret for new version, resource quota exhausted (can't create new pods), <code>maxUnavailable: 0</code> with no room for the surge pod (it stays Pending: check <code>kubectl get pods</code> and the FailedScheduling event). PodDisruptionBudgets do <strong>not</strong> stall rollouts: the Deployment controller deletes old pods directly, and PDBs apply only to evictions (node drains, the eviction API).</p>
         <p><strong>Fix:</strong> Rollback, fix the new image, then redeploy. Adjust resource quotas if needed.</p>
         <p><strong>Prevention:</strong> Use canary deployments. Set <code>progressDeadlineSeconds</code> appropriately. Implement automated rollback on failed health checks. Always test in staging first.</p>
     </div>
 
     <!-- Rolling update causing downtime -->
-    <h3>Scenario: Rolling Update Causing Downtime</h3>
+    <h3 id="scenario-rolling-update-causing-downtime">Scenario: Rolling Update Causing Downtime</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> During rolling update, requests are failing even though the deployment eventually succeeds.</p>
@@ -736,7 +911,9 @@ kubectl get deployment my-app -o jsonpath='{.spec.template.spec.containers[0].re
 
 # 2. Check deployment strategy settings
 kubectl get deployment my-app -o yaml | grep -A 10 "strategy:"
-# maxUnavailable: 0 means no downtime (always keep all old pods until new ones are ready)
+# maxUnavailable: 0 keeps full capacity during the rollout (old pods stay
+#   until new ones are Ready). It does not by itself prevent errors: you
+#   also need readiness probes, a preStop delay and SIGTERM handling
 # maxSurge: 1 means one extra pod during rollout
 
 # 3. Check if there's a preStop hook for graceful shutdown
@@ -753,11 +930,15 @@ kubectl patch deployment my-app --type=json -p='[
     "periodSeconds":5
   }},
   {"op":"add","path":"/spec/template/spec/containers/0/lifecycle","value":{
-    "preStop":{"exec":{"command":["sleep","5"]}}
+    "preStop":{"sleep":{"seconds":5}}
   }}
 ]'
 
-# 6. Fix: Set zero-downtime strategy
+# The native sleep action needs no sleep binary in the image (distroless
+# works). The kubelet sends SIGTERM only after preStop finishes, so the
+# pod keeps serving while endpoint removal reaches every node and proxy.
+
+# 6. Fix: keep full capacity during the rollout
 kubectl patch deployment my-app -p '{
   "spec":{"strategy":{"rollingUpdate":{"maxUnavailable":0,"maxSurge":1}}}
 }'
@@ -769,17 +950,17 @@ kubectl rollout restart deployment/my-app
     <div class="card card-info">
         <p><strong>Root Causes:</strong> Missing readiness probe (traffic sent to unready pods), no preStop hook (in-flight requests dropped during termination), maxUnavailable > 0 reducing capacity during rollout.</p>
         <p><strong>Fix:</strong> Add readiness probe, add preStop sleep (5s), set maxUnavailable: 0, handle SIGTERM gracefully in application.</p>
-        <p><strong>Prevention:</strong> Always configure readiness probes. Use preStop hooks with sleep to allow load balancer deregistration. Set maxUnavailable: 0 for zero-downtime. Use PodDisruptionBudgets.</p>
+        <p><strong>Prevention:</strong> Always configure readiness probes. Use preStop hooks with sleep to allow load balancer deregistration. Set maxUnavailable: 0 to keep capacity during rollouts. Keep <code>terminationGracePeriodSeconds</code> longer than the preStop delay plus the app's drain time (both count against it). PodDisruptionBudgets protect against node drains, not rollouts.</p>
     </div>
 
     <!-- ============================================================ -->
     <!-- STORAGE ISSUES -->
     <!-- ============================================================ -->
 
-    <h2>6. Storage Issues</h2>
+    <h2 id="storage-issues">6. Storage Issues</h2>
 
     <!-- PVC Stuck Pending -->
-    <h3>Scenario: PVC Stuck in Pending</h3>
+    <h3 id="scenario-pvc-stuck-in-pending">Scenario: PVC Stuck in Pending</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> PersistentVolumeClaim stays in Pending state. Pods depending on it cannot start.</p>
@@ -834,7 +1015,7 @@ kubectl get pv --sort-by=.spec.capacity.storage
     </div>
 
     <!-- Volume Mount Permission Denied -->
-    <h3>Scenario: Volume Mount Permission Denied</h3>
+    <h3 id="scenario-volume-mount-permission-denied">Scenario: Volume Mount Permission Denied</h3>
 
     <div class="card card-danger">
         <p><strong>Problem:</strong> Container starts but cannot read or write to its mounted volume.</p>
@@ -874,8 +1055,8 @@ spec:
 spec:
   initContainers:
   - name: fix-permissions
-    image: busybox
-    command: ["sh", "-c", "chown -R 1000:1000 /data && chmod 755 /data"]
+    image: busybox:1.38
+    command: ["sh", "-c", "chown -R 1000:1000 /data &amp;&amp; chmod 755 /data"]
     volumeMounts:
     - name: data
       mountPath: /data
@@ -895,12 +1076,12 @@ kubectl get pod my-app -o jsonpath='{.spec.containers[0].securityContext.readOnl
     <!-- YAML COMMON MISTAKES -->
     <!-- ============================================================ -->
 
-    <h2>7. YAML Common Mistakes</h2>
+    <h2 id="yaml-common-mistakes">7. YAML Common Mistakes</h2>
 
     <p>These are the most frequent YAML errors that cause debugging nightmares. Each shows the WRONG version and the CORRECT version.</p>
 
     <!-- Mistake 1: Label Selector Mismatch -->
-    <h3>Mistake 1: Label Selector Mismatch</h3>
+    <h3 id="mistake-1-label-selector-mismatch">Mistake 1: Label Selector Mismatch</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Service selector doesn't match pod labels -- endpoints will be empty</p>
@@ -958,7 +1139,7 @@ spec:
         app: my-app    # Must match Service selector AND Deployment selector</code></pre>
 
     <!-- Mistake 2: Wrong apiVersion -->
-    <h3>Mistake 2: Wrong apiVersion</h3>
+    <h3 id="mistake-2-wrong-apiversion">Mistake 2: Wrong apiVersion</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Using deprecated or non-existent apiVersion</p>
@@ -996,7 +1177,7 @@ kind: CronJob
 # HPA:                                  autoscaling/v2</code></pre>
 
     <!-- Mistake 3: Resource Units -->
-    <h3>Mistake 3: Resource Units (Mi vs M)</h3>
+    <h3 id="mistake-3-resource-units-mi-vs-m">Mistake 3: Resource Units (Mi vs M)</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Using "M" (megabytes, base-10) instead of "Mi" (mebibytes, base-2). Or bare numbers for CPU.</p>
@@ -1026,7 +1207,7 @@ kind: CronJob
 # CPU units: "100m" = 0.1 core, "1" or "1000m" = 1 core</code></pre>
 
     <!-- Mistake 4: Port Confusion -->
-    <h3>Mistake 4: Port Confusion (targetPort vs port vs containerPort)</h3>
+    <h3 id="mistake-4-port-confusion-targetport-vs-port-vs-containerport">Mistake 4: Port Confusion (targetPort vs port vs containerPort)</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Misunderstanding the port chain leads to "connection refused"</p>
@@ -1078,7 +1259,7 @@ spec:
 # containerPort: what the app actually listens on (must equal targetPort)</code></pre>
 
     <!-- Mistake 5: Missing Readiness Probe -->
-    <h3>Mistake 5: Missing Readiness Probe Causing Downtime</h3>
+    <h3 id="mistake-5-missing-readiness-probe-causing-downtime">Mistake 5: Missing Readiness Probe Causing Downtime</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> No readiness probe -- pod receives traffic immediately, even during startup</p>
@@ -1129,7 +1310,7 @@ spec:
           periodSeconds: 10</code></pre>
 
     <!-- Mistake 6: Volume Mount Without Volume -->
-    <h3>Mistake 6: Volume Mount Without Volume Definition</h3>
+    <h3 id="mistake-6-volume-mount-without-volume-definition">Mistake 6: Volume Mount Without Volume Definition</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> volumeMount references a volume name that doesn't exist in spec.volumes</p>
@@ -1177,7 +1358,7 @@ spec:
       claimName: my-data-pvc</code></pre>
 
     <!-- Mistake 7: Secret Data Not Base64 -->
-    <h3>Mistake 7: Secret data Not Base64 (Use stringData)</h3>
+    <h3 id="mistake-7-secret-data-not-base64-use-stringdata">Mistake 7: Secret data Not Base64 (Use stringData)</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Putting plaintext in the "data" field (requires base64)</p>
@@ -1220,7 +1401,7 @@ data:
   password: c3VwM3ItczNjcmV0   # echo -n "sup3r-s3cret" | base64</code></pre>
 
     <!-- Mistake 8: Indentation Error -->
-    <h3>Mistake 8: Indentation Error</h3>
+    <h3 id="mistake-8-indentation-error">Mistake 8: Indentation Error</h3>
 
     <div class="card card-danger">
         <p><strong>WRONG:</strong> Incorrect YAML indentation -- containers under wrong parent</p>
@@ -1281,9 +1462,9 @@ spec:
     <!-- DEBUG FLOWCHARTS -->
     <!-- ============================================================ -->
 
-    <h2>8. Debug Flowcharts</h2>
+    <h2 id="debug-flowcharts">8. Debug Flowcharts</h2>
 
-    <h3>Flowchart: Pod Not Starting</h3>
+    <h3 id="flowchart-pod-not-starting">Flowchart: Pod Not Starting</h3>
 
     <div class="diagram">
         <div class="diagram-label">Pod Not Starting -- Decision Tree</div>
@@ -1324,7 +1505,7 @@ spec:
         </pre>
     </div>
 
-    <h3>Flowchart: Service Not Reachable</h3>
+    <h3 id="flowchart-service-not-reachable">Flowchart: Service Not Reachable</h3>
 
     <div class="diagram">
         <div class="diagram-label">Service Not Reachable -- Decision Tree</div>
@@ -1336,7 +1517,7 @@ spec:
                                    │
                                    ▼
                      ┌────────────────────────────┐
-                     │ kubectl get endpoints &lt;svc&gt;│
+                     │ get endpointslice for svc  │
                      └─────────────┬──────────────┘
                                    │
                     ┌──────────────┴──────────────┐
@@ -1376,46 +1557,46 @@ spec:
     <!-- INTERVIEW SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2>9. Interview Scenarios</h2>
+    <h2 id="interview-scenarios">9. Interview Scenarios</h2>
 
-    <div class="card">
-        <p><strong>Q1: Walk me through how you debug a CrashLoopBackOff.</strong></p>
-        <p><strong>A:</strong> (1) <code>kubectl logs &lt;pod&gt; --previous</code> to see the last crash output. (2) <code>kubectl describe pod</code> to check exit code -- 137 means OOM, 1 means app error, 139 means segfault. (3) Check if ConfigMaps/Secrets are mounted correctly. (4) Check resource limits. (5) If the pod crashes too fast to debug, override the command with <code>sleep 3600</code> and exec in to investigate the filesystem and environment.</p>
+    <div class="qa">
+        <div class="q">Q1: Walk me through how you debug a CrashLoopBackOff.</div>
+        <div class="a"><p>(1) <code>kubectl logs &lt;pod&gt; --previous</code> to see the last crash output. (2) <code>kubectl describe pod</code> to check the exit code: 1 means app error, 139 segfault, 143 SIGTERM, and 137 SIGKILL from any cause (OOM killer, failed liveness probe, expired grace period). Confirm OOM with <code>lastState.terminated.reason: OOMKilled</code>. (3) Check if ConfigMaps/Secrets are mounted correctly. (4) Check resource limits. (5) If the pod crashes too fast to debug, make a copy with the command replaced: <code>kubectl debug &lt;pod&gt; -it --copy-to=&lt;pod&gt;-debug --container=&lt;name&gt; -- sh</code>, then inspect the filesystem and environment.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q2: It's 2 AM and you get paged for a production outage. All pods are returning 503. What do you do?</strong></p>
-        <p><strong>A:</strong> (1) <code>kubectl get pods -o wide</code> -- are pods running? (2) <code>kubectl get endpoints &lt;svc&gt;</code> -- does the Service have backends? (3) If endpoints empty, check readiness probes: <code>kubectl describe pod</code>. (4) If pods are crashing, check logs for the root cause. (5) If it was a recent deployment, <code>kubectl rollout undo deployment/&lt;name&gt;</code> to restore immediately while investigating. (6) Check events: <code>kubectl get events --sort-by='.lastTimestamp'</code> for cluster-level issues. (7) Check nodes: <code>kubectl get nodes</code> -- if all NotReady, it's a cluster-level issue (API server, etcd, networking).</p>
+    <div class="qa">
+        <div class="q">Q2: It's 2 AM and you get paged for a production outage. All pods are returning 503. What do you do?</div>
+        <div class="a"><p>(1) <code>kubectl get pods -o wide</code> -- are pods running? (2) <code>kubectl get endpointslice -l kubernetes.io/service-name=&lt;svc&gt;</code> -- does the Service have backends? (3) If endpoints empty, check readiness probes: <code>kubectl describe pod</code>. (4) If pods are crashing, check logs for the root cause. (5) If it was a recent deployment, <code>kubectl rollout undo deployment/&lt;name&gt;</code> to restore immediately while investigating. (6) Check events: <code>kubectl get events --sort-by='.lastTimestamp'</code> for cluster-level issues. (7) Check nodes: <code>kubectl get nodes</code> -- if all NotReady, it's a cluster-level issue (API server, etcd, networking).</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q3: A team reports their application is slow. Other pods on the same node are also slow. How do you diagnose the "noisy neighbor" problem?</strong></p>
-        <p><strong>A:</strong> (1) <code>kubectl top pods --sort-by=cpu</code> on the affected node to find the resource hog. (2) <code>kubectl top nodes</code> to confirm the node is overloaded. (3) Check if the noisy pod has resource limits: <code>kubectl describe pod &lt;noisy-pod&gt; | grep -A 3 Limits</code>. If no limits, it can consume unbounded resources. (4) Fix: add resource limits to the noisy pod. (5) Prevent: use LimitRange to enforce defaults, ResourceQuota per namespace, and pod priority/preemption for critical workloads.</p>
+    <div class="qa">
+        <div class="q">Q3: A team reports their application is slow. Other pods on the same node are also slow. How do you diagnose the "noisy neighbor" problem?</div>
+        <div class="a"><p>(1) <code>kubectl top nodes</code> to confirm the node is saturated. (2) List what runs there: <code>kubectl get pods -A -o wide --field-selector spec.nodeName=&lt;node&gt;</code> (<code>kubectl top pods</code> cannot filter by node, so compare these pods' usage). (3) Compare usage with requests: a pod using far more than it requested is the likely neighbour. Requests set each container's CPU weight, so under contention CPU is shared by requests, and BestEffort pods (no requests) lose first. (4) Check throttling on the victims (<code>container_cpu_cfs_throttled_periods_total</code>): slowness may be their own CPU limit, not the neighbour. (5) Remember resources Kubernetes does not isolate well: disk I/O, network bandwidth and memory bandwidth (<code>node_disk_io_time_seconds_total</code>, iostat on the node). Fix: right-size requests, set memory limits, move the heavy pod with anti-affinity or a dedicated node pool. Prevent: LimitRange defaults, ResourceQuota per namespace, and Guaranteed QoS plus priority for critical workloads.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q4: A deployment rollout broke production. New version has a bug. What's your response?</strong></p>
-        <p><strong>A:</strong> (1) Immediate: <code>kubectl rollout undo deployment/my-app</code> -- this rolls back to the previous working version in seconds. (2) Verify: <code>kubectl rollout status deployment/my-app</code> and monitor error rates. (3) Investigate: <code>kubectl rollout history deployment/my-app</code> to see what changed, then check logs from the failed pods. (4) Prevent recurrence: add automated canary testing, use progressive delivery (Argo Rollouts), require integration tests before deploy, set <code>progressDeadlineSeconds</code> lower for faster failure detection.</p>
+    <div class="qa">
+        <div class="q">Q4: A deployment rollout broke production. New version has a bug. What's your response?</div>
+        <div class="a"><p>(1) Immediate: <code>kubectl rollout undo deployment/my-app</code> -- this rolls back to the previous working version in seconds. (2) Verify: <code>kubectl rollout status deployment/my-app</code> and monitor error rates. (3) Investigate: <code>kubectl rollout history deployment/my-app</code> to see what changed, then check logs from the failed pods. (4) Prevent recurrence: add automated canary testing, use progressive delivery (Argo Rollouts), require integration tests before deploy, set <code>progressDeadlineSeconds</code> lower for faster failure detection. See <a href="progressive-delivery.html">Progressive Delivery</a>.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q5: A pod can't connect to an external API. How do you troubleshoot?</strong></p>
-        <p><strong>A:</strong> (1) Exec into the pod: <code>kubectl exec -it &lt;pod&gt; -- nslookup api.example.com</code> -- test DNS. (2) If DNS fails, check CoreDNS pods and NetworkPolicy egress rules for port 53. (3) If DNS works but connection fails: <code>kubectl exec &lt;pod&gt; -- curl -v https://api.example.com</code>. (4) Check NetworkPolicy egress rules -- a deny-all blocks outbound. (5) Check if NAT gateway exists (private subnets need it). (6) Check security groups/firewall rules on the node level.</p>
+    <div class="qa">
+        <div class="q">Q5: A pod can't connect to an external API. How do you troubleshoot?</div>
+        <div class="a"><p>(1) Exec into the pod: <code>kubectl exec -it &lt;pod&gt; -- nslookup api.example.com</code> -- test DNS. (2) If DNS fails, check CoreDNS pods and NetworkPolicy egress rules for UDP and TCP 53 to kube-dns. (3) If DNS works but connection fails: <code>kubectl exec &lt;pod&gt; -- curl -v https://api.example.com</code>. (4) Check NetworkPolicy egress rules -- a deny-all blocks outbound. (5) Check if NAT gateway exists (private subnets need it). (6) Check security groups/firewall rules on the node level.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q6: How do you debug a Service that intermittently fails (sometimes works, sometimes 502)?</strong></p>
-        <p><strong>A:</strong> Intermittent failures usually mean some backends are unhealthy: (1) <code>kubectl get endpoints &lt;svc&gt;</code> -- check if pod IPs are appearing and disappearing. (2) Check readiness probes -- a flapping probe causes the pod to be added/removed from endpoints. (3) <code>kubectl logs &lt;pod&gt;</code> on each backend during failures. (4) Check resource pressure: <code>kubectl top pods</code> -- if pods are near their CPU/memory limits, they may become unresponsive under load. (5) Check for connection draining issues during deployments (missing preStop hook).</p>
+    <div class="qa">
+        <div class="q">Q6: How do you debug a Service that intermittently fails (sometimes works, sometimes 502)?</div>
+        <div class="a"><p>Intermittent failures usually mean some backends are unhealthy: (1) <code>kubectl get endpointslice -l kubernetes.io/service-name=&lt;svc&gt; -w</code> -- watch whether pod IPs appear and disappear. (2) Check readiness probes -- a flapping probe causes the pod to be added/removed from endpoints. (3) <code>kubectl logs &lt;pod&gt;</code> on each backend during failures. (4) Check resource pressure: <code>kubectl top pods</code> -- if pods are near their CPU/memory limits, they may become unresponsive under load. (5) Check for connection draining issues during deployments (missing preStop hook). (6) If it fails about 1 in N requests, test each pod directly: one bad pod behind round-robin gives exactly that pattern.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q7: Your cluster is running out of resources. Pods are Pending. What do you do?</strong></p>
-        <p><strong>A:</strong> (1) <code>kubectl describe nodes | grep -A 5 "Allocated resources"</code> to see current utilization. (2) <code>kubectl get pods -A --sort-by='.spec.containers[0].resources.requests.cpu'</code> to find resource hogs. (3) Check for over-provisioned pods (requests much higher than actual usage via <code>kubectl top</code>). (4) Short term: scale cluster or delete non-critical workloads. (5) Long term: implement VPA for right-sizing, HPA for dynamic scaling, cluster autoscaler for automatic node provisioning, and ResourceQuotas per namespace.</p>
+    <div class="qa">
+        <div class="q">Q7: Your cluster is running out of resources. Pods are Pending. What do you do?</div>
+        <div class="a"><p>(1) <code>kubectl describe nodes | grep -A 5 "Allocated resources"</code> to see current utilization. (2) <code>kubectl get pods -A --sort-by='.spec.containers[0].resources.requests.cpu'</code> to find resource hogs. (3) Check for over-provisioned pods (requests much higher than actual usage via <code>kubectl top</code>). (4) Short term: scale cluster or delete non-critical workloads. (5) Long term: implement VPA for right-sizing, HPA for dynamic scaling, node autoscaling (Cluster Autoscaler or Karpenter) for automatic node provisioning, and ResourceQuotas per namespace.</p></div>
     </div>
 
-    <div class="card">
-        <p><strong>Q8: A PVC is stuck in Pending and blocking application deployment. Debug it.</strong></p>
-        <p><strong>A:</strong> (1) <code>kubectl describe pvc &lt;name&gt;</code> -- read the Events section for the exact error. (2) Check if the StorageClass exists: <code>kubectl get sc</code>. (3) Check if the CSI driver pods are running: <code>kubectl get pods -n kube-system | grep csi</code>. (4) If "WaitForFirstConsumer" -- the PVC only binds after a pod using it is scheduled, so check if the pod is Pending too. (5) Check zone constraints -- EBS volumes are zone-specific, so the PV zone must match the node zone. (6) Check cloud quotas (e.g., max EBS volumes per instance).</p>
+    <div class="qa">
+        <div class="q">Q8: A PVC is stuck in Pending and blocking application deployment. Debug it.</div>
+        <div class="a"><p>(1) <code>kubectl describe pvc &lt;name&gt;</code> -- read the Events section for the exact error. (2) Check if the StorageClass exists: <code>kubectl get sc</code>. (3) Check if the CSI driver pods are running: <code>kubectl get pods -n kube-system | grep csi</code>. (4) If "WaitForFirstConsumer" -- the PVC only binds after a pod using it is scheduled, so check if the pod is Pending too. (5) Check zone constraints -- EBS volumes are zone-specific, so the PV zone must match the node zone. (6) Check cloud quotas (e.g., max EBS volumes per instance).</p></div>
     </div>
 
 </div>

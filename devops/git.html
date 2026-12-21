@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Git - DevOps/SRE Reference</title>
+    <meta name="description" content="Git reference: internals, branching strategies, merge vs rebase, conflicts, undo commands, hooks, PR governance, secure CI workflows and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/git.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Git">
+    <meta property="og:description" content="Git reference: internals, branching strategies, merge vs rebase, conflicts, undo commands, hooks, PR governance, secure CI workflows and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/git.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,30 +23,30 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../index.html">DevOps</a> &gt; Git
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Git</span></nav>
 
         <h1>Git</h1>
         <p class="subtitle">Distributed version control - branching strategies, workflows, advanced operations, and CI/CD integration</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Git 2.56 · Husky 9.1 · actions/checkout v7</p>
 
         <!-- ============================================ -->
         <!-- 1. Git Basics -->
         <!-- ============================================ -->
-        <h2>1. Git Basics</h2>
+        <h2 id="git-basics">1. Git Basics</h2>
 
         <div class="card card-info">
-            <h4>What is Git?</h4>
+            <h3 id="what-is-git" class="heading-sm">What is Git?</h3>
             <p>Git is a <strong>distributed version control system</strong> that tracks changes in source code. Every developer has a full copy of the repository history, enabling offline work and fast operations.</p>
         </div>
 
-        <h3>Essential Commands</h3>
+        <h3 id="essential-commands">Essential Commands</h3>
 
         <div class="grid-2">
             <div class="card">
                 <h4>Repository Setup</h4>
-                <div class="cmd">git init</div>
-                <p>Initialize a new Git repository in the current directory.</p>
+                <div class="cmd">git init -b main</div>
+                <p>Initialize a new Git repository with <code>main</code> as the first branch. Plain <code>git init</code> still names it <code>master</code> unless you set the default once (the name changes to <code>main</code> only in Git 3.0; <code>master</code> appears on this page only where Git itself prints it):</p>
+                <div class="cmd">git config --global init.defaultBranch main</div>
                 <div class="cmd">git clone https://github.com/user/repo.git</div>
                 <p>Clone an existing remote repository locally.</p>
             </div>
@@ -65,13 +74,15 @@
                 <div class="cmd">git push origin main</div>
                 <p>Push commits to remote repository.</p>
                 <div class="cmd">git pull origin main</div>
-                <p>Fetch and merge remote changes (fetch + merge).</p>
+                <p>Fetch and integrate remote changes. Since Git 2.33.1, pulling into a branch that has diverged fails with "Need to specify how to reconcile divergent branches" until you choose a mode once:</p>
+                <div class="cmd">git config --global pull.rebase true</div>
+                <p>(or <code>pull.ff only</code> to refuse anything but a fast-forward).</p>
                 <div class="cmd">git fetch origin</div>
                 <p>Download remote changes without merging.</p>
             </div>
         </div>
 
-        <h3>Working Tree / Staging / Repository Model</h3>
+        <h3 id="working-tree-staging-repository-model">Working Tree / Staging / Repository Model</h3>
 
         <div class="diagram">
             <div class="diagram-label">Git Three-Tree Architecture</div>
@@ -96,19 +107,51 @@ File States:
 </pre>
         </div>
 
+        <h3 id="how-git-stores-data-objects-refs-and-head">How Git Stores Data: Objects, Refs and HEAD</h3>
+
+        <p>Git is a content-addressed store. Every object is named by the hash of its content (SHA-1 by default; SHA-256 repositories exist but are not yet the default), so the same content always gets the same ID.</p>
+
+        <table>
+            <tr><th>Object</th><th>Holds</th><th>Inspect with</th></tr>
+            <tr><td><strong>blob</strong></td><td>The contents of one file (no name, no permissions)</td><td><code>git cat-file -p HEAD:README.md</code></td></tr>
+            <tr><td><strong>tree</strong></td><td>A directory: names, modes and the blob or tree ID of each entry</td><td><code>git cat-file -p 'HEAD^{tree}'</code></td></tr>
+            <tr><td><strong>commit</strong></td><td>One root tree, parent commit(s), author, committer, message</td><td><code>git cat-file -p HEAD</code></td></tr>
+            <tr><td><strong>tag</strong> (annotated)</td><td>A pointer to an object plus tagger, date, message and optional signature</td><td><code>git cat-file -p v1.2.0</code></td></tr>
+        </table>
+
+        <div class="diagram">
+            <div class="diagram-label">Refs point to commits; HEAD points to a ref</div>
+<pre>
+HEAD --> refs/heads/main --> commit c3 --> tree --> blobs (file contents)
+                                |
+                                v parent
+                             commit c2 --> tree --> ...
+
+refs/heads/*    = local branches (a file holding one commit ID)
+refs/remotes/*  = remote-tracking branches (origin/main)
+refs/tags/*     = tags
+
+Detached HEAD: HEAD holds a commit ID directly (git switch --detach c2,
+or checking out a tag). New commits there belong to no branch and are
+lost to gc unless you create one: git switch -c rescue-work
+</pre>
+        </div>
+
+        <p>This is why branches are cheap (a branch is a tiny file holding one commit ID), why rebasing creates new commits (a changed parent changes the hash), and why the reflog can recover "lost" work (the objects stay until garbage collection prunes them).</p>
+
         <!-- ============================================ -->
         <!-- 2. Branching -->
         <!-- ============================================ -->
-        <h2>2. Branching</h2>
+        <h2 id="branching">2. Branching</h2>
 
         <div class="card">
-            <h4>Branch Operations</h4>
+            <h3 id="branch-operations" class="heading-sm">Branch Operations</h3>
             <p>Branches are lightweight pointers to commits. They enable parallel development without affecting the main codebase.</p>
         </div>
 
         <div class="grid-2">
             <div class="card">
-                <h4>Creating & Switching</h4>
+                <h3 id="creating-switching" class="heading-sm">Creating & Switching</h3>
                 <div class="cmd">git branch feature/login</div>
                 <p>Create a new branch.</p>
                 <div class="cmd">git switch feature/login</div>
@@ -117,7 +160,7 @@ File States:
                 <p>Create and switch in one command.</p>
             </div>
             <div class="card">
-                <h4>Merging & Deleting</h4>
+                <h3 id="merging-deleting" class="heading-sm">Merging & Deleting</h3>
                 <div class="cmd">git merge feature/login</div>
                 <p>Merge branch into current branch.</p>
                 <div class="cmd">git branch -d feature/login</div>
@@ -127,7 +170,7 @@ File States:
             </div>
         </div>
 
-        <h3>Branch Visualization</h3>
+        <h3 id="branch-visualization">Branch Visualization</h3>
 
         <div class="diagram">
             <div class="diagram-label">Branch and Merge Workflow</div>
@@ -137,24 +180,27 @@ main:     A --- B --- C --------- G (merge commit)
 feature:         D --- E --- F
 
   A = Initial commit
-  B = Second commit on main
-  C = Third commit on main (branch point)
+  B = Second commit on main (branch point: feature starts here)
+  C = Commit on main after the feature branch was created
   D, E, F = Feature work
   G = Merge commit (combines C and F)
 
 Fast-Forward Merge (when main hasn't diverged):
-main:     A --- B --- C --- D --- E
-                           ^
-                      feature (fast-forward, no merge commit)
+before:   A --- B --- C          &lt;-- main
+                       \
+                        D --- E  &lt;-- feature
+
+after:    A --- B --- C --- D --- E  &lt;-- main, feature
+          (main just moves forward to E; no merge commit)
 </pre>
         </div>
 
         <!-- ============================================ -->
         <!-- 3. Branching Strategies -->
         <!-- ============================================ -->
-        <h2>3. Branching Strategies</h2>
+        <h2 id="branching-strategies">3. Branching Strategies</h2>
 
-        <h3>GitFlow</h3>
+        <h3 id="gitflow">GitFlow</h3>
 
         <div class="diagram">
             <div class="diagram-label">GitFlow Branch Model</div>
@@ -179,7 +225,7 @@ Branch Types:
 </pre>
         </div>
 
-        <h3>Trunk-Based Development</h3>
+        <h3 id="trunk-based-development">Trunk-Based Development</h3>
 
         <div class="diagram">
             <div class="diagram-label">Trunk-Based Development</div>
@@ -198,7 +244,7 @@ Key Principles:
 </pre>
         </div>
 
-        <h3>GitHub Flow</h3>
+        <h3 id="github-flow">GitHub Flow</h3>
 
         <div class="card">
             <p><strong>GitHub Flow</strong> is a simplified model: one main branch + feature branches + pull requests.</p>
@@ -212,7 +258,7 @@ Key Principles:
             </ol>
         </div>
 
-        <h3>Strategy Comparison</h3>
+        <h3 id="strategy-comparison">Strategy Comparison</h3>
 
         <table>
             <tr>
@@ -262,7 +308,7 @@ Key Principles:
         <!-- ============================================ -->
         <!-- 4. Merge vs Rebase -->
         <!-- ============================================ -->
-        <h2>4. Merge vs Rebase</h2>
+        <h2 id="merge-vs-rebase">4. Merge vs Rebase</h2>
 
         <div class="diagram">
             <div class="diagram-label">Merge vs Rebase Visual Comparison</div>
@@ -287,7 +333,7 @@ main:     A --- B --- C --- D' --- E' (linear history)
 
         <div class="grid-2">
             <div class="card card-success">
-                <h4>When to Use Merge</h4>
+                <h3 id="when-to-use-merge" class="heading-sm">When to Use Merge</h3>
                 <ul>
                     <li>Preserving complete branch history</li>
                     <li>Working on shared/public branches</li>
@@ -297,7 +343,7 @@ main:     A --- B --- C --- D' --- E' (linear history)
                 </ul>
             </div>
             <div class="card card-info">
-                <h4>When to Use Rebase</h4>
+                <h3 id="when-to-use-rebase" class="heading-sm">When to Use Rebase</h3>
                 <ul>
                     <li>Cleaning up local commits before sharing</li>
                     <li>Maintaining linear project history</li>
@@ -309,7 +355,7 @@ main:     A --- B --- C --- D' --- E' (linear history)
         </div>
 
         <div class="card card-danger">
-            <h4>The Golden Rule of Rebasing</h4>
+            <h3 id="the-golden-rule-of-rebasing" class="heading-sm">The Golden Rule of Rebasing</h3>
             <p><strong>NEVER rebase commits that have been pushed to a public/shared branch.</strong></p>
             <p>Rebasing rewrites commit history (new SHAs). If others have based work on the original commits, rebasing will cause divergence and confusion. Only rebase your own local, unpushed commits.</p>
         </div>
@@ -317,14 +363,14 @@ main:     A --- B --- C --- D' --- E' (linear history)
         <!-- ============================================ -->
         <!-- 5. Conflict Resolution -->
         <!-- ============================================ -->
-        <h2>5. Conflict Resolution</h2>
+        <h2 id="conflict-resolution">5. Conflict Resolution</h2>
 
         <div class="card">
-            <h4>How Conflicts Happen</h4>
+            <h3 id="how-conflicts-happen" class="heading-sm">How Conflicts Happen</h3>
             <p>Conflicts occur when two branches modify the <strong>same lines</strong> in the same file, or when one branch deletes a file that the other modified. Git cannot automatically determine which change to keep.</p>
         </div>
 
-        <h3>Resolving Step-by-Step</h3>
+        <h3 id="resolving-step-by-step">Resolving Step-by-Step</h3>
 
         <div class="point">
             <div class="point-num">1</div>
@@ -361,13 +407,14 @@ their changes from incoming branch
         <div class="point">
             <div class="point-num">4</div>
             <div class="point-content">
-                <div class="point-title">Stage and commit</div>
+                <div class="point-title">Stage and continue</div>
                 <div class="cmd">git add file.txt</div>
-                <div class="cmd">git commit -m "resolve: merge conflict in file.txt"</div>
+                <div class="cmd">git merge --continue</div>
+                <p>This commits with Git's prepared "Merge branch ..." message (plain <code>git commit</code> does the same). During a rebase use <code>git rebase --continue</code>. To give up and return to the state before the merge or rebase: <code>git merge --abort</code> or <code>git rebase --abort</code>.</p>
             </div>
         </div>
 
-        <h3>Merge Tools</h3>
+        <h3 id="merge-tools">Merge Tools</h3>
 
         <table>
             <tr>
@@ -378,7 +425,7 @@ their changes from incoming branch
             <tr>
                 <td>VS Code</td>
                 <td>GUI (built-in 3-way merge editor)</td>
-                <td><code>git config --global merge.tool vscode</code></td>
+                <td><code>git config --global merge.tool vscode</code> (a built-in Git tool name since Git 2.47; on older Git also set <code>mergetool.vscode.cmd 'code --wait --merge $REMOTE $LOCAL $BASE $MERGED'</code>)</td>
             </tr>
             <tr>
                 <td>vimdiff</td>
@@ -403,9 +450,9 @@ their changes from incoming branch
         <!-- ============================================ -->
         <!-- 6. Advanced Git -->
         <!-- ============================================ -->
-        <h2>6. Advanced Git</h2>
+        <h2 id="advanced-git">6. Advanced Git</h2>
 
-        <h3>Cherry-Pick</h3>
+        <h3 id="cherry-pick">Cherry-Pick</h3>
 
         <div class="card">
             <p>Apply a specific commit from another branch to your current branch without merging the entire branch.</p>
@@ -415,23 +462,25 @@ their changes from incoming branch
             <p>Cherry-pick a range of commits (exclusive of the first, inclusive of the last).</p>
         </div>
 
-        <h3>Stash</h3>
+        <h3 id="stash">Stash</h3>
 
         <div class="card">
             <p>Temporarily shelve uncommitted changes to work on something else.</p>
             <div class="cmd">git stash</div>
-            <p>Stash working directory and staged changes.</p>
+            <p>Stash changes to tracked files (staged and unstaged). New, untracked files are <strong>not</strong> stashed and stay in the working directory.</p>
+            <div class="cmd">git stash -u</div>
+            <p>Also stash untracked files (<code>--include-untracked</code>); <code>-a</code> adds ignored files too.</p>
             <div class="cmd">git stash list</div>
             <p>List all stashed changes.</p>
             <div class="cmd">git stash pop</div>
             <p>Apply most recent stash and remove it from the stash list.</p>
-            <div class="cmd">git stash apply stash@{2}</div>
+            <div class="cmd">git stash apply 'stash@{2}'</div>
             <p>Apply a specific stash without removing it.</p>
-            <div class="cmd">git stash drop stash@{0}</div>
+            <div class="cmd">git stash drop 'stash@{0}'</div>
             <p>Delete a specific stash entry.</p>
         </div>
 
-        <h3>Reset (Soft / Mixed / Hard)</h3>
+        <h3 id="reset-soft-mixed-hard">Reset (Soft / Mixed / Hard)</h3>
 
         <div class="diagram">
             <div class="diagram-label">git reset Modes Comparison</div>
@@ -449,7 +498,7 @@ Example: Undo last 2 commits
 </pre>
         </div>
 
-        <h3>Revert</h3>
+        <h3 id="revert">Revert</h3>
 
         <div class="card">
             <p><strong>Revert</strong> creates a NEW commit that undoes a previous commit. Safe for public branches because it doesn't rewrite history.</p>
@@ -457,19 +506,37 @@ Example: Undo last 2 commits
             <p>Create a new commit that reverses the changes from <code>abc1234</code>.</p>
             <div class="cmd">git revert HEAD~3..HEAD</div>
             <p>Revert the last 3 commits (creates 3 new revert commits).</p>
+            <div class="cmd">git revert -m 1 abc1234</div>
+            <p>Revert a <strong>merge</strong> commit: <code>-m 1</code> says parent 1 (the branch you merged into) is the mainline to keep. Without <code>-m</code>, Git refuses to revert a merge.</p>
         </div>
 
-        <h3>Reflog</h3>
+        <h3 id="undo-cheat-sheet-modern-commands">Undo Cheat Sheet (Modern Commands)</h3>
+
+        <p><code>git switch</code> and <code>git restore</code> (Git 2.23+) split the many jobs of <code>git checkout</code> into clearer commands.</p>
+
+        <table>
+            <tr><th>I want to...</th><th>Command</th><th>Safe on pushed work?</th></tr>
+            <tr><td>Discard unstaged edits to a file</td><td><code>git restore file.txt</code></td><td>Yes (local only; the edits are gone)</td></tr>
+            <tr><td>Unstage a file, keep the edits</td><td><code>git restore --staged file.txt</code></td><td>Yes</td></tr>
+            <tr><td>Get a file back as it was in a commit</td><td><code>git restore --source=HEAD~2 file.txt</code></td><td>Yes</td></tr>
+            <tr><td>Fix the last commit's message or add a forgotten file</td><td><code>git add forgotten.txt</code> then <code>git commit --amend</code> (<code>--no-edit</code> keeps the message)</td><td>No: it replaces the commit, so a pushed branch needs a force-push</td></tr>
+            <tr><td>Undo local commits, keep the changes</td><td><code>git reset --soft HEAD~1</code></td><td>No</td></tr>
+            <tr><td>Undo a pushed commit</td><td><code>git revert &lt;sha&gt;</code></td><td>Yes: adds a new commit</td></tr>
+            <tr><td>Undo a pushed merge</td><td><code>git revert -m 1 &lt;merge-sha&gt;</code></td><td>Yes. Re-merging that branch later needs a revert of the revert first</td></tr>
+            <tr><td>Recover after a bad reset or rebase</td><td><code>git reflog</code> then <code>git branch rescue &lt;sha&gt;</code></td><td>Local recovery</td></tr>
+        </table>
+
+        <h3 id="reflog">Reflog</h3>
 
         <div class="card">
             <p><strong>Reflog</strong> records every change to HEAD, even those not in the regular log. It's your safety net for recovering "lost" commits.</p>
             <div class="cmd">git reflog</div>
             <p>Show reference log with all HEAD movements.</p>
-            <div class="cmd">git reset --hard HEAD@{5}</div>
+            <div class="cmd">git reset --hard 'HEAD@{5}'</div>
             <p>Recover state from 5 operations ago.</p>
         </div>
 
-        <h3>Bisect</h3>
+        <h3 id="bisect">Bisect</h3>
 
         <div class="card">
             <p><strong>Bisect</strong> uses binary search to find the commit that introduced a bug.</p>
@@ -484,7 +551,7 @@ Example: Undo last 2 commits
             <p>End the bisect session.</p>
         </div>
 
-        <h3>Interactive Rebase & Squash</h3>
+        <h3 id="interactive-rebase-squash">Interactive Rebase & Squash</h3>
 
         <div class="card">
             <p>Rewrite commit history by combining, reordering, editing, or dropping commits.</p>
@@ -506,10 +573,10 @@ drop   pqr1234 WIP: temporary commit       # remove entirely
         <!-- ============================================ -->
         <!-- 7. Git Hooks -->
         <!-- ============================================ -->
-        <h2>7. Git Hooks</h2>
+        <h2 id="git-hooks">7. Git Hooks</h2>
 
         <div class="card">
-            <h4>What are Git Hooks?</h4>
+            <h3 id="what-are-git-hooks" class="heading-sm">What are Git Hooks?</h3>
             <p>Scripts that run automatically at certain points in the Git workflow. Located in <code>.git/hooks/</code> (local) or managed via tools like <strong>Husky</strong> (shared with team).</p>
         </div>
 
@@ -546,7 +613,7 @@ drop   pqr1234 WIP: temporary commit       # remove entirely
             </tr>
         </table>
 
-        <h3>Hook Examples</h3>
+        <h3 id="hook-examples">Hook Examples</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -564,9 +631,12 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-# Check for secrets/credentials
-if git diff --cached --name-only | xargs grep -l "AWS_SECRET\|password\|api_key" 2>/dev/null; then
-  echo "Potential secrets detected! Review staged files."
+# Check the STAGED content (not the working-tree files) for secrets.
+# Preferred: a real scanner, e.g. gitleaks v8.30:
+#   gitleaks git --pre-commit --staged --redact
+# Minimal fallback: scan only the added lines of the staged diff
+if git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -qiE 'AWS_SECRET|password|api_key'; then
+  echo "Potential secrets detected in staged changes!"
   exit 1
 fi
 </pre>
@@ -579,15 +649,23 @@ fi
             </div>
 <pre>
 #!/bin/sh
-# Enforce Conventional Commits format
-commit_msg=$(cat "$1")
-pattern="^(feat|fix|docs|style|refactor|test|chore|ci|perf|build)(\(.+\))?: .{1,72}$"
+# Enforce Conventional Commits on the subject line (first line only)
+subject=$(head -n1 "$1")
 
-if ! echo "$commit_msg" | grep -qE "$pattern"; then
+# Let Git's own generated messages through (merges, reverts, fixup!/squash!)
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+# type(scope)!: description   ('!' marks a breaking change)
+pattern='^(feat|fix|docs|style|refactor|test|chore|ci|perf|build|revert)(\([^)]+\))?!?: .{1,72}$'
+
+if ! printf '%s\n' "$subject" | grep -qE "$pattern"; then
   echo "Invalid commit message format!"
   echo "Expected: type(scope): description"
   echo "Examples: feat(auth): add OAuth2 login"
   echo "          fix: resolve null pointer in parser"
+  echo "          feat(api)!: drop v1 endpoints"
   exit 1
 fi
 </pre>
@@ -611,13 +689,27 @@ fi
 </pre>
         </div>
 
+        <p>The config alone does nothing: a Husky hook has to call lint-staged. <code>npx husky init</code> creates <code>.husky/pre-commit</code>; replace its contents with one line:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.husky/pre-commit</span>
+                <span class="tag tag-green">Shell</span>
+            </div>
+<pre>
+npx lint-staged
+</pre>
+        </div>
+
+        <p>Hooks run on the developer's machine and can be skipped with <code>git commit --no-verify</code>, so repeat the important checks (lint, tests, secret scanning) in CI.</p>
+
         <!-- ============================================ -->
         <!-- 8. .gitignore -->
         <!-- ============================================ -->
-        <h2>8. .gitignore</h2>
+        <h2 id="gitignore">8. .gitignore</h2>
 
         <div class="card">
-            <h4>Pattern Rules</h4>
+            <h3 id="pattern-rules" class="heading-sm">Pattern Rules</h3>
             <ul>
                 <li><code>*.log</code> - Ignore all .log files</li>
                 <li><code>build/</code> - Ignore entire directory</li>
@@ -676,14 +768,14 @@ htmlcov/
         </div>
 
         <div class="card">
-            <h4>Global .gitignore</h4>
+            <h3 id="global-gitignore" class="heading-sm">Global .gitignore</h3>
             <p>Set a global gitignore for OS/IDE files that should never be committed from any repo:</p>
             <div class="cmd">git config --global core.excludesfile ~/.gitignore_global</div>
             <p>Add patterns like <code>.DS_Store</code>, <code>.idea/</code>, <code>*.swp</code> to your global file.</p>
         </div>
 
         <div class="card card-warning">
-            <h4>Already Tracked Files</h4>
+            <h3 id="already-tracked-files" class="heading-sm">Already Tracked Files</h3>
             <p>Adding a file to <code>.gitignore</code> won't remove it if it's already tracked. You must untrack it first:</p>
             <div class="cmd">git rm --cached file.txt</div>
             <p>Removes from tracking but keeps the file on disk.</p>
@@ -692,9 +784,9 @@ htmlcov/
         <!-- ============================================ -->
         <!-- 9. Git in CI/CD -->
         <!-- ============================================ -->
-        <h2>9. Git in CI/CD</h2>
+        <h2 id="git-in-ci-cd">9. Git in CI/CD</h2>
 
-        <h3>Semantic Versioning</h3>
+        <h3 id="semantic-versioning">Semantic Versioning</h3>
 
         <div class="diagram">
             <div class="diagram-label">Semantic Versioning (SemVer)</div>
@@ -714,7 +806,7 @@ htmlcov/
 </pre>
         </div>
 
-        <h3>Tags & Releases</h3>
+        <h3 id="tags-releases">Tags & Releases</h3>
 
         <div class="card">
             <div class="cmd">git tag v1.2.0</div>
@@ -727,7 +819,7 @@ htmlcov/
             <p>Push all tags to remote.</p>
         </div>
 
-        <h3>Release Workflow (CI/CD)</h3>
+        <h3 id="release-workflow-ci-cd">Release Workflow (CI/CD)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -743,17 +835,20 @@ on:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04   # pinned label; ubuntu-latest moves between releases
     permissions:
-      contents: write  # GITHUB_TOKEN is read-only by default
+      # Always declare permissions: GITHUB_TOKEN defaults to read-only only for
+      # repos/orgs created since Feb 2023 or where an admin chose read-only
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: make build
       - name: Run Tests
         run: make test
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        # v3 runs on node24; v2 targeted node20, which hosted runners removed on 2026-09-23
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           generate_release_notes: true
           files: |
@@ -775,16 +870,19 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read   # least privilege for every job unless a job widens it
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # Full history for versioning
-      - uses: actions/setup-node@v4
+          fetch-depth: 0  # Full history for versioning (default 1 = shallow, fastest)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -798,18 +896,55 @@ jobs:
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Deploy to production
         run: ./deploy.sh
 </pre>
         </div>
 
+        <p>Actions are pinned to full commit SHAs with the version in a comment: a tag can be moved to malicious code (as happened to <code>trivy-action</code> in March 2026), a commit SHA cannot. SHA pinning, commit and image signing, and provenance are covered in <a href="../devops/supply-chain-security.html">Supply-Chain Security</a>.</p>
+
+        <h3 id="pull-request-governance-on-github">Pull Request Governance on GitHub</h3>
+
+        <p>Branching strategy only works if <code>main</code> is protected. On GitHub, <strong>rulesets</strong> (the newer, layered replacement for classic branch protection rules; they can apply across an organization) enforce it:</p>
+
+        <table>
+            <tr><th>Control</th><th>What it enforces</th></tr>
+            <tr><td>Require a pull request</td><td>No direct pushes to <code>main</code>; a minimum number of approvals; dismiss stale approvals when new commits are pushed</td></tr>
+            <tr><td>Required status checks</td><td>Named CI jobs (for example <code>test</code> above) must pass before merge; "require branches to be up to date" re-runs them on the latest <code>main</code></td></tr>
+            <tr><td>CODEOWNERS</td><td>A <code>CODEOWNERS</code> file (in <code>.github/</code>, the repo root or <code>docs/</code>) maps paths to owners; with "require review from code owners", those owners must approve changes to their paths</td></tr>
+            <tr><td>Block force-pushes and deletion</td><td>Protects published history on <code>main</code> and release branches</td></tr>
+            <tr><td>Require signed commits</td><td>Only commits with a verified GPG, SSH or S/MIME signature can land</td></tr>
+            <tr><td>Merge queue</td><td>Tests each PR combined with the PRs queued ahead of it before merging, so <code>main</code> never breaks from two PRs that pass alone. CI must also trigger on the <code>merge_group</code> event</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.github/CODEOWNERS</span>
+                <span class="tag tag-orange">Config</span>
+            </div>
+<pre>
+# Last matching pattern wins
+*                    @org/platform-team
+/infra/              @org/sre
+/services/payments/  @org/payments @alice
+*.tf                 @org/sre
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Merge method</th><th>Result on main</th><th>Use when</th></tr>
+            <tr><td>Merge commit</td><td>All PR commits plus a merge commit</td><td>You want the full branch history and easy <code>git revert -m 1</code> of a whole PR</td></tr>
+            <tr><td>Squash and merge</td><td>One commit per PR</td><td>Trunk-based teams; messy WIP commits; one revertable unit per change</td></tr>
+            <tr><td>Rebase and merge</td><td>PR commits replayed linearly, no merge commit</td><td>Each commit in the PR is clean and meaningful on its own</td></tr>
+        </table>
+
         <!-- ============================================ -->
         <!-- 10. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What is the difference between merge and rebase?</div>
@@ -822,7 +957,8 @@ jobs:
         <div class="qa">
             <div class="q">Q2: How do you resolve a merge conflict?</div>
             <div class="a">
-                <p>1) Run <code>git status</code> to identify conflicted files. 2) Open each file and look for conflict markers (<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>, <code>=======</code>, <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>). 3) Edit to keep desired changes and remove markers. 4) <code>git add</code> resolved files. 5) <code>git commit</code> (or <code>git rebase --continue</code> if rebasing). Optionally use <code>git mergetool</code> for a visual diff.</p>
+                <p>1) Run <code>git status</code> to identify conflicted files. 2) Open each file and look for conflict markers (<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>, <code>=======</code>, <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>). 3) Edit to keep desired changes and remove markers. 4) <code>git add</code> resolved files. 5) <code>git merge --continue</code> or <code>git commit</code> (or <code>git rebase --continue</code> if rebasing). Optionally use <code>git mergetool</code> for a visual diff.</p>
+                <p>Points interviewers look for: <strong>ours and theirs swap during a rebase</strong> (HEAD is the upstream branch you are replaying onto, so <code>--ours</code> is main and <code>--theirs</code> is your commit); <code>git merge --abort</code> / <code>git rebase --abort</code> return to the state before you started; and <code>git config --global rerere.enabled true</code> makes Git record a resolution and reuse it when the same conflict comes back (common with long-lived branches).</p>
             </div>
         </div>
 
@@ -856,6 +992,7 @@ jobs:
                 <p><strong>If not pushed:</strong> <code>git reset --soft HEAD~1</code> (keeps changes staged) or <code>git reset --mixed HEAD~1</code> (unstages changes).</p>
                 <p><strong>If already pushed:</strong> <code>git revert HEAD</code> (creates a new undo commit, safe for shared branches).</p>
                 <p><strong>If you want to discard entirely:</strong> <code>git reset --hard HEAD~1</code> (destructive, use with caution).</p>
+                <p><strong>If you only need to fix it:</strong> <code>git commit --amend</code> (new message or a forgotten file; rewrites the commit). <strong>If it is a merge commit that was pushed:</strong> <code>git revert -m 1 &lt;sha&gt;</code>.</p>
             </div>
         </div>
 
@@ -890,7 +1027,7 @@ jobs:
         <!-- ============================================ -->
         <!-- 11. Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Real-World Scenarios</h2>
+        <h2 id="real-world-scenarios">11. Real-World Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -920,11 +1057,15 @@ jobs:
 
                 <div class="scenario-step">
                     <span class="step-num">3.</span>
-                    <span><strong>Add to .gitignore</strong> and set up pre-commit hooks to prevent future leaks.</span>
+                    <span><strong>Purge what the rewrite cannot reach.</strong> Rewriting history does not clean GitHub: the old commits stay reachable through pull request refs, forks and cached views. Ask GitHub Support to remove them (and the cached views), after you have rotated the secret.</span>
                 </div>
                 <div class="scenario-step">
                     <span class="step-num">4.</span>
-                    <span><strong>Notify team</strong> to re-clone or force-pull since history was rewritten.</span>
+                    <span><strong>Prevent the next one:</strong> add the file to .gitignore, add a secret-scanning pre-commit hook (for example gitleaks), and turn on GitHub secret scanning with <strong>push protection</strong>, which blocks a push that contains a recognised secret before it reaches the server.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span><strong>Notify team</strong> to re-clone (or reset to the rewritten branches) since history was rewritten; an old clone pushed back would bring the secret back.</span>
                 </div>
             </div>
         </div>
@@ -1017,11 +1158,13 @@ jkl3456 HEAD@{3}: commit: fix: resolve auth bug
 
                 <div class="scenario-step">
                     <span class="step-num">2.</span>
-                    <span><strong>If already pushed</strong>, use BFG or filter-branch:</span>
+                    <span><strong>If already pushed</strong>, rewrite history with git filter-repo (recommended by Git over the deprecated filter-branch), in a fresh clone:</span>
                 </div>
-                <div class="cmd">bfg --strip-blobs-bigger-than 100M</div>
-                <div class="cmd">git reflog expire --expire=now --all && git gc --prune=now</div>
-                <div class="cmd">git push --force-with-lease --all</div>
+                <div class="cmd">git filter-repo --strip-blobs-bigger-than 100M</div>
+                <p>filter-repo removes the <code>origin</code> remote as a safety measure, so re-add it, then force-push (plain <code>--force</code>: after a full rewrite there is no valid lease to check against):</p>
+                <div class="cmd">git remote add origin &lt;repo-url&gt;</div>
+                <div class="cmd">git push --force --all &amp;&amp; git push --force --tags</div>
+                <p>With BFG instead, first remove the file from the latest commit in a new commit (BFG never changes the HEAD commit), then run <code>bfg --strip-blobs-bigger-than 100M</code> and clean up: <code>git reflog expire --expire=now --all &amp;&amp; git gc --prune=now --aggressive</code>. GitHub rejects files over 100 MB, so the push fails until the blob is gone from every commit.</p>
 
                 <div class="scenario-step">
                     <span class="step-num">3.</span>

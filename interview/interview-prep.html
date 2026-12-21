@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Interview Prep | K8s/DevOps/SRE</title>
+    <title>Interview Preparation - DevOps/SRE Reference</title>
+    <meta name="description" content="DevOps and SRE interview prep: system design, incident scenarios, Kubernetes debugging, SLOs, Terraform, AWS IAM, and behavioural STAR answers.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/interview-prep.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Interview Preparation">
+    <meta property="og:description" content="DevOps and SRE interview prep: system design, incident scenarios, Kubernetes debugging, SLOs, Terraform, AWS IAM, and behavioural STAR answers.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/interview-prep.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -12,26 +21,25 @@
 
 <div class="container">
 
-    <div class="breadcrumb">
-        <a href="../index.html">Home</a> &gt; Interview Prep
-    </div>
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Interview Prep</span></nav>
 
     <h1>Interview Preparation</h1>
     <p class="subtitle">System design, scenario-based questions, gotcha questions, cloud architecture, behavioral prep, and study strategy. Open this the night before.</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · cert-manager 1.22 · Terraform 1.17</p>
 
     <!-- ============================================================ -->
     <!-- 1. SYSTEM DESIGN QUESTIONS -->
     <!-- ============================================================ -->
 
-    <h2>1. System Design Questions</h2>
+    <h2 id="system-design-questions">1. System Design Questions</h2>
 
     <div class="card card-info">
-        <h4>How to Approach System Design</h4>
+        <h3 id="how-to-approach-system-design" class="heading-sm">How to Approach System Design</h3>
         <p>Follow this framework for every question: (1) Clarify requirements and constraints, (2) Define high-level architecture, (3) Deep dive into components, (4) Address scaling and failure modes, (5) Discuss trade-offs and alternatives.</p>
     </div>
 
     <!-- Q1: CI/CD Pipeline -->
-    <h3>Design a CI/CD Pipeline for Microservices</h3>
+    <h3 id="design-a-ci-cd-pipeline-for-microservices">Design a CI/CD Pipeline for Microservices</h3>
 
     <div class="card">
         <h4>Requirements to Clarify</h4>
@@ -43,6 +51,8 @@
             <li>Rollback requirements? (&lt;5 min automated rollback)</li>
         </ul>
     </div>
+
+    <p>If the team runs Jenkins, expect follow-ups on Jenkinsfiles, agents and shared libraries: see <a href="../devops/jenkins.html#interview-questions">Jenkins interview questions</a>.</p>
 
     <div class="code-block">
         <div class="code-header">
@@ -76,7 +86,8 @@ Key Components:
    - Shared CI templates (DRY pipeline definitions)
    - Artifact: versioned Docker image + Helm chart
    - SAST scanning (SonarQube, Snyk)
-   - Container image scanning (Trivy)
+   - Container image scanning (Trivy), SBOM, image signing (cosign)
+   - Pin third-party CI actions to full commit SHAs (see Supply-Chain Security page)
 
 3. Test Stage
    - Unit tests (fast, &lt;2 min per service)
@@ -87,13 +98,14 @@ Key Components:
 
 4. Deploy Stage (ArgoCD/Flux - GitOps)
    - GitOps: update Helm values in config repo -> ArgoCD syncs
-   - Progressive delivery: Canary (5% -> 25% -> 100%)
+   - Progressive delivery: Canary (5% -> 25% -> 100%) with Argo Rollouts or Flagger
    - Automated rollback on: error rate spike, latency increase, failed health checks
    - Environment promotion: dev -> staging -> production
 
 5. Observability
    - Each stage emits metrics (build time, test pass rate, deploy duration)
-   - DORA metrics dashboard (deployment frequency, lead time, MTTR, change failure rate)
+   - DORA metrics dashboard (5 metrics as of 2025: deployment frequency, change lead time,
+     failed deployment recovery time (the old "MTTR"), change fail rate, deployment rework rate)
    - Slack/PagerDuty alerts on pipeline failures
 
 Trade-offs:
@@ -103,8 +115,10 @@ Trade-offs:
         </pre>
     </div>
 
+    <p>See also: <a href="../devops/supply-chain-security.html">Supply-Chain Security</a> (signing, SBOMs, SLSA, SHA-pinned actions) and <a href="../kubernetes-advanced/progressive-delivery.html">Progressive Delivery</a> (analysis-driven canaries).</p>
+
     <!-- Q2: Monitoring and Alerting -->
-    <h3>Design Monitoring and Alerting System</h3>
+    <h3 id="design-monitoring-and-alerting-system">Design Monitoring and Alerting System</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -117,7 +131,7 @@ Monitoring Stack Architecture:
   Applications         Collection         Storage          Visualization      Alerting
   +-----------+      +-----------+      +---------+      +------------+    +----------+
   | App       |----->| Prometheus|----->| Thanos/ |----->| Grafana    |--->| Alert    |
-  | Metrics   |      | (scrape)  |      | Cortex  |      | Dashboards |    | Manager  |
+  | Metrics   |      | (scrape)  |      | Mimir   |      | Dashboards |    | Manager  |
   +-----------+      +-----------+      +---------+      +------------+    +----------+
   | App Logs  |----->| Fluent Bit|----->| Loki /  |----->| Grafana    |         |
   |           |      | (ship)    |      | ES/OS   |      | Explore    |         v
@@ -161,8 +175,10 @@ Design Decisions:
         </pre>
     </div>
 
+    <p>See also: <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> (SDKs, the Collector, OTLP into Prometheus 3).</p>
+
     <!-- Q3: HA Web App -->
-    <h3>Design Highly Available Web Application</h3>
+    <h3 id="design-highly-available-web-application">Design Highly Available Web Application</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -219,14 +235,15 @@ Layer-by-Layer Design:
 
 Key Numbers:
 - RTO (Recovery Time Objective): &lt;1 minute for pod failures, &lt;5 min for AZ
-- RPO (Recovery Point Objective): 0 for sync replication, &lt;1s for Aurora
+- RPO (Recovery Point Objective): 0 for an AZ failure (Aurora storage writes 6 copies
+  across 3 AZs before acknowledging); typically &lt;1s for cross-region Aurora Global Database (async)
 - Health check interval: 10s with 3 failures = 30s detection
 - Scale up time: ~60s for new pods, ~3 min for new nodes
         </pre>
     </div>
 
     <!-- Q4: Multi-Region DR -->
-    <h3>Design Multi-Region Disaster Recovery</h3>
+    <h3 id="design-multi-region-disaster-recovery">Design Multi-Region Disaster Recovery</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -236,20 +253,22 @@ Key Numbers:
         <pre>
 DR Strategy Tiers:
 
-  Strategy       RTO          RPO         Cost      Complexity
-  +-----------+-----------+-----------+-----------+-----------+
-  | Backup/   | Hours     | Hours     | $         | Low       |
-  | Restore   | (4-24h)   | (1-24h)   |           |           |
-  +-----------+-----------+-----------+-----------+-----------+
-  | Pilot     | Minutes   | Minutes   | $$        | Medium    |
-  | Light     | (15-60m)  | (1-15m)   |           |           |
-  +-----------+-----------+-----------+-----------+-----------+
-  | Warm      | Minutes   | Seconds   | $$$       | High      |
-  | Standby   | (5-15m)   | (&lt;15s)    |           |           |
-  +-----------+-----------+-----------+-----------+-----------+
-  | Active-   | Seconds   | Zero      | $$$$      | Very High |
-  | Active    | (&lt;30s)    | (0)       |           |           |
-  +-----------+-----------+-----------+-----------+-----------+
+  Strategy       RTO               RPO               Cost      Complexity
+  +-----------+-----------------+-----------------+-----------+-----------+
+  | Backup/   | Hours           | Hours           | $         | Low       |
+  | Restore   | (up to ~24h)    |                 |           |           |
+  +-----------+-----------------+-----------------+-----------+-----------+
+  | Pilot     | Tens of minutes | Minutes         | $$        | Medium    |
+  | Light     | (~10-30 min)    |                 |           |           |
+  +-----------+-----------------+-----------------+-----------+-----------+
+  | Warm      | Minutes         | Seconds         | $$$       | High      |
+  | Standby   |                 |                 |           |           |
+  +-----------+-----------------+-----------------+-----------+-----------+
+  | Active-   | Near-zero       | Near-zero       | $$$$      | Very High |
+  | Active    | (seconds)       | (seconds, async)|           |           |
+  +-----------+-----------------+-----------------+-----------+-----------+
+  RPO of true zero needs synchronous replication, and you pay for it in write latency.
+  Aurora Global Database and DynamoDB Global Tables replicate asynchronously.
 
 Recommended: Warm Standby for most production systems
 
@@ -274,15 +293,23 @@ Architecture:
   - Primary: Region A health check
   - Secondary: Region B (activated on failover)
 
-Failover Process:
-1. Health check fails in Region A (automated detection)
-2. Route 53 updates DNS to Region B (automatic, ~60s)
-3. Initiate Aurora Global DB failover (manual or scripted via failover-global-cluster, ~1-2 min)
+Failover Process (unplanned regional outage):
+1. Health checks fail in Region A (Route 53 defaults: 30s interval x 3 failures = ~90s;
+   fast 10s checks = ~30s)
+2. Promote the database FIRST, so Region B can take writes before traffic arrives:
+   $ aws rds failover-global-cluster --global-cluster-identifier app-global \
+       --target-db-cluster-identifier &lt;region-b-cluster-arn&gt; --allow-data-loss
+   (managed failover in about a minute, about 1-2 min end to end with detection and DNS;
+   loses the last seconds of unreplicated writes. Without --allow-data-loss the command
+   does a planned switchover, which needs a healthy primary. For planned moves use
+   switchover-global-cluster: RPO 0.)
+3. Shift traffic: Route 53 failover record answers with Region B (clients follow after TTL)
 4. EKS in Region B scales up (Karpenter, ~3-5 min)
 5. Total RTO: ~5-10 minutes
 
 Key Decisions:
-- Data replication: Aurora Global DB (async, &lt;1s lag) vs DynamoDB Global Tables (active-active)
+- Data replication: Aurora Global DB (async, typically &lt;1s lag) vs DynamoDB Global Tables (active-active)
+- Use the Aurora global writer endpoint so apps need no connection-string change after failover
 - State: externalize all state (Redis, DB), stateless containers
 - DNS TTL: 60s for fast failover (trade-off: more DNS queries)
 - Testing: Monthly DR drills, chaos engineering (simulated region failure)
@@ -292,7 +319,7 @@ Key Decisions:
     </div>
 
     <!-- Q5: Container Platform -->
-    <h3>Design Container Platform for 100 Developers</h3>
+    <h3 id="design-container-platform-for-100-developers">Design Container Platform for 100 Developers</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -314,18 +341,20 @@ Multi-Tenancy Model:
 
 Cluster Strategy:
 - 3 clusters: dev, staging, production
-- Production: multi-AZ, 3 control plane nodes
+- Production: multi-AZ worker nodes (EKS runs the control plane across 3 AZs for you)
 - Separate cluster for platform services (monitoring, CI)
-- Node pools: general (m5.xlarge), memory-optimized (r5), GPU (p3)
+- Node pools: general (m7i / m8g Graviton), memory-optimized (r7g / r8g), GPU (g6 / p5)
+  (or let Karpenter NodePools pick from instance families)
 
 Developer Experience:
 1. Onboarding: template repo with Dockerfile, Helm chart, CI config, observability
 2. Self-service: create namespace, deploy service, view logs/metrics
-3. Guardrails: admission controllers (OPA/Kyverno) enforce:
-   - Must have resource requests/limits
+3. Guardrails: admission policy (Kyverno, OPA Gatekeeper, or built-in
+   ValidatingAdmissionPolicy with CEL, GA in 1.30) enforces:
+   - Must have resource requests (and memory limits)
    - Must have health checks
    - No privileged containers
-   - Images from approved registry only
+   - Images from approved registry only, signed (cosign signature verified at admission)
    - Must have labels (team, service, environment)
 4. Observability: auto-injected sidecar for tracing, pre-built Grafana dashboards
 
@@ -336,7 +365,8 @@ Platform Components:
 | Container Runtime | containerd                        |
 | Orchestration     | EKS (managed Kubernetes)          |
 | Service Mesh      | Istio / Linkerd (optional)        |
-| Ingress           | NGINX Ingress Controller + ALB    |
+| Ingress           | Gateway API (Envoy Gateway /      |
+|                   | Istio / NGINX Gateway Fabric)+ALB |
 | GitOps            | ArgoCD                            |
 | Policy Engine     | Kyverno / OPA Gatekeeper          |
 | Secrets           | External Secrets Operator + AWS SM|
@@ -353,18 +383,23 @@ Scaling Considerations:
 - Cluster sizing: start with 20-30 nodes, Karpenter auto-scales
 - etcd limits: &lt;100k objects, watch for namespace sprawl
 - Registry: ECR with image scanning, lifecycle policies for old images
-- Cost: spot instances for dev/staging (70% savings), on-demand for prod
+- Cost: Spot for dev/staging (up to 90% off On-Demand, typically 60-70%), On-Demand
+  plus Savings Plans for prod baseline
         </pre>
     </div>
+
+    <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+
+    <p>See also: <a href="../kubernetes-advanced/karpenter.html">Karpenter &amp; EKS Auto Mode</a> (NodePools, consolidation, Spot), <a href="../devops/secrets-management.html">Secrets Management</a> (External Secrets Operator, rotation) and <a href="../devops/platform-engineering.html">Platform Engineering</a> (Backstage, golden paths for the self-service portal).</p>
 
     <!-- ============================================================ -->
     <!-- 2. SCENARIO-BASED QUESTIONS -->
     <!-- ============================================================ -->
 
-    <h2>2. Scenario-Based Questions</h2>
+    <h2 id="scenario-based-questions">2. Scenario-Based Questions</h2>
 
     <!-- Scenario 1 -->
-    <h3>Service is Slow - Diagnosis Approach</h3>
+    <h3 id="service-is-slow-diagnosis-approach">Service is Slow - Diagnosis Approach</h3>
 
     <div class="card">
         <h4>Question: "Users report the application is slow. Walk me through your investigation."</h4>
@@ -426,7 +461,7 @@ Key Metrics to Check:
     </div>
 
     <!-- Scenario 2 -->
-    <h3>Monolith to Microservices Migration</h3>
+    <h3 id="monolith-to-microservices-migration">Monolith to Microservices Migration</h3>
 
     <div class="card">
         <h4>Question: "Your company has a monolith that is becoming hard to scale and deploy. How would you approach breaking it into microservices?"</h4>
@@ -492,7 +527,7 @@ Key Principles:
     </div>
 
     <!-- Scenario 3 -->
-    <h3>Deployment Broke Production - Response</h3>
+    <h3 id="deployment-broke-production-response">Deployment Broke Production - Response</h3>
 
     <div class="card">
         <h4>Question: "A deploy just went out and customers are seeing errors. What do you do?"</h4>
@@ -517,10 +552,15 @@ Immediate Response (first 5 minutes):
    - Post status page update: "Investigating elevated error rates"
 
 3. MITIGATE: Rollback (don't debug in production under pressure)
-   $ kubectl rollout undo deployment/web-app -n production
+   # GitOps (ArgoCD auto-sync): revert the commit in the config repo; Git stays the truth
+   $ git revert &lt;bad-commit&gt; &amp;&amp; git push
+   # Faster: pause auto-sync, then roll back to the previous synced revision
+   $ argocd app set web-app --sync-policy none
+   $ argocd app rollback web-app
+   # (re-enable auto-sync once the revert commit is merged)
+   # kubectl rollout undo only works without GitOps: with auto-sync and self-heal
+   # on, ArgoCD puts the bad version back within seconds
    $ kubectl rollout status deployment/web-app -n production
-   # Or revert ArgoCD to previous commit:
-   $ git revert HEAD && git push
 
    If rollback isn't straightforward:
    - Feature flag: disable the new code path
@@ -553,7 +593,8 @@ Post-Incident (within 48 hours):
 
 Key Principles:
 - Mitigate first, investigate later (reduce customer impact ASAP)
-- Rollback is always better than a forward fix under pressure
+- Rollback is usually better than a forward fix under pressure; roll forward when the
+  deploy ran a schema or data change that the old version cannot handle
 - Communicate early and often (silence = anxiety for stakeholders)
 - Blameless culture: focus on systems, not individuals
 - Every incident is a learning opportunity
@@ -561,7 +602,7 @@ Key Principles:
     </div>
 
     <!-- Scenario 4 -->
-    <h3>Noisy Neighbor in Shared Cluster</h3>
+    <h3 id="noisy-neighbor-in-shared-cluster">Noisy Neighbor in Shared Cluster</h3>
 
     <div class="card">
         <h4>Question: "Team A's service is consuming all the CPU on shared nodes, impacting Team B. How do you handle this?"</h4>
@@ -578,11 +619,16 @@ Immediate Fix:
    $ kubectl top pods -n team-a --sort-by=cpu
    $ kubectl describe node &lt;node-name&gt;  # Check allocated vs capacity
 
-2. If no resource limits set, add them immediately:
-   - Edit deployment to add CPU/memory limits
-   - This prevents unbounded resource consumption
+2. Check BOTH teams' CPU requests first:
+   $ kubectl get pods -n team-b -o custom-columns='NAME:.metadata.name,CPU_REQ:.spec.containers[*].resources.requests.cpu'
+   - CPU is compressible: under contention the kernel (CFS) shares CPU in proportion
+     to requests, so Team B suffers mainly when ITS requests are low or missing
+   - Fix: set accurate requests for Team B (and Team A), so the scheduler and CFS
+     protect each pod's share
 
-3. If limits exist but are too high, reduce them
+3. Use CPU limits sparingly: they throttle even when the node has idle CPU.
+   A hard CPU limit on Team A is a stopgap, not the fix. Memory is not
+   compressible: always set memory limits
 
 Prevention (implement all of these):
 
@@ -600,9 +646,9 @@ Prevention (implement all of these):
        limits.memory: 40Gi
 
 2. LimitRange (enforce defaults):
-   - Every container MUST have requests and limits
-   - Set sensible defaults via LimitRange
-   - Admission controller rejects pods without resources
+   - Every container MUST have CPU/memory requests and a memory limit
+   - Set sensible default requests via LimitRange
+   - Admission policy rejects pods without resources
 
 3. Priority Classes:
    - Critical services get higher priority
@@ -613,9 +659,9 @@ Prevention (implement all of these):
    - Team A's pods can only schedule on Team A's nodes
    - More expensive but complete isolation
 
-5. Policy Enforcement (Kyverno/OPA):
-   - REQUIRE resource requests/limits on all pods
-   - REQUIRE max CPU limit per container (e.g., 4 cores)
+5. Policy Enforcement (Kyverno / OPA Gatekeeper / ValidatingAdmissionPolicy):
+   - REQUIRE resource requests (and memory limits) on all pods
+   - Cap the CPU request per container (e.g., 4 cores)
    - Reject deployments that would exceed quota
 
 Long-term:
@@ -626,7 +672,7 @@ Long-term:
     </div>
 
     <!-- Scenario 5 -->
-    <h3>Certificate Expired in Production</h3>
+    <h3 id="certificate-expired-in-production">Certificate Expired in Production</h3>
 
     <div class="card">
         <h4>Question: "Users are getting TLS errors. You discover a certificate expired. What is your response and how do you prevent this?"</h4>
@@ -654,7 +700,12 @@ Immediate Response (minutes):
 3. Renew immediately:
    Option A: cert-manager is installed -> check Certificate resource status
    $ kubectl describe certificate app-tls -n production
-   $ kubectl delete secret tls-secret  # cert-manager will recreate
+   # Find WHY renewal failed (issuer, DNS/HTTP-01 challenge, rate limit):
+   $ kubectl describe certificaterequest,order,challenge -n production
+   # Fix the cause, then force reissue (needs the cmctl CLI):
+   $ cmctl renew app-tls -n production
+   # Do not delete the Secret to force renewal: if issuance is broken, nothing
+   # replaces it (cert-manager docs advise cmctl renew instead)
 
    Option B: Manual renewal
    - Generate CSR, get new cert from CA
@@ -673,12 +724,17 @@ Prevention (never let this happen again):
 
 1. cert-manager (automated):
    - Automatically issues and renews certs from Let's Encrypt/internal CA
-   - Renews 30 days before expiry
+   - Renews at 2/3 of the certificate lifetime by default (day 60 of a 90-day cert);
+     override with spec.renewBefore or spec.renewBeforePercentage
+   - Lifetimes are shrinking (CA/B Forum SC-081: 200-day max since March 2026,
+     100 days from March 2027; Let's Encrypt 90 -> 64 days in Feb 2027), so manual
+     renewal stops being an option
    - Certificate resource declares desired state, cert-manager handles lifecycle
 
 2. Monitoring:
-   - Alert when cert expires in &lt;30 days:
-     probe_ssl_earliest_cert_expiry - time() &lt; 30*24*3600
+   - Alert when cert expires in &lt;14 days (renewal should have happened long before):
+     probe_ssl_earliest_cert_expiry - time() &lt; 14*24*3600
+   - Also alert on cert-manager's own metric: certmanager_certificate_ready_status{condition="False"}
    - Blackbox exporter probes all endpoints
    - Dashboard showing all cert expiry dates
 
@@ -695,7 +751,7 @@ Prevention (never let this happen again):
     </div>
 
     <!-- Scenario 6 -->
-    <h3>Database Migration Zero-Downtime</h3>
+    <h3 id="database-migration-zero-downtime">Database Migration Zero-Downtime</h3>
 
     <div class="card">
         <h4>Question: "You need to change the database schema (add columns, rename tables) without any downtime. How?"</h4>
@@ -757,7 +813,7 @@ Verification:
     </div>
 
     <!-- Scenario 7 -->
-    <h3>Cost Optimization for Kubernetes Cluster</h3>
+    <h3 id="cost-optimization-for-kubernetes-cluster">Cost Optimization for Kubernetes Cluster</h3>
 
     <div class="card">
         <h4>Question: "Your Kubernetes cluster bill is growing 20% month over month. How do you reduce costs without impacting reliability?"</h4>
@@ -779,9 +835,9 @@ Step 2: Right-sizing (biggest single savings, typically 30-50%)
   $ kubectl get vpa -A  # Check recommendations
 - Common finding: requests set at 1 CPU but actual usage is 100m
 - Reduce requests to match p95 actual usage + 20% buffer
-- Reduce limits to 2x requests (or remove CPU limits entirely)
+- Keep memory limits; remove CPU limits or set them well above requests
 
-Step 3: Spot/Preemptible Instances (50-70% savings on compute)
+Step 3: Spot/Preemptible Instances (up to 90% off On-Demand, typically 60-70%)
 - Dev/staging: 100% spot instances
 - Production: mix of on-demand (baseline) + spot (burst)
 - Karpenter: automatically picks cheapest instance type
@@ -801,8 +857,10 @@ Step 5: Storage Optimization
 - S3 lifecycle policies for logs/backups (transition to Glacier)
 
 Step 6: Network
-- Keep traffic in same AZ when possible (inter-AZ = $0.01/GB)
-- Use topology-aware routing (Kubernetes 1.27+)
+- Keep traffic in same AZ when possible (inter-AZ = $0.01/GB in each direction)
+- Service spec.trafficDistribution: PreferSameZone (PreferClose is the older alias)
+  keeps traffic in-zone when local endpoints exist; replaces the older
+  topology-aware routing annotation (service.kubernetes.io/topology-mode: Auto)
 - Cache aggressively (CDN, Redis) to reduce backend traffic
 
 Step 7: Governance
@@ -814,14 +872,14 @@ Step 7: Governance
 Quick Wins (implement today):
 1. Delete unused load balancers ($18/month each)
 2. Right-size RDS instances (often 4x over-provisioned)
-3. Reserved Instances/Savings Plans for baseline (30-40% savings)
+3. Reserved Instances/Savings Plans for baseline (up to 72%, typically 30-40% blended)
 4. Compress/disable debug logs in production
 5. Set image pull policy to IfNotPresent (reduces ECR transfer)
         </pre>
     </div>
 
     <!-- Scenario 8 -->
-    <h3>Security Incident Response</h3>
+    <h3 id="security-incident-response">Security Incident Response</h3>
 
     <div class="card">
         <h4>Question: "You detect suspicious activity - a container is making unexpected outbound connections. Walk me through your response."</h4>
@@ -876,7 +934,9 @@ Phase 2: CONTAIN (next 10 minutes)
 5. Revoke credentials:
    - Rotate the ServiceAccount token
    - Rotate any secrets the pod had access to (DB passwords, API keys)
-   - Revoke IAM role (if using IRSA)
+   - Cut the pod's AWS access (IRSA or EKS Pod Identity): issued STS credentials
+     stay valid until they expire, so use "Revoke active sessions" on the IAM role
+     (adds a deny for tokens issued before now) and detach or tighten its policy
 
 6. Preserve evidence:
    $ kubectl logs suspicious-pod -n production --all-containers > /tmp/evidence-logs.txt
@@ -908,21 +968,52 @@ Phase 4: RECOVER and PREVENT
 10. Prevent recurrence:
     - Enable network policies (default deny) cluster-wide
     - Pod Security Standards: restricted profile
-    - Image scanning in CI (block vulnerable images)
+    - Image scanning in CI (block vulnerable images), signed images verified at
+      admission (see Supply-Chain Security page)
     - Runtime security: Falco for anomaly detection
     - Audit logging: who accessed what, when
     - Principle of least privilege: minimal RBAC, minimal network access
         </pre>
     </div>
 
+    <!-- Scenario 9 -->
+    <h3 id="kubernetes-debugging-drills">Kubernetes Debugging Drills</h3>
+
+    <p>Interviewers often hand you a pod status and ask for your first three commands. Start with <code>kubectl describe</code> (the Events at the bottom) and work outward.</p>
+
+    <div class="qa">
+        <div class="q">Q1: A pod is stuck in Pending. How do you debug it?</div>
+        <div class="a"><p>Pending means the scheduler has not placed it (or its volumes are not ready). Run <code>kubectl describe pod &lt;pod&gt; -n &lt;ns&gt;</code> and read the <code>FailedScheduling</code> event, for example <code>0/6 nodes are available: 3 Insufficient cpu, 3 node(s) had untolerated taint</code>. The usual causes: requests larger than any node's free allocatable capacity, taints without tolerations, nodeSelector or affinity that matches nothing, a PVC that is not Bound (<code>kubectl get pvc</code>; a <code>WaitForFirstConsumer</code> StorageClass binds only after scheduling), or a ResourceQuota blocking creation (that shows on the ReplicaSet, not the pod). With Karpenter, check <code>kubectl get nodeclaims</code> and the NodePool's limits.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q2: A pod is in CrashLoopBackOff. What do you check?</div>
+        <div class="a"><p>The container starts and exits; the kubelet restarts it with a growing back-off (capped at 5 minutes). Read the crashed run's logs with <code>kubectl logs &lt;pod&gt; --previous</code>, and the exit code under Last State in <code>kubectl describe pod</code>: 1 is an application error (bad config, missing env var or Secret, failed DB connection), 137 is SIGKILL (OOMKilled, or the process ignored SIGTERM until the grace period ran out), 143 is SIGTERM (a stop request, for example after a failed liveness probe). A liveness probe with too short an <code>initialDelaySeconds</code> kills slow starters: use a startupProbe. If the image has no shell, attach an ephemeral container: <code>kubectl debug -it &lt;pod&gt; --image=busybox:1.38 --target=&lt;container&gt;</code>.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q3: The status says OOMKilled. What happened and how do you fix it?</div>
+        <div class="a"><p>The container's cgroup exceeded its memory limit and the kernel OOM killer ended it (exit code 137, Reason <code>OOMKilled</code>). Compare real usage (<code>kubectl top pod &lt;pod&gt; --containers</code>, or the <code>container_memory_working_set_bytes</code> metric) with the limit. Then either raise the limit to the measured peak plus headroom, or fix the leak. Runtimes need telling about the limit: for the JVM set <code>-XX:MaxRAMPercentage=75</code>. Do not confuse it with node-pressure eviction: an evicted pod shows <code>Reason: Evicted</code> and the kubelet chose it because the whole node ran low.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q4: A pod shows ImagePullBackOff. What are the likely causes?</div>
+        <div class="a"><p>The Events give the reason. <code>manifest unknown</code> or <code>not found</code>: wrong image name or tag. <code>unauthorized</code> or <code>401</code>: missing <code>imagePullSecrets</code>, or on EKS the node role lacks ECR pull permissions. <code>i/o timeout</code>: nodes in private subnets with no NAT or ECR VPC endpoints. <code>429 Too Many Requests</code>: Docker Hub rate limits, so mirror images to your own registry. Test from a node with <code>crictl pull &lt;image&gt;</code>.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q5: A node goes NotReady. Walk me through it.</div>
+        <div class="a"><p><code>kubectl describe node &lt;node&gt;</code> shows the conditions: <code>Ready=Unknown</code> with "Kubelet stopped posting node status" means the control plane lost contact; MemoryPressure, DiskPressure or PIDPressure point to resource exhaustion. On the node: <code>systemctl status kubelet containerd</code>, <code>journalctl -u kubelet --since "30 min ago"</code>, <code>df -h</code> (a full disk is common), and check that the CNI pods (for example <code>aws-node</code>) are running. Pods on an unreachable node are evicted after their default 300-second <code>not-ready</code> / <code>unreachable</code> toleration, so a short blip does not reschedule them. On EKS with managed node groups or Karpenter, replacing the node is often faster than repairing it: cordon, drain, delete.</p></div>
+    </div>
+
     <!-- ============================================================ -->
     <!-- 3. GOTCHA QUESTIONS -->
     <!-- ============================================================ -->
 
-    <h2>3. Gotcha Questions</h2>
+    <h2 id="gotcha-questions">3. Gotcha Questions</h2>
 
     <!-- Gotcha 1 -->
-    <h3>CMD vs ENTRYPOINT in Docker</h3>
+    <h3 id="cmd-vs-entrypoint-in-docker">CMD vs ENTRYPOINT in Docker</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -936,19 +1027,19 @@ CMD: Default arguments to the entrypoint. Can be overridden at runtime.
 Dockerfile Examples:
 
 # CMD only - entire command can be overridden
-FROM ubuntu
+FROM ubuntu:26.04
 CMD ["echo", "hello"]
 # docker run myimage              -> "hello"
 # docker run myimage echo "world" -> "world" (CMD replaced entirely)
 
 # ENTRYPOINT only - always runs this executable
-FROM ubuntu
+FROM ubuntu:26.04
 ENTRYPOINT ["echo"]
 # docker run myimage              -> "" (echo with no args)
 # docker run myimage "hello"      -> "hello" (args appended)
 
 # ENTRYPOINT + CMD - best practice for production
-FROM ubuntu
+FROM ubuntu:26.04
 ENTRYPOINT ["python", "app.py"]
 CMD ["--port=8080"]
 # docker run myimage              -> python app.py --port=8080
@@ -978,7 +1069,7 @@ spec:
     </div>
 
     <!-- Gotcha 2 -->
-    <h3>What Happens on kubectl apply (Full Flow)</h3>
+    <h3 id="what-happens-on-kubectl-apply-full-flow">What Happens on kubectl apply (Full Flow)</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1020,24 +1111,25 @@ Step-by-step flow:
    - Scoring: which node is BEST? (spread, resource balance, locality)
    - Binding: assigns Pod to a Node (updates Pod.spec.nodeName in etcd)
 
-5. KUBELET (on the assigned node):
+5. KUBELET (on the assigned node), in this order:
    - Watches API server, sees Pod assigned to its node
-   - Pulls container image (if not cached)
-   - Calls container runtime (containerd) via CRI to create containers
-   - Sets up networking (CNI plugin creates veth pair, assigns IP)
-   - Mounts volumes (CSI driver if needed)
-   - Runs init containers sequentially
+   - Volumes: waits for attach (CSI), then mounts them (Secrets, ConfigMaps, PVCs)
+   - Pod sandbox: asks the runtime (containerd) via CRI RunPodSandbox; the RUNTIME
+     calls the CNI plugin, which creates the veth pair and assigns the pod IP
+   - Pulls container images via CRI (if not cached; per container, just before it starts)
+   - Runs init containers sequentially (native sidecars, restartPolicy: Always, GA in
+     1.33, start here and keep running)
    - Starts main containers
    - Reports Pod status back to API server
 
 6. KUBE-PROXY (on every node):
-   - Watches Service/Endpoint objects
-   - Updates iptables/IPVS rules for service routing
+   - Watches Service and EndpointSlice objects (the v1 Endpoints API is deprecated, 1.33)
+   - Updates iptables or nftables rules (nftables GA in 1.33; IPVS deprecated in 1.35)
    - Ensures service ClusterIP routes to correct pod IPs
 
 7. READINESS:
    - Kubelet runs readiness probe
-   - When ready: Endpoints controller adds pod IP to Endpoints/EndpointSlice
+   - When ready: the EndpointSlice controller marks the pod's endpoint ready
    - Service now routes traffic to the new pod
 
 Total time: typically 5-30 seconds for a simple pod (image pull is often the slowest step)
@@ -1045,7 +1137,7 @@ Total time: typically 5-30 seconds for a simple pod (image pull is often the slo
     </div>
 
     <!-- Gotcha 3 -->
-    <h3>DNS Resolution Step by Step</h3>
+    <h3 id="dns-resolution-step-by-step">DNS Resolution Step by Step</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1067,11 +1159,14 @@ When a pod resolves a service name, here is exactly what happens:
    - Then tries: my-svc.svc.cluster.local
    - Then tries: my-svc.cluster.local
    - Finally tries: my-svc (absolute)
-   (This is why FQDN with trailing dot is faster: "my-svc.default.svc.cluster.local.")
+   (Same-namespace short names resolve on the FIRST try. The waste is on EXTERNAL
+   names: "api.example.com" has 2 dots &lt; 5, so it goes through all 3 search domains
+   (3 failed lookups, x2 for A + AAAA) before the real query.)
 
 4. DNS query goes to CoreDNS (10.96.0.10):
    - CoreDNS checks its cache
-   - If not cached: looks up the Service object in Kubernetes API
+   - If not cached: answers from its in-memory copy of Services and EndpointSlices
+     (the kubernetes plugin watches the API; it does not query it per lookup)
    - Returns the ClusterIP (for ClusterIP services)
    - Or returns all Pod IPs (for Headless services, clusterIP: None)
 
@@ -1087,18 +1182,25 @@ DNS Records Created by Kubernetes:
   StatefulSet Pod | pod-0.my-svc.namespace.svc.cluster.local -> Pod IP
 
 Troubleshooting DNS:
-  $ kubectl run dnstest --image=busybox:1.36 --rm -it -- nslookup my-svc
-  $ kubectl run dnstest --image=busybox:1.36 --rm -it -- cat /etc/resolv.conf
-  $ kubectl get endpoints my-svc  # Check if endpoints exist
+  $ kubectl run dnstest --image=busybox:1.38 --rm -it -- nslookup my-svc
+  $ kubectl run dnstest --image=busybox:1.38 --rm -it -- cat /etc/resolv.conf
+  $ kubectl get endpointslices -l kubernetes.io/service-name=my-svc  # Check if endpoints exist
   $ kubectl logs -n kube-system -l k8s-app=kube-dns  # CoreDNS logs
 
-Performance tip: For high-QPS services, use FQDN with trailing dot to avoid
-search domain expansion (saves 3-4 extra DNS queries per resolution).
+Performance tip: For high-QPS services calling EXTERNAL names, use an FQDN with a
+trailing dot ("api.example.com.") or lower ndots for the pod:
+  spec:
+    dnsConfig:
+      options:
+      - name: ndots
+        value: "2"
+This skips the search-domain expansion (about 3 wasted queries per lookup, doubled
+for A + AAAA). NodeLocal DNSCache on each node also cuts latency and CoreDNS load.
         </pre>
     </div>
 
     <!-- Gotcha 4 -->
-    <h3>Eventual Consistency Explained</h3>
+    <h3 id="eventual-consistency-explained">Eventual Consistency Explained</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1125,10 +1227,10 @@ Real-World Examples:
    - Some resolvers still have old cached value (TTL not expired)
    - Eventually (after TTL) all resolvers have new value
 
-2. Kubernetes Endpoints:
+2. Kubernetes EndpointSlices:
    - Pod becomes ready
-   - Endpoints controller updates Endpoints object
-   - kube-proxy on each node watches and updates iptables
+   - EndpointSlice controller updates the Service's EndpointSlices
+   - kube-proxy on each node watches and updates iptables/nftables rules
    - Brief window where some nodes route to new pod, others don't
 
 3. S3 (now strongly consistent as of Dec 2020):
@@ -1155,7 +1257,7 @@ How to Handle in Applications:
     </div>
 
     <!-- Gotcha 5 -->
-    <h3>Difference Between Process and Thread</h3>
+    <h3 id="difference-between-process-and-thread">Difference Between Process and Thread</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1179,7 +1281,11 @@ Thread:
 - Communication: direct shared memory (but needs locks/mutexes)
 - Crash in one thread CAN crash the entire process
 - Cheaper to create/destroy, faster context switch
-- Example: Go goroutines, Java threads, Python threads (limited by GIL)
+- Example: Java threads (platform threads map 1:1 to OS threads), Python threads
+  (the GIL allows one at a time to run Python code; the free-threaded build,
+  supported since 3.14, removes it)
+- Not OS threads: Go goroutines and Java 21+ virtual threads are user-space tasks
+  that the runtime schedules M:N onto a small pool of OS threads
 
 Comparison:
   Aspect          | Process              | Thread
@@ -1207,7 +1313,7 @@ Why This Matters for DevOps:
     </div>
 
     <!-- Gotcha 6 -->
-    <h3>TCP 3-Way Handshake</h3>
+    <h3 id="tcp-3-way-handshake">TCP 3-Way Handshake</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1253,17 +1359,22 @@ Why This Matters for DevOps:
    - TCP default: retry SYN 6 times over ~127 seconds before failing
    - Load balancers: idle timeout (default 60s) closes connection if no data
 
-2. TIME_WAIT: After closing, client holds the port for 2*MSL (~60s)
-   - High-traffic services: can exhaust ephemeral ports
-   - Fix: connection pooling, SO_REUSEADDR, shorter TIME_WAIT
+2. TIME_WAIT: After closing, the side that closed first holds the port for 2*MSL
+   (fixed at 60s on Linux; it cannot be tuned)
+   - High-traffic clients: can exhaust ephemeral ports (~28k by default)
+   - Fix: connection pooling and keep-alive (reuse connections instead of opening new ones),
+     net.ipv4.tcp_tw_reuse=1 (outbound connections only), a wider
+     net.ipv4.ip_local_port_range, or more source IPs / destination ports
+   - Not fixes: SO_REUSEADDR (lets a server re-bind its listening port; frees no
+     client ports), tcp_tw_recycle (broke NAT clients, removed in Linux 4.12)
 
 3. Health checks: TCP health check = complete 3-way handshake
    - Faster than HTTP health check (no request/response needed)
    - But doesn't verify application is actually working
 
-4. Kubernetes readiness: Pod must be ready to complete TCP handshake
+4. Kubernetes readiness: only Ready pods receive new connections via the Service
    - If readiness probe fails, pod removed from Service endpoints
-   - New connections routed elsewhere
+   - New connections routed elsewhere (existing connections are not cut)
 
 5. Graceful shutdown:
    - preStop hook: sleep to drain connections
@@ -1273,7 +1384,7 @@ Why This Matters for DevOps:
     </div>
 
     <!-- Gotcha 7 -->
-    <h3>What Happens When You Type a URL in Browser</h3>
+    <h3 id="what-happens-when-you-type-a-url-in-browser">What Happens When You Type a URL in Browser</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1294,7 +1405,10 @@ You type "https://app.example.com/dashboard" and press Enter:
 
 3. TCP CONNECTION (~20-50ms)
    - 3-way handshake: SYN -> SYN-ACK -> ACK
-   - If HTTP/2 or HTTP/3: connection multiplexing (single connection for all requests)
+   - HTTP/2: connection multiplexing (single TCP connection for all requests)
+   - HTTP/3 is different: it runs on QUIC over UDP, so there is NO TCP handshake;
+     QUIC combines the transport and TLS 1.3 handshakes in 1 RTT (0-RTT on resumption).
+     The browser learns the server supports it from the Alt-Svc header or a DNS HTTPS record
 
 4. TLS HANDSHAKE (~30-100ms, adds 1-2 RTT)
    - Client Hello: supported cipher suites, SNI (which domain)
@@ -1345,7 +1459,7 @@ What we control: steps 5-7 (server infrastructure), caching strategy, CDN placem
     </div>
 
     <!-- Gotcha 8 -->
-    <h3>Authentication vs Authorization</h3>
+    <h3 id="authentication-vs-authorization">Authentication vs Authorization</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1380,8 +1494,13 @@ Kubernetes Context:
   Authentication:                     Authorization:
   - Client certificates (x509)        - RBAC (Role/ClusterRole + Bindings)
   - Bearer tokens                      - "can user X create pods in ns Y?"
-  - OIDC (from identity provider)      - kubectl auth can-i create pods
-  - ServiceAccount tokens              - Admission controllers (OPA)
+  - OIDC (from identity provider)      - Node authorizer (kubelets), Webhook, ABAC
+  - ServiceAccount tokens              - kubectl auth can-i create pods
+
+  Admission control is a SEPARATE stage that runs after authorization:
+  mutating webhooks, then validating webhooks and ValidatingAdmissionPolicy
+  (CEL rules in the API server, GA in 1.30), e.g. Kyverno or OPA Gatekeeper.
+  RBAC says "may you create pods?"; admission says "is THIS pod allowed?"
 
   $ kubectl auth can-i create deployments --as=jane --namespace=production
   # yes/no
@@ -1389,10 +1508,11 @@ Kubernetes Context:
 AWS Context:
 
   Authentication:                     Authorization:
-  - IAM User credentials              - IAM Policies (JSON documents)
+  - IAM Identity Center (SSO)         - IAM Policies (JSON documents)
   - IAM Role (assumed via STS)         - Resource-based policies
   - Federation (SAML, OIDC)            - Permission boundaries
-  - MFA device                         - Service Control Policies (SCP)
+  - MFA device                         - SCPs and RCPs (AWS Organizations)
+  - IAM User keys (avoid)
 
 Common Mistake: Confusing the two.
 - "I have valid credentials" (authenticated) does NOT mean "I can do anything" (authorized)
@@ -1407,14 +1527,99 @@ OAuth2 / OIDC:
         </pre>
     </div>
 
+    <!-- Gotcha 9 -->
+    <h3 id="slos-error-budgets-and-on-call">SLOs, Error Budgets and On-Call</h3>
+
+    <div class="qa">
+        <div class="q">Q6: What is the difference between an SLI, an SLO and an SLA?</div>
+        <div class="a"><p>An <strong>SLI</strong> is a measurement, usually good events divided by valid events (for example, the share of requests served in under 300 ms with a non-5xx status). An <strong>SLO</strong> is your internal target for that SLI over a window: 99.9% over 30 days. An <strong>SLA</strong> is a contract with customers that carries penalties such as service credits; set it looser than the SLO so you notice trouble before you owe money.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q7: Your SLO is 99.9% over 30 days. What is the error budget, and what happens when it runs out?</div>
+        <div class="a"><p>The budget is 1 - SLO = 0.1%: about 43.2 minutes of full downtime in 30 days (43,200 minutes x 0.001), or 1 failed request in 1,000. An error budget policy agreed in advance says what happens when it is spent: feature releases pause and the team works on reliability until the budget recovers. While budget remains, the team can ship faster and run riskier experiments.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q8: Explain burn-rate alerting with a worked example.</div>
+        <div class="a"><p>Burn rate = observed error rate / (1 - SLO). With a 99.9% SLO, an error rate of 1.44% is 0.0144 / 0.001 = a <strong>14.4x</strong> burn: the 30-day budget would be gone in about 2 days (30 / 14.4), and 1 hour at that rate uses 2% of the budget. Multi-window, multi-burn-rate alerts (from the Google SRE Workbook) page only when both a long window (a real problem) and a short window (still happening) exceed the rate:</p>
+            <table>
+                <tr><th>Severity</th><th>Burn rate</th><th>Long window</th><th>Short window</th><th>Budget used</th></tr>
+                <tr><td>Page</td><td>14.4x</td><td>1 hour</td><td>5 minutes</td><td>2%</td></tr>
+                <tr><td>Page</td><td>6x</td><td>6 hours</td><td>30 minutes</td><td>5%</td></tr>
+                <tr><td>Ticket</td><td>1x</td><td>3 days</td><td>6 hours</td><td>10%</td></tr>
+            </table>
+            <p>The short window lets the alert clear minutes after the fix instead of an hour later. See the <a href="../devops/sre.html">SRE</a> and <a href="../devops/observability.html">Observability</a> pages for the Prometheus rules.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q9: What does good on-call hygiene look like?</div>
+        <div class="a"><p>Every page is urgent, actionable and linked to a runbook; anything else becomes a ticket or is deleted. Keep the load low enough to handle well (the Google SRE book's guideline is at most 2 incidents per 12-hour shift). Hand over at the end of each shift, run blameless postmortems with owned action items, review noisy alerts every month, and keep toil under 50% of the team's time. Rotations need at least 6 to 8 people (or follow-the-sun across time zones) and should be paid or given time back.</p></div>
+    </div>
+
+    <!-- Gotcha 10 -->
+    <h3 id="terraform-and-iac-questions">Terraform and IaC Questions</h3>
+
+    <div class="qa">
+        <div class="q">Q10: Why does Terraform state need locking, and how do you set it up on AWS?</div>
+        <div class="a"><p>Two concurrent applies against one state file can both write it and corrupt it, or create duplicate resources. As of Terraform 1.17 the S3 backend locks natively with a lock object next to the state (<code>&lt;key&gt;.tflock</code>); DynamoDB locking (<code>dynamodb_table</code>) is deprecated. Turn on bucket versioning so you can recover an earlier state.</p>
+<pre>
+terraform {
+  backend "s3" {
+    bucket       = "acme-tf-state"
+    key          = "prod/network/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+</pre>
+            <p>A lock left by a crashed run is cleared with <code>terraform force-unlock &lt;LOCK_ID&gt;</code>, only after you confirm no run is still active.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q11: Someone changed a resource in the console. How do you detect and handle drift?</div>
+        <div class="a"><p><code>terraform plan -refresh-only</code> shows what changed outside Terraform. Then decide: keep the change by accepting it into state with <code>terraform apply -refresh-only</code> and updating the code to match, or revert it with a normal <code>terraform apply</code>. Detect drift continuously with a scheduled <code>terraform plan -detailed-exitcode</code> (exit code 2 means changes). Prevent it by removing console write access in production, and use <code>lifecycle { ignore_changes = [...] }</code> only for attributes that are meant to change outside Terraform, such as an autoscaled <code>desired_count</code>.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q12: How do you bring existing resources under Terraform, or rename them, without recreating them?</div>
+        <div class="a"><p>Use config-driven blocks, which go through plan and review like any change: <code>import</code> (Terraform 1.5+, <code>for_each</code> in 1.7) with <code>terraform plan -generate-config-out=generated.tf</code> to write a starting config; <code>moved</code> (1.1) to rename or move a resource into a module; <code>removed</code> (1.7) to stop managing a resource without destroying it. The old <code>terraform import</code> command still works but imports one resource at a time with no plan.</p>
+<pre>
+import {
+  to = aws_s3_bucket.logs
+  id = "acme-logs-prod"
+}
+
+moved {
+  from = aws_instance.web
+  to   = module.web.aws_instance.this
+}
+
+removed {
+  from = aws_s3_bucket.legacy
+  lifecycle {
+    destroy = false
+  }
+}
+</pre></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q13: How would you design Terraform modules and state for several teams and environments?</div>
+        <div class="a"><p>Small modules with one purpose (network, cluster, database), typed variables with <code>validation</code> blocks, and outputs other stacks consume. Version modules (Git tags or a private registry) and pin providers in <code>required_providers</code> (for example <code>version = "~&gt; 6.0"</code> for AWS). Reusable modules declare no <code>provider</code> blocks of their own. Split state by environment and blast radius, so one apply cannot touch everything. Test with <code>terraform test</code> (1.6+, mocks since 1.7) and policy checks in CI. Licensing comes up too: Terraform has been BUSL 1.1 since 1.6, and OpenTofu is the MPL 2.0 fork.</p></div>
+    </div>
+
+    <p>See also: <a href="../devops/terraform.html">Terraform</a> for the full topic.</p>
+
     <!-- ============================================================ -->
     <!-- 4. AWS/CLOUD QUESTIONS -->
     <!-- ============================================================ -->
 
-    <h2>4. AWS/Cloud Questions</h2>
+    <h2 id="aws-cloud-questions">4. AWS/Cloud Questions</h2>
 
     <!-- AWS Q1 -->
-    <h3>EKS vs ECS vs Lambda - When to Use Each</h3>
+    <h3 id="eks-vs-ecs-vs-lambda-when-to-use-each">EKS vs ECS vs Lambda - When to Use Each</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1432,7 +1637,9 @@ EKS (Elastic Kubernetes Service):
   Cons:
   - Operational complexity (upgrades, networking, debugging)
   - Higher learning curve
-  - Control plane cost ($73/month) + worker nodes
+  - Control plane cost: $0.10/hr (~$73/month) per cluster on standard support,
+    $0.60/hr (~$438/month) once a version enters extended support; plus worker nodes
+  - Version treadmill: 14 months standard support per version (+12 extended)
   When: 10+ microservices, need K8s features, team expertise exists
 
 ECS (Elastic Container Service):
@@ -1454,7 +1661,8 @@ Lambda (Serverless Functions):
   - Zero management (no servers, containers, or orchestration)
   - Pay per invocation (zero cost at zero traffic)
   - Auto-scales to thousands of concurrent executions
-  - &lt;100ms cold start with SnapStart (Java) or provisioned concurrency
+  - Sub-second cold starts with SnapStart (Java, Python, .NET); provisioned
+    concurrency keeps instances warm to remove them
   Cons:
   - 15-minute max execution time
   - 10GB memory max, 6 vCPU max
@@ -1484,8 +1692,10 @@ Hybrid approach (common in practice):
         </pre>
     </div>
 
+    <p>See also: <a href="../kubernetes-advanced/cluster-lifecycle.html">Cluster Upgrades &amp; Lifecycle</a> for the EKS upgrade routine (version skew, drains and PDBs, removed APIs).</p>
+
     <!-- AWS Q2 -->
-    <h3>IAM Roles, Policies, and OIDC</h3>
+    <h3 id="iam-roles-policies-and-oidc">IAM Roles, Policies, and OIDC</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1500,8 +1710,10 @@ Action: WHAT (s3:GetObject, ec2:RunInstances)
 Resource: WHICH (arn:aws:s3:::my-bucket/*)
 Condition: WHEN (only from VPC, only with MFA, only during business hours)
 
-IAM User: Long-lived credentials (access key + secret). Used for humans (console) or CI/CD.
-           Best practice: no IAM users for applications. Use roles.
+IAM User: Long-lived credentials (access key + secret).
+           Best practice: avoid IAM users entirely. Humans sign in through IAM Identity
+           Center (SSO, short-lived role sessions); CI/CD uses OIDC federation (e.g.
+           GitHub Actions -> AssumeRoleWithWebIdentity); applications use roles.
 
 IAM Role: Temporary credentials (assumed via STS). No permanent password/key.
            Used for: EC2 instances, Lambda, EKS pods, cross-account access.
@@ -1511,19 +1723,44 @@ IAM Policy Types:
 1. Identity-based: attached to user/group/role ("I can do X")
 2. Resource-based: attached to resource ("X can access me") - e.g., S3 bucket policy
 3. Permission boundary: max permissions an identity CAN have (guardrail)
-4. Service Control Policy (SCP): org-wide guardrails (e.g., "no one can delete CloudTrail")
-5. Session policy: further restrict assumed role session
+4. Service Control Policy (SCP): org-wide guardrail on what PRINCIPALS in member
+   accounts can do (e.g., "no one can delete CloudTrail"); grants nothing
+5. Resource Control Policy (RCP, GA Nov 2024): org-wide guardrail on what can be done
+   TO resources (S3, STS, KMS, SQS, Secrets Manager at launch), e.g. "no access to our
+   buckets from outside the org"; grants nothing
+6. Session policy: further restrict an assumed role session
 
-Policy Evaluation:
-  Explicit Deny > SCP > Permission Boundary > Identity Policy + Resource Policy
-  Default: implicit deny. Must have explicit allow AND no explicit deny.
+Policy Evaluation (simplified):
+  1. Any explicit Deny in any policy -> DENY
+  2. SCPs and RCPs must allow it (guardrails: they only limit)
+  3. Same account: identity policy OR resource policy allows it
+     (a resource policy naming the principal can grant on its own)
+  4. Permission boundary and session policy (if present) must also allow it
+  5. Otherwise: implicit deny
+  Cross-account: BOTH sides must allow: an identity policy in the caller's account
+  AND a resource policy (or role trust policy) in the target account.
 
 OIDC Federation (critical for EKS):
 
   Problem: How does a Kubernetes pod get AWS permissions without long-lived credentials?
-  Solution: IRSA (IAM Roles for Service Accounts)
+  Two answers on EKS (as of December 2026):
 
-  Flow:
+  A) EKS Pod Identity (GA 2023; AWS's simpler default):
+     - Install the Pod Identity Agent add-on (built into EKS Auto Mode)
+     - Role trust policy trusts the service principal pods.eks.amazonaws.com
+       (actions sts:AssumeRole and sts:TagSession), the SAME trust policy for every cluster
+     - Link role and ServiceAccount with an association, not an annotation:
+       $ aws eks create-pod-identity-association --cluster-name prod \
+           --namespace production --service-account web-sa \
+           --role-arn arn:aws:iam::123456789012:role/web-role
+     - No OIDC provider per cluster; session tags (cluster, namespace) enable ABAC
+     - Limits: EC2 Linux nodes only (not Fargate, Windows, Outposts or EKS Anywhere)
+
+  B) IRSA (IAM Roles for Service Accounts): still works; use it on Fargate,
+     on self-managed or non-EKS clusters with an OIDC issuer, or where tooling
+     already expects the role-arn annotation
+
+  IRSA flow:
   1. EKS cluster has an OIDC provider registered with IAM
   2. Kubernetes ServiceAccount annotated with IAM role ARN
   3. Pod starts -> AWS SDK detects projected token (JWT)
@@ -1542,12 +1779,13 @@ OIDC Federation (critical for EKS):
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": {
-        "oidc.eks.us-east-1....:sub": "system:serviceaccount:production:web-sa"
+        "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:sub": "system:serviceaccount:production:web-sa",
+        "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:aud": "sts.amazonaws.com"
       }
     }
   }
 
-  # ServiceAccount annotation:
+  # ServiceAccount annotation (IRSA only):
   apiVersion: v1
   kind: ServiceAccount
   metadata:
@@ -1565,7 +1803,7 @@ Least Privilege Principles:
     </div>
 
     <!-- AWS Q3 -->
-    <h3>VPC Design for Production</h3>
+    <h3 id="vpc-design-for-production">VPC Design for Production</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1592,7 +1830,7 @@ Production VPC Design (multi-AZ, defense in depth):
 
 Subnet Sizing for EKS:
 - Each pod gets an IP from the subnet (AWS VPC CNI)
-- m5.xlarge = max 58 pods = 58 IPs per node
+- m7i.xlarge = max 58 pods = 58 IPs per node (4 ENIs x (15 - 1) + 2; prefix delegation raises this)
 - 50 nodes * 58 = 2,900 IPs needed minimum
 - /22 subnet = 1,019 usable IPs per AZ (AWS reserves 5 per subnet; /24 = 251)
   (scale with secondary CIDR if needed)
@@ -1634,7 +1872,7 @@ EKS-Specific:
     </div>
 
     <!-- AWS Q4 -->
-    <h3>Route 53 Routing Policies</h3>
+    <h3 id="route-53-routing-policies">Route 53 Routing Policies</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1664,7 +1902,8 @@ Route 53 Routing Policies:
    Use: DR setup. Primary region + standby region.
    Example: primary -> us-east-1 ALB (health checked), secondary -> us-west-2 ALB
    - Must have health check on primary
-   - Failover in ~60s (health check interval * threshold)
+   - Detection = interval x failure threshold: ~90s with defaults (30s x 3),
+     ~30s with fast checks (10s x 3); then clients wait out the record TTL
 
 5. GEOLOCATION: Route based on user's geographic location.
    Use: Compliance (EU data stays in EU), localized content.
@@ -1685,8 +1924,10 @@ Route 53 Routing Policies:
    - Good for simple multi-endpoint health checking
 
 8. IP-BASED: Route based on source IP/CIDR of the client.
-   Use: When you know your users' IP ranges (ISPs, enterprises).
-   Example: Corporate network 10.x.x.x -> internal endpoint
+   Use: When you know your users' public IP ranges (ISPs, enterprises).
+   Example: ISP's public range 198.51.100.0/24 -> nearest edge endpoint
+   - Route 53 matches the resolver's public IP (or the EDNS client subnet),
+     never a private 10.x client address
 
 Health Checks:
 - Endpoint: HTTP/HTTPS/TCP check (10s or 30s interval)
@@ -1694,11 +1935,12 @@ Health Checks:
 - CloudWatch alarm: health check based on metric alarm state
 - String matching: check response body contains expected string
 - Failure threshold: 3 consecutive failures = unhealthy (configurable 1-10)
+- Healthy overall when more than 18% of the global checkers report healthy
         </pre>
     </div>
 
     <!-- AWS Q5 -->
-    <h3>S3 Consistency Model</h3>
+    <h3 id="s3-consistency-model">S3 Consistency Model</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1736,7 +1978,10 @@ Why You Still Need to Know This:
 3. S3 Performance:
    - 3,500 PUT/COPY/POST/DELETE per second per prefix
    - 5,500 GET/HEAD per second per prefix
-   - Prefix: everything between bucket name and object key (use random prefixes for scale)
+   - Prefix: the leading part of the key, e.g. logs/2026/ in logs/2026/app.gz
+   - S3 scales partitions per prefix automatically (since 2018): random key prefixes
+     are no longer needed. Spread load across prefixes only if you need more than
+     3,500 / 5,500 requests per second on one prefix
    - Multipart upload: recommended for objects > 100MB, required > 5GB
 
 4. Durability vs Availability:
@@ -1761,17 +2006,17 @@ Why You Still Need to Know This:
     <!-- 5. BEHAVIORAL PREP -->
     <!-- ============================================================ -->
 
-    <h2>5. Behavioral Prep (STAR Format)</h2>
+    <h2 id="behavioral-prep-star-format">5. Behavioral Prep (STAR Format)</h2>
 
     <div class="card card-info">
-        <h4>STAR Method</h4>
+        <h3 id="star-method" class="heading-sm">STAR Method</h3>
         <p><strong>S</strong>ituation: Set the context (where, when, what was happening)</p>
         <p><strong>T</strong>ask: What was your specific responsibility/goal</p>
         <p><strong>A</strong>ction: What YOU did (be specific, use "I" not "we")</p>
         <p><strong>R</strong>esult: Quantifiable outcome (metrics, time saved, incidents prevented)</p>
     </div>
 
-    <h3>Common Topics to Prepare</h3>
+    <h3 id="common-topics-to-prepare">Common Topics to Prepare</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1831,7 +2076,7 @@ Tips:
         </pre>
     </div>
 
-    <h3>Common Behavioral Questions</h3>
+    <h3 id="common-behavioral-questions">Common Behavioral Questions</h3>
 
     <div class="card">
         <ul>
@@ -1850,9 +2095,9 @@ Tips:
     <!-- 6. PREPARATION STRATEGY -->
     <!-- ============================================================ -->
 
-    <h2>6. Preparation Strategy</h2>
+    <h2 id="preparation-strategy">6. Preparation Strategy</h2>
 
-    <h3>Build a Home Lab</h3>
+    <h3 id="build-a-home-lab">Build a Home Lab</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1864,7 +2109,8 @@ Minimum Viable Home Lab (free or cheap):
 
 1. Local Kubernetes:
    - minikube, kind, or k3d (lightweight clusters on your laptop)
-   - Deploy real applications: WordPress + MySQL, microservice demo (Sock Shop)
+   - Deploy real applications: WordPress + MySQL, microservice demo (Online Boutique,
+     GoogleCloudPlatform/microservices-demo; Sock Shop is unmaintained)
    - Practice: deployments, services, ingress, RBAC, network policies, HPA
 
 2. CI/CD Pipeline:
@@ -1895,7 +2141,7 @@ Projects That Impress Interviewers:
         </pre>
     </div>
 
-    <h3>Practice Explaining</h3>
+    <h3 id="practice-explaining">Practice Explaining</h3>
 
     <div class="card card-warning">
         <h4>The Explanation Test</h4>
@@ -1908,7 +2154,7 @@ Projects That Impress Interviewers:
         <p>If you can't explain it simply, you don't understand it well enough. Practice with a rubber duck, a friend, or record yourself.</p>
     </div>
 
-    <h3>Mock System Design</h3>
+    <h3 id="mock-system-design">Mock System Design</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1943,7 +2189,7 @@ Practice Questions (do one per week):
         </pre>
     </div>
 
-    <h3>Break Things on Purpose</h3>
+    <h3 id="break-things-on-purpose">Break Things on Purpose</h3>
 
     <div class="code-block">
         <div class="code-header">
@@ -1993,7 +2239,7 @@ Why this works:
         </pre>
     </div>
 
-    <h3>Build Your Brag Doc</h3>
+    <h3 id="build-your-brag-doc">Build Your Brag Doc</h3>
 
     <div class="card card-success">
         <h4>Brag Document Template</h4>
@@ -2010,7 +2256,7 @@ Why this works:
         <p>Review your brag doc before every interview. Pick the best 5-8 stories that map to common behavioral questions. Practice telling each one in under 2 minutes using STAR format.</p>
     </div>
 
-    <h3>Night-Before Checklist</h3>
+    <h3 id="night-before-checklist">Night-Before Checklist</h3>
 
     <div class="card card-warning">
         <h4>Final Review (the night before)</h4>

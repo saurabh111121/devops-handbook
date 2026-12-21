@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Platform Engineering - DevOps/SRE Reference</title>
+    <meta name="description" content="Platform engineering: internal developer platforms, Backstage, golden paths, self-service infrastructure, platform metrics, anti-patterns, scenarios and Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/platform-engineering.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Platform Engineering">
+    <meta property="og:description" content="Platform engineering: internal developer platforms, Backstage, golden paths, self-service infrastructure, platform metrics, anti-patterns, scenarios and Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/platform-engineering.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">DevOps</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Platform Engineering</span></nav>
+
+        <h1>Platform Engineering</h1>
+        <p class="subtitle">Building an internal developer platform as a product, so stream-aligned teams can ship and run software through self-service golden paths instead of tickets.</p>
+        <p class="page-meta">Backstage 1.58 · Crossplane 2.5 · Argo CD 3.6 · Kubernetes 1.37</p>
+
+        <!-- ============================================ -->
+        <!-- 1. What platform engineering is -->
+        <!-- ============================================ -->
+        <h2 id="what-is-platform-engineering">1. What Platform Engineering Is</h2>
+
+        <div class="card card-info">
+            <h3 id="definition" class="heading-sm">Definition</h3>
+            <p>Platform engineering is the discipline of designing, building and running an <strong>internal developer platform (IDP)</strong>: a curated set of self-service capabilities (build, deploy, provision, observe, secure) that product teams consume to deliver software with less effort and less coordination. The CNCF Platforms White Paper defines a platform as "an integrated collection of capabilities defined and presented according to the needs of the platform's users".</p>
+            <p>The short version for an interview: <strong>a platform team turns the organization's best practices into products that other teams use by choice</strong>.</p>
+        </div>
+
+        <h3 id="platform-as-a-product">Platform as a Product</h3>
+
+        <p>The platform has customers (internal developers), so the platform team runs it like a product team: user research, a roadmap, releases, documentation, support and adoption metrics. The CNCF white paper lists seven attributes of a good platform:</p>
+
+        <table>
+            <tr><th>Attribute</th><th>What it means in practice</th></tr>
+            <tr><td><strong>Platform as a product</strong></td><td>Built and prioritized from user needs; common use cases first, one-off requests later</td></tr>
+            <tr><td><strong>User experience</strong></td><td>Consistent interfaces where users already work: CLI, API, IDE, portal, GitOps repo</td></tr>
+            <tr><td><strong>Documentation and onboarding</strong></td><td>Docs, examples and templates; a template plus docs for a common workflow is a <em>golden path</em></td></tr>
+            <tr><td><strong>Self-service</strong></td><td>Users request and receive capabilities automatically, with no ticket and no human in the loop</td></tr>
+            <tr><td><strong>Reduced cognitive load for users</strong></td><td>Hide implementation details; users configure and observe a database but do not operate the server</td></tr>
+            <tr><td><strong>Optional and composable</strong></td><td>Teams can use only parts of the platform and run their own capabilities when the platform lacks one</td></tr>
+            <tr><td><strong>Secure by default</strong></td><td>Compliance, policy and validation are built into every path</td></tr>
+        </table>
+
+        <h3 id="internal-developer-platform-vs-developer-portal">Internal Developer Platform vs Developer Portal</h3>
+
+        <div class="grid-2">
+            <div class="card card-success">
+                <h4>Internal Developer Platform (IDP)</h4>
+                <p>The <strong>whole system</strong>: APIs, automation, controllers, pipelines, GitOps, infrastructure modules, policies and runtime. It does the work.</p>
+                <ul>
+                    <li>Examples: Kubernetes + Argo CD + Crossplane + Terraform modules + CI templates + OPA/Kyverno policies</li>
+                    <li>Can be used with no UI at all (git, CLI, API)</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h4>Developer Portal</h4>
+                <p>One <strong>interface</strong> to the platform: a web UI with a service catalog, templates, docs and plugin views. It shows and triggers the work.</p>
+                <ul>
+                    <li>Examples: Backstage, Port, Cortex, OpsLevel</li>
+                    <li>A portal with no automation behind it is a wiki with a nicer search (see section 7)</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="cognitive-load">Cognitive Load</h3>
+
+        <p>Team Topologies borrows three types of cognitive load from learning research. A platform's job is to remove extraneous load so teams have room for the load that matters.</p>
+
+        <table>
+            <tr><th>Type</th><th>Meaning</th><th>Platform effect</th></tr>
+            <tr><td><strong>Intrinsic</strong></td><td>Skills fundamental to the task (the language, the domain)</td><td>Reduced through training and good docs</td></tr>
+            <tr><td><strong>Extraneous</strong></td><td>Environment and mechanics (how to get a certificate, write a Helm chart, wire alerts)</td><td><strong>Removed</strong> by golden paths and self-service</td></tr>
+            <tr><td><strong>Germane</strong></td><td>Domain thinking that creates business value</td><td>Freed up: this is where teams should spend their attention</td></tr>
+        </table>
+
+        <h3 id="team-topologies-team-types-and-interaction-modes">Team Topologies: Team Types and Interaction Modes</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Four Fundamental Team Types</h4>
+                <ul>
+                    <li><strong>Stream-aligned team:</strong> owns a flow of business change end to end (a product, a user journey). The platform's main customer.</li>
+                    <li><strong>Platform team:</strong> provides internal services that reduce the stream-aligned teams' cognitive load.</li>
+                    <li><strong>Enabling team:</strong> specialists who help other teams adopt new skills or tools, then step away.</li>
+                    <li><strong>Complicated-subsystem team:</strong> owns a part that needs deep specialist knowledge (a video codec, a pricing engine).</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Three Interaction Modes</h4>
+                <ul>
+                    <li><strong>Collaboration:</strong> two teams work closely for a limited time to discover something new (for example, co-designing the first golden path with a pilot team).</li>
+                    <li><strong>X-as-a-Service:</strong> one team consumes what another provides with minimal collaboration. The steady-state mode between platform and stream-aligned teams.</li>
+                    <li><strong>Facilitating:</strong> one team (usually enabling) coaches another to remove a blocker or learn a practice.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card card-warning">
+            <p><strong>Key insight:</strong> Interaction modes change over time. A new capability starts in <em>collaboration</em> with one or two pilot teams, then moves to <em>X-as-a-Service</em> once the interface is stable. Staying in collaboration with every team forever means the platform has become a ticket queue with extra meetings.</p>
+        </div>
+
+        <h3 id="golden-paths-2">Golden Paths</h3>
+
+        <div class="card card-success">
+            <p>A <strong>golden path</strong> (Spotify's term; Netflix says "paved road") is an opinionated, supported, well-documented way to do a common task, such as "create a new HTTP service" or "add a PostgreSQL database". It bundles a template, automation and docs so the default choice is also the secure, observable, compliant choice.</p>
+            <ul>
+                <li><strong>Opinionated:</strong> one recommended stack, not a menu of ten</li>
+                <li><strong>Supported:</strong> the platform team fixes it when it breaks and upgrades it over time</li>
+                <li><strong>Optional:</strong> teams may leave the path, but then own what they built (see escape hatches in section 4)</li>
+                <li><strong>End to end:</strong> from an empty repository to a service running in production with dashboards, SLOs and on-call</li>
+            </ul>
+        </div>
+
+        <h3 id="how-it-relates-to-devops-and-sre">How It Relates to DevOps and SRE</h3>
+
+        <table>
+            <tr><th>Discipline</th><th>Core idea</th><th>Typical output</th><th>Relation to the platform</th></tr>
+            <tr><td><strong>DevOps</strong></td><td>Culture and practices: teams build and run their software ("you build it, you run it"), fast feedback, automation</td><td>CI/CD pipelines, shared ownership, small batches</td><td>The platform makes DevOps scale: teams own their services without each re-learning Kubernetes, IaC and observability</td></tr>
+            <tr><td><strong>SRE</strong></td><td>Reliability as an engineering problem: SLOs, error budgets, toil reduction, incident response</td><td>SLOs, alerting, postmortems, capacity plans</td><td>SRE practices are packaged into the platform (default SLOs, alert rules, runbooks); SREs often consult on golden paths</td></tr>
+            <tr><td><strong>Platform engineering</strong></td><td>Treat internal tooling as a product that reduces cognitive load</td><td>IDP, golden paths, portal, self-service APIs</td><td>Provides the paved roads DevOps teams travel and the guardrails SRE wants</td></tr>
+        </table>
+
+        <p>See <a href="sre.html">SRE Principles</a> for SLOs and error budgets, and <a href="cicd.html">CI/CD &amp; GitOps</a> for the pipeline building blocks a golden path reuses.</p>
+
+        <!-- ============================================ -->
+        <!-- 2. Platform capabilities -->
+        <!-- ============================================ -->
+        <h2 id="platform-capabilities">2. Platform Capabilities</h2>
+
+        <h3 id="cncf-platforms-white-paper-capability-areas">CNCF Platforms White Paper: Capability Areas</h3>
+
+        <p>The CNCF TAG App Delivery Platforms White Paper groups what a cloud-native platform can offer into 13 capability areas. No platform needs all of them on day one; pick the ones that remove the most friction for your teams.</p>
+
+        <table>
+            <tr><th>#</th><th>Capability</th><th>What it provides</th><th>Example projects</th></tr>
+            <tr><td>1</td><td><strong>Web portals for provisioning and observing capabilities</strong></td><td>Docs, service catalog, project templates, telemetry about systems</td><td>Backstage</td></tr>
+            <tr><td>2</td><td><strong>APIs for automatically provisioning capabilities</strong></td><td>Structured formats to create, update, delete and observe capabilities</td><td>Kubernetes, Crossplane, Operator Framework, Helm, KubeVela</td></tr>
+            <tr><td>3</td><td><strong>Golden path templates and docs</strong></td><td>Templated compositions of code and capabilities for fast project start</td><td>ArtifactHub</td></tr>
+            <tr><td>4</td><td><strong>Automation for building and testing products</strong></td><td>Build and test of services</td><td>Tekton, Jenkins, Buildpacks, ko, Carvel</td></tr>
+            <tr><td>5</td><td><strong>Automation for delivering and verifying services</strong></td><td>Deploy and verify releases</td><td>Argo, Flux, Keptn, Flagger, OpenFeature</td></tr>
+            <tr><td>6</td><td><strong>Development environments</strong></td><td>Hosted IDEs, remote dev loops</td><td>Devfile, Telepresence, DevSpace</td></tr>
+            <tr><td>7</td><td><strong>Application observability</strong></td><td>Instrument, collect and analyse telemetry, including cost</td><td>OpenTelemetry, Jaeger, Prometheus, Thanos, Grafana, OpenCost</td></tr>
+            <tr><td>8</td><td><strong>Infrastructure services</strong></td><td>Compute, networking, storage</td><td>Kubernetes, Knative, KEDA, Cilium, Istio, Envoy, Rook</td></tr>
+            <tr><td>9</td><td><strong>Data services</strong></td><td>Databases, caches, object stores</td><td>TiKV, Vitess, SchemaHero</td></tr>
+            <tr><td>10</td><td><strong>Messaging and event services</strong></td><td>Brokers, queues, event fabrics</td><td>Strimzi, NATS, Dapr</td></tr>
+            <tr><td>11</td><td><strong>Identity and secret services</strong></td><td>Workload and user identity, certificates, secret delivery</td><td>Keycloak, Dex, External Secrets, SPIFFE/SPIRE, cert-manager</td></tr>
+            <tr><td>12</td><td><strong>Security services</strong></td><td>Code and artifact scanning, runtime detection, policy enforcement</td><td>Falco, in-toto, KubeArmor, OPA, Kyverno</td></tr>
+            <tr><td>13</td><td><strong>Artifact storage</strong></td><td>Container images, packages, source code</td><td>Harbor, Distribution, ArtifactHub</td></tr>
+        </table>
+
+        <h3 id="cncf-platform-engineering-maturity-model">CNCF Platform Engineering Maturity Model</h3>
+
+        <p>The companion maturity model rates a platform program on <strong>five aspects</strong> across <strong>four levels</strong>. Organizations are usually at different levels per aspect; the model is for finding the next step, not a score to maximize.</p>
+
+        <table>
+            <tr><th>Aspect</th><th>Level 1: Provisional</th><th>Level 2: Operationalized</th><th>Level 3: Scalable</th><th>Level 4: Optimizing</th></tr>
+            <tr><td><strong>Investment</strong><br><em>How are staff and funds allocated?</em></td><td>Voluntary or temporary</td><td>Dedicated team</td><td>As product</td><td>Enabled ecosystem</td></tr>
+            <tr><td><strong>Adoption</strong><br><em>Why and how do users adopt?</em></td><td>Erratic</td><td>Extrinsic push</td><td>Intrinsic pull</td><td>Participatory</td></tr>
+            <tr><td><strong>Interfaces</strong><br><em>How do users consume capabilities?</em></td><td>Custom processes</td><td>Standard tooling</td><td>Self-service solutions</td><td>Integrated services</td></tr>
+            <tr><td><strong>Operations</strong><br><em>How are capabilities planned and maintained?</em></td><td>By request</td><td>Centrally tracked</td><td>Centrally enabled</td><td>Managed services</td></tr>
+            <tr><td><strong>Measurement</strong><br><em>How is feedback gathered and used?</em></td><td>Ad hoc</td><td>Consistent collection</td><td>Insights</td><td>Quantitative and qualitative</td></tr>
+        </table>
+
+        <div class="card card-info">
+            <p><strong>How to use it:</strong> "Extrinsic push" (a mandate) to "intrinsic pull" (teams choose the platform because it is better) is the move most platform programs struggle with. It needs product management, self-service interfaces and real feedback loops, not more mandates.</p>
+        </div>
+
+        <h3 id="reference-architecture">Reference Architecture</h3>
+
+        <div class="diagram">
+            <div class="diagram-label">Internal Developer Platform: Reference Architecture</div>
+            <pre>
+                         Developers (CLI / IDE / Git / Browser)
+                                        |
+  +-------------------------------------v--------------------------------------+
+  |  DEVELOPER CONTROL PLANE  (portal + interfaces)                            |
+  |  Backstage: Software Catalog | Software Templates | TechDocs | Plugins     |
+  |  Git repos (app + config)    | platform CLI / API                          |
+  +-------------------------------------+--------------------------------------+
+                                        | PR / commit / template run
+  +-------------------------------------v--------------------------------------+
+  |  INTEGRATION AND DELIVERY                                                  |
+  |  CI (GitHub Actions, Tekton) -> build, test, scan, sign -> registry        |
+  |  CD via GitOps (Argo CD): desired state in Git -> sync to clusters         |
+  +-------------------------------------+--------------------------------------+
+                                        |
+  +-------------------------------------v--------------------------------------+
+  |  RESOURCE PLANE  (orchestration via IaC and controllers)                   |
+  |  Crossplane XRs + Compositions | Terraform modules (Atlantis / HCP TF)     |
+  |  AWS Controllers for Kubernetes (ACK)                                      |
+  +-------------------------------------+--------------------------------------+
+                                        |
+  +-------------------------------------v--------------------------------------+
+  |  RUNTIME                                                                   |
+  |  Kubernetes clusters | managed DBs, queues, buckets | network, DNS, certs  |
+  +----------------------------------------------------------------------------+
+
+  Cross-cutting planes (wired into every layer above):
+  +------------------------------------+  +------------------------------------+
+  | OBSERVABILITY                      |  | SECURITY                           |
+  | OpenTelemetry, Prometheus, Grafana |  | Identity (OIDC, IRSA/Pod Identity) |
+  | logs, traces, SLOs, cost (OpenCost)|  | secrets (External Secrets, Vault)  |
+  | alerts -> on-call                  |  | policy (Kyverno/OPA), image signing|
+  +------------------------------------+  +------------------------------------+
+            </pre>
+        </div>
+
+        <p>For the delivery layer in depth, see <a href="../kubernetes-advanced/argocd-gitops.html">ArgoCD &amp; GitOps</a>. For the identity and secrets plane, see <a href="secrets-management.html">Secrets Management</a>.</p>
+
+        <!-- ============================================ -->
+        <!-- 3. Backstage -->
+        <!-- ============================================ -->
+        <h2 id="backstage">3. Backstage (v1.58.0)</h2>
+
+        <div class="card card-info">
+            <h3 id="what-backstage-is" class="heading-sm">What Backstage Is</h3>
+            <p>Backstage is an open-source framework for building developer portals, created at Spotify and now a CNCF incubating project. It is a framework, not a finished product: you create your own Backstage app (TypeScript, React frontend, Node.js backend), add plugins, and deploy it like any other service. Its four core features are the <strong>Software Catalog</strong>, <strong>Software Templates</strong> (the scaffolder), <strong>TechDocs</strong> and <strong>Search</strong>, all extended through plugins.</p>
+        </div>
+
+        <h3 id="the-software-catalog">The Software Catalog</h3>
+
+        <p>The catalog is a central registry of everything the organization owns: services, websites, libraries, APIs, infrastructure and the teams that own them. Each entity is described by a YAML file (by convention <code>catalog-info.yaml</code> at the root of the repository) that the catalog ingests from Git.</p>
+
+        <table>
+            <tr><th>Kind</th><th>Represents</th><th>Required <code>spec</code> fields</th></tr>
+            <tr><td><strong>Component</strong></td><td>A piece of software: <code>service</code>, <code>website</code>, <code>library</code></td><td><code>type</code>, <code>lifecycle</code>, <code>owner</code></td></tr>
+            <tr><td><strong>API</strong></td><td>An interface a component provides: <code>openapi</code>, <code>asyncapi</code>, <code>graphql</code>, <code>grpc</code></td><td><code>type</code>, <code>lifecycle</code>, <code>owner</code>, <code>definition</code></td></tr>
+            <tr><td><strong>System</strong></td><td>A set of components, APIs and resources that together deliver a function</td><td><code>owner</code></td></tr>
+            <tr><td><strong>Domain</strong></td><td>A business area grouping systems</td><td><code>owner</code></td></tr>
+            <tr><td><strong>Resource</strong></td><td>Infrastructure a component needs: database, bucket, cluster</td><td><code>type</code>, <code>owner</code></td></tr>
+            <tr><td><strong>Group</strong></td><td>A team or org unit</td><td><code>type</code>, <code>children</code> (may be empty)</td></tr>
+            <tr><td><strong>User</strong></td><td>A person</td><td><code>memberOf</code> (may be empty)</td></tr>
+        </table>
+
+        <p>All of these kinds use <code>apiVersion: backstage.io/v1alpha1</code>. Several documents can live in one file, separated by <code>---</code>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">catalog-info.yaml</span>
+                <span class="tag tag-blue">Backstage Catalog</span>
+            </div>
+            <pre>
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: payments
+  description: Everything about taking and refunding money
+spec:
+  owner: group:default/payments-leads
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: checkout
+  description: Checkout flow, from cart to payment confirmation
+spec:
+  owner: group:default/team-checkout
+  domain: payments
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: payments-api
+  title: Payments API
+  description: Authorizes and captures card payments
+  tags:
+    - java
+    - grpc
+  links:
+    - url: https://grafana.acme.io/d/payments-api
+      title: Service dashboard
+  annotations:
+    github.com/project-slug: acme/payments-api
+    backstage.io/techdocs-ref: dir:.
+    backstage.io/source-template: template:default/java-service
+    backstage.io/kubernetes-id: payments-api
+    sonarqube.org/project-key: acme_payments-api
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/team-checkout
+  system: checkout
+  providesApis:
+    - payments-api
+  consumesApis:
+    - fraud-score-api
+  dependsOn:
+    - resource:default/payments-db
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: payments-api
+  description: Public payments API (OpenAPI 3)
+spec:
+  type: openapi
+  lifecycle: production
+  owner: group:default/team-checkout
+  system: checkout
+  definition:
+    $text: ./openapi.yaml
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: payments-db
+  description: PostgreSQL 16 database for payments-api
+spec:
+  type: database
+  owner: group:default/team-checkout
+  system: checkout
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: team-checkout
+spec:
+  type: team
+  profile:
+    displayName: Team Checkout
+    email: checkout@acme.io
+  parent: payments-leads
+  children: []
+  members:
+    - jdoe
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: jdoe
+spec:
+  profile:
+    displayName: Jane Doe
+    email: jane.doe@acme.io
+  memberOf:
+    - team-checkout
+            </pre>
+        </div>
+
+        <div class="card card-warning">
+            <p><strong>In practice:</strong> Groups and Users are rarely written by hand. Load them from your identity provider with an org entity provider (GitHub, GitLab, Microsoft Entra ID via Microsoft Graph, LDAP) so ownership stays current when people move teams.</p>
+        </div>
+
+        <h3 id="common-annotations">Common Annotations</h3>
+
+        <p>Annotations connect an entity to other tools. Plugins read them to know which repository, dashboard or project belongs to the entity. The <code>backstage.io/</code> prefix is reserved for Backstage core.</p>
+
+        <table>
+            <tr><th>Annotation</th><th>Example value</th><th>Used by</th></tr>
+            <tr><td><code>github.com/project-slug</code></td><td><code>acme/payments-api</code></td><td>GitHub Actions, pull request and insights plugins</td></tr>
+            <tr><td><code>backstage.io/techdocs-ref</code></td><td><code>dir:.</code></td><td>TechDocs: where <code>mkdocs.yml</code> lives</td></tr>
+            <tr><td><code>backstage.io/source-location</code></td><td><code>url:https://github.com/acme/payments-api/</code></td><td>Source links, scaffolder</td></tr>
+            <tr><td><code>backstage.io/source-template</code></td><td><code>template:default/java-service</code></td><td>Which template created the entity (adoption tracking)</td></tr>
+            <tr><td><code>backstage.io/managed-by-location</code></td><td>set automatically</td><td>Catalog: where the entity was ingested from</td></tr>
+            <tr><td><code>backstage.io/kubernetes-id</code></td><td><code>payments-api</code></td><td>Kubernetes plugin: matches workloads labelled <code>backstage.io/kubernetes-id</code></td></tr>
+            <tr><td><code>sonarqube.org/project-key</code></td><td><code>acme_payments-api</code></td><td>SonarQube plugin</td></tr>
+            <tr><td><code>jenkins.io/job-full-name</code></td><td><code>payments/payments-api</code></td><td>Jenkins plugin</td></tr>
+            <tr><td><code>vault.io/secrets-path</code></td><td><code>payments/payments-api</code></td><td>Vault plugin</td></tr>
+        </table>
+
+        <h3 id="relations">Relations</h3>
+
+        <p>The catalog turns <code>spec</code> references into a graph of named relations, each with a reverse. This graph powers ownership views, dependency maps and "who do I page" lookups.</p>
+
+        <table>
+            <tr><th>Field</th><th>Relation</th><th>Reverse</th></tr>
+            <tr><td><code>spec.owner</code></td><td><code>ownedBy</code></td><td><code>ownerOf</code></td></tr>
+            <tr><td><code>spec.system</code>, <code>spec.domain</code>, <code>spec.subcomponentOf</code>, <code>spec.subdomainOf</code></td><td><code>partOf</code></td><td><code>hasPart</code></td></tr>
+            <tr><td><code>spec.providesApis</code></td><td><code>providesApi</code></td><td><code>apiProvidedBy</code></td></tr>
+            <tr><td><code>spec.consumesApis</code></td><td><code>consumesApi</code></td><td><code>apiConsumedBy</code></td></tr>
+            <tr><td><code>spec.dependsOn</code></td><td><code>dependsOn</code></td><td><code>dependencyOf</code></td></tr>
+            <tr><td><code>spec.parent</code> (Group)</td><td><code>childOf</code></td><td><code>parentOf</code></td></tr>
+            <tr><td><code>spec.members</code> / <code>spec.memberOf</code></td><td><code>hasMember</code></td><td><code>memberOf</code></td></tr>
+        </table>
+
+        <div class="diagram">
+            <div class="diagram-label">Catalog Graph for the Example Above</div>
+            <pre>
+  Domain: payments
+       ^ partOf
+       |
+  System: checkout  &lt;--partOf--  Resource: payments-db
+       ^ partOf                          ^ dependsOn
+       |                                 |
+  Component: payments-api ---------------+
+       |  providesApi --&gt; API: payments-api
+       |  consumesApi --&gt; API: fraud-score-api
+       |  ownedBy
+       v
+  Group: team-checkout --childOf--&gt; Group: payments-leads
+       ^ memberOf
+       |
+  User: jdoe
+            </pre>
+        </div>
+
+        <h3 id="software-templates-the-scaffolder">Software Templates (the Scaffolder)</h3>
+
+        <p>Software Templates are the engine of golden paths in Backstage. A <code>Template</code> entity (<code>apiVersion: scaffolder.backstage.io/v1beta3</code>) has two halves:</p>
+        <ul>
+            <li><strong><code>parameters</code></strong>: a JSON Schema form, rendered in the UI as one page per list item. Custom fields such as <code>OwnerPicker</code> and <code>RepoUrlPicker</code> pick catalog entities and repository locations.</li>
+            <li><strong><code>steps</code></strong>: actions the scaffolder backend runs in order, each with an <code>id</code>, an <code>action</code> and an <code>input</code>. Values use <code>${{ }}</code> expressions to read <code>parameters</code> and earlier <code>steps</code> outputs.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">templates/java-service/template.yaml</span>
+                <span class="tag tag-green">scaffolder.backstage.io/v1beta3</span>
+            </div>
+            <pre>
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: java-service
+  title: Java HTTP service (golden path)
+  description: Spring Boot service with CI, Dockerfile, Helm chart, Argo CD app, dashboards and SLOs
+  tags:
+    - java
+    - recommended
+  annotations:
+    backstage.io/time-saved: PT16H
+spec:
+  owner: group:default/platform-team
+  type: service
+
+  parameters:
+    - title: Service details
+      required:
+        - name
+        - owner
+      properties:
+        name:
+          title: Name
+          type: string
+          description: Lowercase, dash-separated, unique in the catalog
+          pattern: '^[a-z][a-z0-9-]{2,30}$'
+          ui:autofocus: true
+        description:
+          title: Description
+          type: string
+        owner:
+          title: Owner
+          type: string
+          description: Team that owns and is on call for this service
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: Group
+        system:
+          title: System
+          type: string
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: System
+        tier:
+          title: Service tier
+          type: string
+          enum: [tier-1, tier-2, tier-3]
+          default: tier-2
+          description: Sets the default SLO and paging policy
+    - title: Repository
+      required:
+        - repoUrl
+      properties:
+        repoUrl:
+          title: Repository location
+          type: string
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts:
+              - github.com
+            allowedOwners:
+              - acme
+
+  steps:
+    - id: fetch
+      name: Fetch skeleton
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          system: ${{ parameters.system }}
+          tier: ${{ parameters.tier }}
+
+    - id: publish
+      name: Create GitHub repository
+      action: publish:github
+      input:
+        repoUrl: ${{ parameters.repoUrl }}
+        description: ${{ parameters.description }}
+        defaultBranch: main
+        repoVisibility: internal
+
+    - id: register
+      name: Register in catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Repository
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: Open in catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
+            </pre>
+        </div>
+
+        <table>
+            <tr><th>Action</th><th>What it does</th><th>Key inputs</th></tr>
+            <tr><td><code>fetch:template</code></td><td>Copies a skeleton directory and renders it with Nunjucks (<code>${{ values.name }}</code> inside files)</td><td><code>url</code>, <code>values</code>, <code>targetPath</code></td></tr>
+            <tr><td><code>fetch:plain</code></td><td>Copies files without templating</td><td><code>url</code>, <code>targetPath</code></td></tr>
+            <tr><td><code>publish:github</code></td><td>Creates the repository and pushes the workspace (GitHub module of the scaffolder backend)</td><td><code>repoUrl</code>, <code>description</code>, <code>defaultBranch</code>, <code>repoVisibility</code></td></tr>
+            <tr><td><code>catalog:register</code></td><td>Registers the new <code>catalog-info.yaml</code> as a catalog location</td><td><code>repoContentsUrl</code> + <code>catalogInfoPath</code>, or <code>catalogInfoUrl</code></td></tr>
+            <tr><td><code>publish:github:pull-request</code></td><td>Opens a PR on an existing repository (for "day 2" templates: add a database, add a queue)</td><td><code>repoUrl</code>, <code>branchName</code>, <code>title</code>, <code>description</code></td></tr>
+        </table>
+
+        <div class="card card-info">
+            <p><strong>Tip:</strong> Your Backstage instance lists every installed action, with its input schema, at <code>/create/actions</code>. Check there before writing a step: actions come from modules you install, and their inputs differ between versions.</p>
+        </div>
+
+        <h3 id="techdocs">TechDocs</h3>
+
+        <div class="card">
+            <p>TechDocs is Backstage's "docs like code" feature. Engineers write Markdown next to the code, with an <code>mkdocs.yml</code>; the entity points at it with <code>backstage.io/techdocs-ref: dir:.</code>. TechDocs builds the site with MkDocs and the <code>techdocs-core</code> plugin and shows it on the entity's Docs tab.</p>
+            <ul>
+                <li><strong>Local builder</strong> (<code>techdocs.builder: 'local'</code>): Backstage builds docs on first view. Fine for trying it out.</li>
+                <li><strong>External builder</strong> (<code>techdocs.builder: 'external'</code>): CI runs <code>techdocs-cli generate</code> and <code>techdocs-cli publish</code> to object storage (S3, GCS, Azure Blob); Backstage only reads. Recommended for production: faster pages and no MkDocs in the Backstage container.</li>
+            </ul>
+        </div>
+
+        <h3 id="plugins">Plugins</h3>
+
+        <p>Almost everything in Backstage is a plugin: the catalog, the scaffolder and TechDocs are plugins too. A feature usually ships as a <strong>frontend plugin</strong> (React UI on the entity page) plus a <strong>backend plugin</strong> (API, data fetching, credentials kept server side). Community plugins live in the <code>backstage/community-plugins</code> repository and in vendor repositories; browse them in the plugin directory on backstage.io.</p>
+
+        <table>
+            <tr><th>Plugin area</th><th>Examples</th><th>What developers get</th></tr>
+            <tr><td>Kubernetes</td><td>Core Kubernetes plugin</td><td>Pods, deployments and errors for the entity, across clusters</td></tr>
+            <tr><td>CI/CD and GitOps</td><td>GitHub Actions, Jenkins, Argo CD (community)</td><td>Build status and sync status on the entity page</td></tr>
+            <tr><td>Observability</td><td>Grafana, Prometheus, Datadog</td><td>Dashboards and alerts linked to the service</td></tr>
+            <tr><td>On-call</td><td>PagerDuty, Opsgenie</td><td>Who is on call, open incidents, "page the owner" button</td></tr>
+            <tr><td>Quality and security</td><td>SonarQube, Snyk, Tech Insights scorecards</td><td>Code health, vulnerabilities, scorecards that check standards</td></tr>
+            <tr><td>Cost</td><td>OpenCost, cloud cost plugins</td><td>Cost per component or team</td></tr>
+        </table>
+
+        <h3 id="the-new-backend-system">The New Backend System</h3>
+
+        <div class="card card-info">
+            <p>The backend system is how Backstage wires backend plugins together. You create a backend with <code>createBackend()</code> from <code>@backstage/backend-defaults</code> and install features with <code>backend.add(...)</code>. Its building blocks are:</p>
+            <ul>
+                <li><strong>Plugins:</strong> independent features (catalog, scaffolder, techdocs, search), each behaving like its own microservice</li>
+                <li><strong>Modules:</strong> extend a plugin through its <strong>extension points</strong> (for example, a scaffolder module adds the GitHub actions; a catalog module adds a GitHub org entity provider)</li>
+                <li><strong>Services:</strong> shared dependencies injected into plugins (logger, database, config, auth, httpRouter, scheduler)</li>
+            </ul>
+            <p>Before this system, every plugin needed hand-written glue code in <code>packages/backend</code>; now installing a plugin is usually one line. New apps use it by default, and the legacy helper package <code>@backstage/backend-common</code> is deprecated, so migrate older backends.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">packages/backend/src/index.ts</span>
+                <span class="tag tag-purple">TypeScript</span>
+            </div>
+            <pre>
+import { createBackend } from '@backstage/backend-defaults';
+
+const backend = createBackend();
+
+backend.add(import('@backstage/plugin-app-backend'));
+backend.add(import('@backstage/plugin-auth-backend'));
+backend.add(import('@backstage/plugin-auth-backend-module-github-provider'));
+
+// Software Catalog + GitHub discovery and org ingestion
+backend.add(import('@backstage/plugin-catalog-backend'));
+backend.add(import('@backstage/plugin-catalog-backend-module-github'));
+backend.add(import('@backstage/plugin-catalog-backend-module-github-org'));
+
+// Scaffolder + GitHub actions (publish:github, publish:github:pull-request)
+backend.add(import('@backstage/plugin-scaffolder-backend'));
+backend.add(import('@backstage/plugin-scaffolder-backend-module-github'));
+
+backend.add(import('@backstage/plugin-techdocs-backend'));
+backend.add(import('@backstage/plugin-search-backend'));
+backend.add(import('@backstage/plugin-kubernetes-backend'));
+backend.add(import('@backstage/plugin-permission-backend'));
+
+backend.start();
+            </pre>
+        </div>
+
+        <h3 id="running-backstage">Running Backstage</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Create, Build and Upgrade</h4>
+                <ul>
+                    <li>Create the app: <code>npx @backstage/create-app@latest</code></li>
+                    <li>Configure in <code>app-config.yaml</code> (plus <code>app-config.production.yaml</code>); secrets come from environment variables, for example <code>${GITHUB_TOKEN}</code></li>
+                    <li>Use PostgreSQL in production (SQLite is for local development)</li>
+                    <li>Build your own container image: <code>yarn build:backend</code>, then the Dockerfile the app ships with</li>
+                    <li>Upgrade monthly with <code>yarn backstage-cli versions:bump</code>; Backstage releases roughly once a month, so skipping a year means a painful jump</li>
+                </ul>
+            </div>
+            <div class="card card-warning">
+                <h4>Helm Chart vs App Version</h4>
+                <ul>
+                    <li>The official chart (<code>backstage/charts</code>, repository <code>https://backstage.github.io/charts</code>) has its own version number, separate from the Backstage release number</li>
+                    <li>The chart's default image tag <strong>lags the current Backstage release</strong>, and the default image is a demo app, not yours</li>
+                    <li>Always set <code>backstage.image</code> to the image you built from your app, pinned to an immutable tag</li>
+                    <li>Run it like any production service: 2+ replicas, managed PostgreSQL, SSO, ingress with TLS, and the permission framework on</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">backstage-values.yaml</span>
+                <span class="tag tag-blue">Helm values</span>
+            </div>
+            <pre>
+# helm repo add backstage https://backstage.github.io/charts
+# helm upgrade --install backstage backstage/backstage -n backstage --create-namespace -f backstage-values.yaml
+backstage:
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: acme/backstage          # your app image, not the demo image
+    tag: "1.58.0-acme.7"                # immutable tag built from your app
+  extraEnvVarsSecrets:
+    - backstage-secrets                 # GITHUB_TOKEN, AUTH_GITHUB_CLIENT_SECRET, POSTGRES_PASSWORD
+  appConfig:
+    app:
+      baseUrl: https://backstage.acme.io
+    backend:
+      baseUrl: https://backstage.acme.io
+      database:
+        client: pg
+        connection:
+          host: backstage-db.internal.acme.io
+          port: 5432
+          user: backstage
+          password: ${POSTGRES_PASSWORD}
+    techdocs:
+      builder: external
+      publisher:
+        type: awsS3
+        awsS3:
+          bucketName: acme-techdocs
+ingress:
+  enabled: true
+  className: nginx
+  host: backstage.acme.io
+  tls:
+    enabled: true
+    secretName: backstage-tls
+postgresql:
+  enabled: false                        # use a managed database in production
+            </pre>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 4. Golden paths in practice -->
+        <!-- ============================================ -->
+        <h2 id="golden-paths">4. Golden Paths in Practice</h2>
+
+        <p>A golden path is only "golden" if it reaches production. The example below is a "new service" path: one form in the portal produces a repository, a working pipeline, a deployment, dashboards, SLOs and an on-call rotation. Every step is automation the platform team owns; the developer fills in a name, an owner and a tier.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">"New Service" Golden Path: Template to Production</div>
+            <pre>
+ [1] Portal form              [2] Repository                 [3] CI
+ Backstage template   ---&gt;    acme/payments-api       ---&gt;   build, test, scan,
+ name, owner, tier            src/ Dockerfile chart/         sign, push image,
+ repo location                .github/workflows/ci.yaml      bump image tag in
+                              catalog-info.yaml  docs/       deploy config (PR)
+                              slo.yaml                              |
+                                                                    v
+ [6] Operate                  [5] Observe                    [4] Deliver (GitOps)
+ on-call rotation      &lt;---   dashboards from        &lt;---    Argo CD Application
+ created for owner            templates, SLO +               (generated by an
+ runbook in TechDocs          burn-rate alerts               ApplicationSet) syncs
+ catalog shows owner          linked in catalog              chart to dev, then
+                                                             staging, then prod
+            </pre>
+        </div>
+
+        <h3 id="what-the-template-generates">What the Template Generates</h3>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">templates/java-service/skeleton/</span>
+                <span class="tag tag-orange">Repository layout</span>
+            </div>
+            <pre>
+skeleton/
+├── catalog-info.yaml          # Component with owner, system, annotations
+├── mkdocs.yml                 # TechDocs site, includes docs/runbook.md
+├── docs/
+│   ├── index.md
+│   └── runbook.md             # pre-filled alert-to-action runbook
+├── Dockerfile                 # multi-stage, distroless, non-root
+├── .github/workflows/ci.yaml  # calls the platform's reusable workflow
+├── chart/                     # thin wrapper over the platform's base chart
+│   ├── Chart.yaml
+│   └── values.yaml
+├── deploy/
+│   ├── values-dev.yaml
+│   ├── values-staging.yaml
+│   └── values-prod.yaml
+├── slo.yaml                   # availability + latency SLOs by tier
+└── src/...
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">skeleton/.github/workflows/ci.yaml</span>
+                <span class="tag tag-blue">GitHub Actions</span>
+            </div>
+            <pre>
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write        # OIDC to the registry and cloud, no long-lived keys
+  packages: write
+
+jobs:
+  build:
+    # Reusable workflow owned and versioned by the platform team
+    uses: acme/platform-workflows/.github/workflows/java-service.yaml@v4
+    with:
+      service-name: ${{ values.name }}
+      java-version: "21"
+    secrets: inherit
+            </pre>
+        </div>
+
+        <div class="card card-info">
+            <p><strong>Why a reusable workflow:</strong> the generated repository references the platform's pipeline by version (<code>@v4</code>) instead of copying 300 lines of YAML. A security fix in the shared workflow reaches every service on the next major-version bump, and teams opt in to <code>@v5</code> on their own schedule. The same idea applies to the Helm chart: <code>chart/</code> depends on a versioned base chart rather than containing copied templates.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">platform-gitops/applicationsets/services.yaml</span>
+                <span class="tag tag-green">Argo CD</span>
+            </div>
+            <pre>
+# One ApplicationSet turns every service folder into Argo CD Applications,
+# so the template never needs cluster credentials.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/acme/platform-gitops.git
+              revision: main
+              files:
+                - path: "services/*/service.json"   # name, repoURL, owner
+          - list:
+              elements:
+                - env: dev
+                  cluster: https://dev.k8s.acme.io
+                - env: prod
+                  cluster: https://prod.k8s.acme.io
+  template:
+    metadata:
+      name: "{{ .name }}-{{ .env }}"
+      labels:
+        team: "{{ .owner }}"
+    spec:
+      project: "{{ .owner }}"
+      source:
+        repoURL: "{{ .repoURL }}"
+        targetRevision: main
+        path: chart
+        helm:
+          valueFiles:
+            - "../deploy/values-{{ .env }}.yaml"
+      destination:
+        server: "{{ .cluster }}"
+        namespace: "{{ .name }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+            </pre>
+        </div>
+
+        <p>The template adds a <code>services/payments-api/service.json</code> file to the GitOps repository with a <code>publish:github:pull-request</code> step, and the platform team's review rules decide whether that PR merges automatically. See <a href="../kubernetes-advanced/argocd-gitops.html">ArgoCD &amp; GitOps</a> for ApplicationSets, sync waves and projects.</p>
+
+        <h3 id="day-1-operability-built-in">Day-1 Operability, Built In</h3>
+
+        <div class="point">
+            <div class="point-num">1</div>
+            <div class="point-content">
+                <div class="point-title">Dashboards</div>
+                The base chart exposes metrics at a standard path and labels pods with the service name; a dashboard-as-code template (Grafana JSON or Grafonnet) creates a RED dashboard per service, linked from the catalog entity.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num green">2</div>
+            <div class="point-content">
+                <div class="point-title">SLOs and alerts</div>
+                The <code>tier</code> chosen in the form sets default SLO targets (for example 99.9% for tier-1, 99.5% for tier-2) and generates multi-window burn-rate alerts with tools such as Sloth or Pyrra. Teams tune targets later; nobody starts from zero. See <a href="sre.html">SRE Principles</a>.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num purple">3</div>
+            <div class="point-content">
+                <div class="point-title">On-call and ownership</div>
+                The owner Group gets an on-call schedule and escalation policy (PagerDuty or Opsgenie via Terraform), and alerts route to it. The catalog shows who is on call for each component.
+            </div>
+        </div>
+        <div class="point">
+            <div class="point-num orange">4</div>
+            <div class="point-content">
+                <div class="point-title">Security defaults</div>
+                Image scanning and signing in CI, non-root containers, a default NetworkPolicy, and secrets delivered through External Secrets rather than environment files. See <a href="secrets-management.html">Secrets Management</a>.
+            </div>
+        </div>
+
+        <h3 id="keep-escape-hatches">Keep Escape Hatches</h3>
+
+        <div class="card card-warning">
+            <p>Golden paths must be <strong>optional and composable</strong>. A team with a real need must be able to leave part of the path without leaving the platform entirely.</p>
+            <ul>
+                <li><strong>Override, do not fork:</strong> every generated file has documented extension points (extra Helm values, an extra CI job, a custom Dockerfile stage)</li>
+                <li><strong>Eject one layer at a time:</strong> a team may replace the base chart with its own manifests and still use the CI, Argo CD and observability layers</li>
+                <li><strong>Guardrails, not gates:</strong> policies (Kyverno/OPA, required labels, image signing) apply whether or not a team is on the path, so leaving the path never means leaving security</li>
+                <li><strong>Ownership moves with the exit:</strong> off-path components are marked in the catalog, and the owning team supports them</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 5. Self-service infrastructure -->
+        <!-- ============================================ -->
+        <h2 id="self-service-infrastructure">5. Self-Service Infrastructure</h2>
+
+        <p>Developers need databases, queues, buckets and DNS records, not just deployments. Three common ways to offer them as self-service are Crossplane (Kubernetes-native composition), Terraform modules with a pull-request workflow, and cloud-provider controllers such as AWS Controllers for Kubernetes.</p>
+
+        <h3 id="crossplane-2-x">Crossplane 2.x</h3>
+
+        <div class="card card-info">
+            <p>Crossplane extends Kubernetes into a control plane for any resource. The platform team defines a new API (for example <code>PostgresDatabase</code>), and Crossplane continuously reconciles every instance of it into real cloud resources. Four concepts:</p>
+            <ul>
+                <li><strong>Managed resources (MRs):</strong> one-to-one Kubernetes representations of external resources (an RDS instance, an S3 bucket), installed by <strong>providers</strong></li>
+                <li><strong>Composite resource definition (XRD):</strong> defines the schema of your new API, like a CRD</li>
+                <li><strong>Composite resource (XR):</strong> an instance of that API, created by a developer</li>
+                <li><strong>Composition + functions:</strong> how one XR becomes many resources, expressed as a pipeline of composition functions</li>
+            </ul>
+        </div>
+
+        <h4>What Changed in Crossplane 2</h4>
+
+        <table>
+            <tr><th>Area</th><th>Crossplane 1.x</th><th>Crossplane 2.x</th></tr>
+            <tr><td>XR scope</td><td>Cluster-scoped XRs; developers used namespaced <strong>claims</strong></td><td>XRs are <strong>namespaced by default</strong> (<code>spec.scope: Namespaced</code>); claims are gone for new XRs</td></tr>
+            <tr><td>XRD API</td><td><code>apiextensions.crossplane.io/v1</code></td><td><code>apiextensions.crossplane.io/v2</code> with <code>scope</code>: <code>Namespaced</code>, <code>Cluster</code> or <code>LegacyCluster</code> (v1 behaviour, claims allowed)</td></tr>
+            <tr><td>Managed resources</td><td>Cluster-scoped</td><td><strong>Namespaced MRs</strong> (for example <code>s3.aws.m.upbound.io</code>); cluster-scoped MRs are legacy</td></tr>
+            <tr><td>What can be composed</td><td>Mainly Crossplane MRs</td><td><strong>Any Kubernetes resource</strong>: MRs, Deployments, third-party CRs (grant Crossplane RBAC for non-Crossplane kinds)</td></tr>
+            <tr><td>Composition logic</td><td>Native patch-and-transform or functions</td><td><strong>Functions only</strong> (<code>mode: Pipeline</code>); native patch-and-transform is removed, use <code>function-patch-and-transform</code></td></tr>
+            <tr><td>Crossplane fields on XRs</td><td>Mixed into <code>spec</code></td><td>Grouped under <code>spec.crossplane</code> (<code>compositionRef</code>, <code>resourceRefs</code>)</td></tr>
+            <tr><td>Removed</td><td>n/a</td><td><code>ControllerConfig</code> (use <code>DeploymentRuntimeConfig</code>), external secret stores, XR connection details, default package registry (use fully qualified package URLs)</td></tr>
+            <tr><td>New</td><td>n/a</td><td><strong>Operations</strong> (alpha): <code>Operation</code>, <code>CronOperation</code>, <code>WatchOperation</code> run function pipelines to completion, like a Job</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">xrd-postgresdatabase.yaml</span>
+                <span class="tag tag-purple">Crossplane XRD</span>
+            </div>
+            <pre>
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: postgresdatabases.platform.acme.io
+spec:
+  scope: Namespaced
+  group: platform.acme.io
+  names:
+    kind: PostgresDatabase
+    plural: postgresdatabases
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                size:
+                  type: string
+                  enum: [small, medium, large]
+                  default: small
+                engineVersion:
+                  type: string
+                  default: "16"
+              required:
+                - size
+            status:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">composition-postgres-aws.yaml</span>
+                <span class="tag tag-purple">Crossplane Composition</span>
+            </div>
+            <pre>
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: postgresdatabase-aws
+spec:
+  compositeTypeRef:
+    apiVersion: platform.acme.io/v1alpha1
+    kind: PostgresDatabase
+  mode: Pipeline
+  pipeline:
+    - step: render-resources
+      functionRef:
+        name: function-patch-and-transform
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: rds-instance
+            base:
+              apiVersion: rds.aws.m.upbound.io/v1beta1
+              kind: Instance
+              spec:
+                forProvider:
+                  region: eu-west-1
+                  engine: postgres
+                  allocatedStorage: 50
+                  storageEncrypted: true
+                  username: app
+                  manageMasterUserPassword: true   # password kept in AWS Secrets Manager
+                  skipFinalSnapshot: false
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.engineVersion
+                toFieldPath: spec.forProvider.engineVersion
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.size
+                toFieldPath: spec.forProvider.instanceClass
+                transforms:
+                  - type: map
+                    map:
+                      small: db.t4g.medium
+                      medium: db.m7g.large
+                      large: db.r7g.xlarge
+              - type: ToCompositeFieldPath
+                fromFieldPath: status.atProvider.address
+                toFieldPath: status.endpoint
+    - step: detect-readiness
+      functionRef:
+        name: function-auto-ready
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-patch-and-transform
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/function-patch-and-transform:v0.8.2
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-auto-ready
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/function-auto-ready:v0.5.0
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">team-orders/orders-db.yaml</span>
+                <span class="tag tag-green">What the developer writes</span>
+            </div>
+            <pre>
+# A namespaced XR: no claim needed in Crossplane 2
+apiVersion: platform.acme.io/v1alpha1
+kind: PostgresDatabase
+metadata:
+  name: orders-db
+  namespace: team-orders
+spec:
+  size: medium
+  engineVersion: "16"
+            </pre>
+        </div>
+
+        <div class="card card-success">
+            <p><strong>Why this is self-service:</strong> the developer commits ten lines to their GitOps folder; Argo CD applies them; Crossplane creates and keeps reconciling the database. The platform team controls encryption, backups, instance classes and region in the Composition, and can change them for every database at once. The function versions above are examples: pin the versions you have tested, and check the providers you use for namespaced MR support.</p>
+        </div>
+
+        <h3 id="terraform-modules-with-a-pull-request-workflow">Terraform Modules with a Pull-Request Workflow</h3>
+
+        <p>Many organizations already run Terraform. Self-service with Terraform means the platform team publishes <strong>versioned modules</strong> with safe defaults, and teams use them in their own root modules through pull requests. A PR automation tool runs <code>plan</code> on every PR and <code>apply</code> after approval, so the PR is the request, the review and the audit trail. See <a href="terraform.html">Terraform</a> for state, modules and workspaces.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">live/prod/orders-db/main.tf</span>
+                <span class="tag tag-purple">Terraform</span>
+            </div>
+            <pre>
+module "orders_db" {
+  source  = "app.terraform.io/acme/postgres/aws"   # private registry
+  version = "~> 3.2"                                 # platform-owned, semver
+
+  name          = "orders-db"
+  size          = "medium"          # module maps size -> instance class
+  engine_major  = 16
+  owner_team    = "team-orders"     # becomes tags + catalog owner
+  backup_policy = "tier-1"
+}
+
+output "endpoint" {
+  value = module.orders_db.endpoint
+}
+            </pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">atlantis.yaml</span>
+                <span class="tag tag-blue">Atlantis repo config</span>
+            </div>
+            <pre>
+version: 3
+automerge: true
+parallel_plan: true
+projects:
+  - name: orders-db-prod
+    dir: live/prod/orders-db
+    workspace: default
+    autoplan:
+      enabled: true
+      when_modified:
+        - "*.tf"
+        - "*.tfvars"
+    apply_requirements:       # server config must allow this override
+      - approved
+      - mergeable
+            </pre>
+        </div>
+
+        <table>
+            <tr><th>Option</th><th>How it works</th><th>Good fit</th></tr>
+            <tr><td><strong>Atlantis</strong></td><td>Self-hosted server; comments <code>atlantis plan</code> / <code>atlantis apply</code> on PRs; locks per project</td><td>Teams that want open source and full control of runners and credentials</td></tr>
+            <tr><td><strong>HCP Terraform</strong></td><td>HashiCorp's managed service: VCS-driven workspaces, remote state and runs, private module registry, policy checks (Sentinel or OPA), run tasks</td><td>Organizations that want a managed workflow with RBAC, policy and audit included</td></tr>
+        </table>
+
+        <h3 id="aws-controllers-for-kubernetes-ack">AWS Controllers for Kubernetes (ACK)</h3>
+
+        <div class="card">
+            <p>ACK is a set of AWS-maintained Kubernetes controllers, one per AWS service (S3, RDS, SQS, DynamoDB, IAM and others). Each controller exposes that service's API as CRDs, so a team can create an AWS resource with a manifest and Argo CD. It maps resources one to one and has no composition layer of its own; pair it with Helm charts, kro (Kube Resource Orchestrator) or Crossplane if you need higher-level abstractions.</p>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">team-orders/exports-bucket.yaml</span>
+                <span class="tag tag-orange">ACK S3</span>
+            </div>
+            <pre>
+apiVersion: s3.services.k8s.aws/v1alpha1
+kind: Bucket
+metadata:
+  name: orders-exports
+  namespace: team-orders
+spec:
+  name: acme-orders-exports-prod     # the real S3 bucket name
+  tagging:
+    tagSet:
+      - key: owner
+        value: team-orders
+            </pre>
+        </div>
+
+        <h3 id="when-to-use-which">When to Use Which</h3>
+
+        <table>
+            <tr><th>Question</th><th>Crossplane 2</th><th>Terraform + PR workflow</th><th>ACK</th></tr>
+            <tr><td>Interface for developers</td><td>Kubernetes API you design (XRDs), consumed via GitOps or the portal</td><td>Module inputs in HCL, consumed via PRs</td><td>Raw AWS API as CRDs</td></tr>
+            <tr><td>Reconciliation</td><td>Continuous: drift is corrected automatically</td><td>On plan/apply only; drift found at the next plan</td><td>Continuous</td></tr>
+            <tr><td>Abstraction</td><td>Strong: one XR becomes many resources across clouds</td><td>Strong: modules</td><td>None: one CR per AWS resource</td></tr>
+            <tr><td>Cloud coverage</td><td>Multi-cloud through providers (check namespaced MR support per provider)</td><td>Widest provider ecosystem</td><td>AWS only</td></tr>
+            <tr><td>Needs</td><td>A Kubernetes control-plane cluster and Crossplane skills</td><td>State backend, runner, plan review culture</td><td>A Kubernetes cluster with IAM for controllers</td></tr>
+            <tr><td>Choose when</td><td>You run Kubernetes everywhere and want one GitOps API for apps and infra</td><td>You have a large Terraform estate, or infra is long-lived and changes rarely</td><td>You are AWS-only and want simple, AWS-supported CRDs</td></tr>
+        </table>
+
+        <div class="card card-warning">
+            <p><strong>Common real answer:</strong> mixed. Terraform for foundations (accounts, VPCs, clusters, IAM baselines) that change rarely and need careful plans; Crossplane or ACK for per-application resources (a database or bucket per service) that teams create often through the golden path. Pick one tool per layer so ownership of each resource is never ambiguous.</p>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 6. Measuring the platform -->
+        <!-- ============================================ -->
+        <h2 id="measuring-the-platform">6. Measuring the Platform</h2>
+
+        <p>A platform is an investment; you need evidence it pays off and data on what to build next. Combine delivery outcomes (DORA), developer experience (SPACE and surveys), and product metrics (adoption, time to first deploy).</p>
+
+        <h3 id="dora-s-five-software-delivery-metrics">DORA's Five Software Delivery Metrics</h3>
+
+        <table>
+            <tr><th>Group</th><th>Metric</th><th>Definition</th></tr>
+            <tr><td rowspan="3"><strong>Throughput</strong></td><td>Change lead time</td><td>Time from a change being committed to version control to being deployed in production</td></tr>
+            <tr><td>Deployment frequency</td><td>Number of deployments over a period, or time between deployments</td></tr>
+            <tr><td>Failed deployment recovery time</td><td>Time to recover from a deployment that fails and needs immediate intervention (replaced MTTR)</td></tr>
+            <tr><td rowspan="2"><strong>Instability</strong></td><td>Change fail rate</td><td>Share of deployments that need immediate intervention (rollback or hotfix)</td></tr>
+            <tr><td>Deployment rework rate</td><td>Share of deployments that are unplanned and happen because of a production incident</td></tr>
+        </table>
+
+        <div class="card card-info">
+            <p>The golden path can emit these automatically: CI records commit and deploy timestamps, Argo CD records syncs and rollbacks, and the incident tool records recovery. Compare teams on the path with teams off it, and compare each team before and after onboarding, rather than ranking teams against each other.</p>
+        </div>
+
+        <h3 id="space-framework">SPACE Framework</h3>
+
+        <p>SPACE (Forsgren, Storey and others, 2021) says developer productivity cannot be captured by one metric. Measure at least three of its five dimensions, mixing system data and survey data.</p>
+
+        <table>
+            <tr><th>Dimension</th><th>Example platform measures</th></tr>
+            <tr><td><strong>S</strong>atisfaction and well-being</td><td>Platform satisfaction score, "would you recommend the golden path", on-call burden</td></tr>
+            <tr><td><strong>P</strong>erformance</td><td>Change fail rate, SLO attainment of services on the path</td></tr>
+            <tr><td><strong>A</strong>ctivity</td><td>Deployments, template runs, PRs merged (never use alone)</td></tr>
+            <tr><td><strong>C</strong>ommunication and collaboration</td><td>Time waiting for other teams, number of platform tickets, docs findability</td></tr>
+            <tr><td><strong>E</strong>fficiency and flow</td><td>Change lead time, CI duration, number of handoffs to get a database</td></tr>
+        </table>
+
+        <h3 id="platform-product-metrics">Platform Product Metrics</h3>
+
+        <table>
+            <tr><th>Metric</th><th>How to measure</th><th>What it tells you</th></tr>
+            <tr><td><strong>Time to first deploy</strong></td><td>Template run timestamp to first successful production sync</td><td>Whether the golden path really is end to end (target: hours, not weeks)</td></tr>
+            <tr><td><strong>Onboarding time</strong></td><td>New hire start date to first merged change in production</td><td>Docs, access and environment quality</td></tr>
+            <tr><td><strong>Adoption</strong></td><td>Share of services created from templates (<code>backstage.io/source-template</code>), share deploying via the standard pipeline, active portal users per week</td><td>Whether teams choose the platform; break down by team to find who is not using it and why</td></tr>
+            <tr><td><strong>Self-service rate</strong></td><td>Requests fulfilled without a ticket / all requests</td><td>Where tickets and manual steps remain</td></tr>
+            <tr><td><strong>Version currency</strong></td><td>Share of services on the latest major version of the base chart and CI workflow</td><td>Whether upgrades are cheap enough to happen</td></tr>
+            <tr><td><strong>Developer survey</strong></td><td>Short quarterly survey: satisfaction, top 3 frictions, free text</td><td>Why the numbers move; ideas for the roadmap</td></tr>
+        </table>
+
+        <div class="card card-warning">
+            <p><strong>Goodhart's law:</strong> "when a measure becomes a target, it ceases to be a good measure". Mandating adoption makes the adoption metric useless. Watch leading indicators (time to first deploy, survey frictions) and keep metrics at team or org level, not individual.</p>
+        </div>
+
+        <h3 id="product-management-for-the-platform">Product Management for the Platform</h3>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Roadmap</h4>
+                <ul>
+                    <li>A platform product manager (or a senior engineer in that role) owns priorities</li>
+                    <li>Roadmap built from user research, survey frictions and adoption data, published openly</li>
+                    <li>Thinnest viable platform first: the smallest set that solves the top problem</li>
+                    <li>Deprecations announced with dates and migration tooling</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Feedback and Docs</h4>
+                <ul>
+                    <li>Feedback channels: office hours, a support chat channel with a response target, issues on the platform repos, user interviews</li>
+                    <li>Pilot ("design partner") teams for every new capability</li>
+                    <li>Docs as a product: getting-started guides, how-tos, reference, changelog; in TechDocs next to the code</li>
+                    <li>Internal marketing: demos, release notes, success stories with numbers</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 7. Anti-patterns -->
+        <!-- ============================================ -->
+        <h2 id="anti-patterns">7. Anti-Patterns</h2>
+
+        <table>
+            <tr><th>Anti-pattern</th><th>What it looks like</th><th>Why it fails</th><th>Do instead</th></tr>
+            <tr><td><strong>Ticket-driven platform</strong></td><td>"Raise a ticket and the platform team will create your namespace / database in 3 days"</td><td>The platform team becomes the bottleneck; lead time grows with every new team</td><td>Turn the most common tickets into self-service APIs and templates; track the self-service rate</td></tr>
+            <tr><td><strong>Mandatory adoption without value</strong></td><td>Leadership mandates the platform before it solves a real problem</td><td>Teams comply minimally, build workarounds and resent it; adoption metrics lie</td><td>Earn adoption with pilot teams and real improvements; mandate only guardrails (security, compliance)</td></tr>
+            <tr><td><strong>A portal with no automation behind it</strong></td><td>Backstage with a catalog and links, but every "create" button opens a ticket</td><td>Looks like progress, removes no cognitive load; catalog data goes stale</td><td>Start from automation (templates, APIs); add the portal as one interface to it</td></tr>
+            <tr><td><strong>Building everything in-house</strong></td><td>Custom deployment tool, custom secrets store, custom portal</td><td>Maintenance cost grows; the team spends its time on undifferentiated plumbing</td><td>Assemble open source and managed services; build only the glue and the opinions</td></tr>
+            <tr><td><strong>Too many abstraction layers</strong></td><td>A wrapper CLI around a custom DSL around Helm around Kubernetes</td><td>Debugging needs knowledge of every layer; abstractions leak during incidents</td><td>Thin abstractions, clear docs on what is underneath, escape hatches to the layer below</td></tr>
+            <tr><td><strong>No ownership model</strong></td><td>Nobody knows who owns a service, template or shared module; catalog entries without owners</td><td>Pages go nowhere, templates rot, upgrades stall</td><td>Require <code>owner</code> on every entity, owners loaded from the IdP, scorecards for orphaned components, a named owner per golden path</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 8. Scenarios -->
+        <!-- ============================================ -->
+        <h2 id="scenarios">8. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Launching a Golden Path and Onboarding the First 5 Teams</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> You lead a new 6-person platform team at a company with 40 product teams. Today a new service takes about 3 weeks from idea to production: 6 tickets to 4 teams, copied pipelines, hand-written Helm charts. You have one quarter to show value.</p>
+
+                <h3 id="plan" class="heading-sm">Plan:</h3>
+                <div class="scenario-step"><span class="step-num">1.</span> <strong>Measure the baseline:</strong> time to first deploy for the last 10 new services, the tickets involved, and a short survey of their top frictions.</div>
+                <div class="scenario-step"><span class="step-num">2.</span> <strong>Pick one path:</strong> the most common stack (for example Java HTTP service on Kubernetes). One path that works end to end beats five half-finished ones.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Recruit 2 design-partner teams</strong> who are about to start new services. Work in <em>collaboration</em> mode: pair with them, watch them use the path, fix what breaks the same week.</div>
+                <div class="scenario-step"><span class="step-num">4.</span> <strong>Build the thinnest end-to-end slice:</strong> Backstage template, repo with reusable CI, base Helm chart, ApplicationSet entry, default dashboard, SLO and on-call. Automate the ticket steps; anything not yet automated stays a documented manual step owned by the platform team, not by the user.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Onboard teams 3 to 5</strong> with office hours and docs only (moving towards <em>X-as-a-Service</em>). If they need hand-holding, the docs or the path are not ready yet.</div>
+                <div class="scenario-step"><span class="step-num">6.</span> <strong>Report outcomes:</strong> time to first deploy before and after, tickets removed, survey quotes. Use this to fund the next path (for example "add a PostgreSQL database").</div>
+
+                <div class="card card-success" style="margin-top: 1rem;">
+                    <p><strong>Success criteria:</strong> 5 teams in production through the path, time to first deploy down from weeks to under a day, zero tickets needed for the standard case, and at least one team asking for the next capability without being asked.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Adoption Stalls</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> Six months after launch, 12 of 40 teams use the golden path and the number has not moved in 8 weeks. Leadership asks whether to mandate it.</p>
+
+                <h3 id="diagnosis" class="heading-sm">Diagnosis:</h3>
+                <div class="scenario-step"><span class="step-num">1.</span> <strong>Segment the data:</strong> which teams adopted, which tried and left, which never tried. The funnel (portal visit, template run, first deploy, still on path after 30 days) shows where people drop out.</div>
+                <div class="scenario-step"><span class="step-num">2.</span> <strong>Interview 5 to 8 non-adopting teams.</strong> Typical causes: the path does not support their stack (Python, not Java); migration of an existing service is too expensive; one missing feature (for example canary deployments); bad experiences with support; they never heard of it.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Check the platform's own reliability:</strong> broken template runs, slow CI, failed upgrades. One bad incident spreads by word of mouth faster than any demo.</div>
+                <div class="scenario-step"><span class="step-num">4.</span> <strong>Check incentives:</strong> are teams rewarded for features only, with no time for migration? Then the fix is a migration offer (the platform team does the first migration with them, or ships a migration tool), not a mandate.</div>
+
+                <h3 id="actions" class="heading-sm">Actions:</h3>
+                <ul>
+                    <li>Fix the top 1 or 2 blockers from the interviews before building anything new</li>
+                    <li>Make migration cheap: a "bring an existing repo" template that opens a PR adding CI, chart and catalog file</li>
+                    <li>Show numbers from adopters (lead time, incidents, hours saved via <code>backstage.io/time-saved</code>)</li>
+                    <li>Tell leadership: mandate guardrails (security scanning, ownership metadata) now, and revisit the path mandate only once the funnel shows the path is better for most teams</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: A Team Needs Something the Platform Does Not Support</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> The search team needs an OpenSearch cluster with a custom plugin and GPU nodes for an ML ranking model. Neither is on the platform. They have a launch date in 6 weeks.</p>
+
+                <h3 id="response-an-escape-hatch-with-guardrails" class="heading-sm">Response (an escape hatch with guardrails):</h3>
+                <div class="scenario-step"><span class="step-num">1.</span> <strong>Confirm the need:</strong> is there a supported option that would work (for example a managed OpenSearch domain via a Terraform module)? If yes, help them use it; if no, do not block the launch.</div>
+                <div class="scenario-step"><span class="step-num">2.</span> <strong>Agree the boundary:</strong> the team provisions and operates OpenSearch and the GPU node pool themselves, in their own namespace and account boundary. They still use the platform's CI, Argo CD, observability and identity layers.</div>
+                <div class="scenario-step"><span class="step-num">3.</span> <strong>Apply guardrails that hold on or off the path:</strong> policies for image signing, required <code>owner</code> labels, network policies, cost tags, backup and encryption requirements, and a budget alert.</div>
+                <div class="scenario-step"><span class="step-num">4.</span> <strong>Record it:</strong> register the components in the catalog as owned by the search team and tagged off-path, with a runbook in TechDocs and on-call routed to them.</div>
+                <div class="scenario-step"><span class="step-num">5.</span> <strong>Feed the roadmap:</strong> if two more teams ask for GPU nodes, that is demand for a new platform capability. Use the search team's setup as the first design input, possibly with them as the design partner.</div>
+
+                <div class="card card-info" style="margin-top: 1rem;">
+                    <p><strong>Key insight:</strong> "Optional and composable" means a team can step off the path for one layer and keep the others. The platform keeps safety through policy and ownership, not by refusing requests.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 9. Interview Questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">9. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q: What is platform engineering, and how is it different from DevOps?</div>
+            <div class="a">DevOps is a culture and set of practices where teams build and run their own software with fast feedback and automation. Platform engineering is a way to make that <strong>scale</strong>: a platform team builds an internal developer platform, treated as a product, that gives stream-aligned teams self-service golden paths for building, deploying, provisioning and observing. Without a platform, "you build it, you run it" often means every team re-learns Kubernetes, IaC and observability; the platform removes that extraneous cognitive load while teams keep ownership of their services.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: What is the difference between an internal developer platform and a developer portal?</div>
+            <div class="a">The <strong>platform</strong> is the whole set of capabilities and automation: CI templates, GitOps, infrastructure APIs (Crossplane, Terraform modules), policies and runtime. The <strong>portal</strong> (for example Backstage) is one interface to it: a catalog, templates, docs and plugin views. A platform can work without a portal (git and CLI), but a portal without a platform behind it is just a nicer wiki. Build the automation first, then put the portal on top.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: Explain Team Topologies' team types and interaction modes, and where a platform team fits.</div>
+            <div class="a">Four team types: <strong>stream-aligned</strong> (owns a flow of business change), <strong>platform</strong> (provides internal services that reduce stream-aligned teams' cognitive load), <strong>enabling</strong> (coaches teams on new skills, then steps away) and <strong>complicated-subsystem</strong> (deep specialist component). Three interaction modes: <strong>collaboration</strong> (close joint work for a limited time), <strong>X-as-a-Service</strong> (consume with minimal interaction) and <strong>facilitating</strong> (coaching). A platform team typically starts new capabilities in collaboration with pilot teams, then moves to X-as-a-Service once the interface is stable.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: What is a golden path, and how do you stop it from becoming a cage?</div>
+            <div class="a">A golden path is an opinionated, supported, end-to-end way to do a common task, for example a template that creates a service with CI, a Helm chart, an Argo CD application, dashboards, SLOs and on-call. To keep it from becoming a cage: make it <strong>optional and composable</strong> (teams can replace one layer and keep the rest), provide documented extension points instead of forks, version the shared parts (reusable workflows, base charts) so teams upgrade on their own schedule, and enforce safety through <strong>guardrails</strong> (policy, required ownership) that apply on and off the path.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: Walk through the main Backstage catalog entity kinds and how they relate.</div>
+            <div class="a"><strong>Component</strong> (a service, website or library; needs <code>type</code>, <code>lifecycle</code>, <code>owner</code>), <strong>API</strong> (provided or consumed by components; needs a <code>definition</code>), <strong>Resource</strong> (infrastructure such as a database), <strong>System</strong> (a group of components, APIs and resources), <strong>Domain</strong> (a business area of systems), <strong>Group</strong> and <strong>User</strong> (ownership, usually ingested from the IdP). Fields create relations with reverses: <code>owner</code> gives ownedBy/ownerOf, <code>system</code> gives partOf/hasPart, <code>providesApis</code> gives providesApi/apiProvidedBy, <code>dependsOn</code> gives dependsOn/dependencyOf. Annotations such as <code>github.com/project-slug</code> and <code>backstage.io/techdocs-ref</code> link entities to other tools.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: How does a Backstage Software Template work?</div>
+            <div class="a">A <code>Template</code> entity (<code>scaffolder.backstage.io/v1beta3</code>) has <strong>parameters</strong> (JSON Schema rendered as a form, with fields such as <code>OwnerPicker</code> and <code>RepoUrlPicker</code>) and <strong>steps</strong> that the scaffolder backend runs in order. A typical sequence: <code>fetch:template</code> renders a skeleton with the form values, <code>publish:github</code> creates the repository and pushes it, and <code>catalog:register</code> registers its <code>catalog-info.yaml</code>. Steps reference each other's outputs, for example <code>${{ steps.publish.output.repoContentsUrl }}</code>. Actions come from installed backend modules, and <code>/create/actions</code> lists them.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: What changed in Crossplane 2, and why does it matter for platform teams?</div>
+            <div class="a">Composite resources are <strong>namespaced by default</strong> (XRD <code>apiextensions.crossplane.io/v2</code> with <code>scope: Namespaced</code>), so <strong>claims are no longer needed</strong> for new XRs; managed resources are namespaced too. Compositions can compose <strong>any Kubernetes resource</strong>, not just cloud resources, so one XR can create a Deployment, a database and a third-party CR together. Composition logic is <strong>functions only</strong> (native patch-and-transform was removed; use <code>function-patch-and-transform</code>). It also removed <code>ControllerConfig</code>, external secret stores and XR connection details, and added alpha <strong>Operations</strong>. For a platform team this means simpler multi-tenant APIs that map naturally onto team namespaces and GitOps.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: Crossplane, Terraform or ACK: how do you choose for self-service infrastructure?</div>
+            <div class="a"><strong>Crossplane</strong>: continuous reconciliation and a Kubernetes API you design; best when everything already runs through Kubernetes and GitOps and you want one interface for apps and infra. <strong>Terraform + PR workflow</strong> (Atlantis or HCP Terraform): widest provider coverage, plan review as the approval step; best for foundations and organizations with a large Terraform estate. <strong>ACK</strong>: AWS-maintained controllers, one CRD per AWS resource with no composition; best for AWS-only shops that want simple CRDs. Many companies mix them by layer: Terraform for accounts, networks and clusters; Crossplane or ACK for per-service resources. The rule is one tool per resource, so ownership is never ambiguous.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: How do you measure whether a platform is successful?</div>
+            <div class="a">Three layers. <strong>Delivery outcomes:</strong> DORA's five metrics (change lead time, deployment frequency, failed deployment recovery time, change fail rate, deployment rework rate), compared before and after onboarding. <strong>Developer experience:</strong> SPACE dimensions and a short quarterly survey (satisfaction, top frictions). <strong>Product metrics:</strong> adoption (share of services from templates, active users), time to first deploy, onboarding time, self-service rate, version currency. Avoid individual-level metrics and mandates that make adoption numbers meaningless (Goodhart's law).</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: Your company has a Backstage portal, but developers say it is useless. What do you do?</div>
+            <div class="a">First find out why with data and interviews: usually the catalog is stale or ownerless, and every "create" action ends in a ticket, so the portal adds a step without removing any work. Fix the data (ingest owners from the IdP, discover <code>catalog-info.yaml</code> from repos, scorecards for missing owners), then put <strong>automation</strong> behind the top 2 or 3 requests (new service, new database, new environment) as templates. Integrate what developers check daily (CI status, Argo CD sync, on-call, dashboards) into the entity page. Measure weekly active users and template runs to see if it worked.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: What does the CNCF Platform Engineering Maturity Model measure?</div>
+            <div class="a">Five aspects: <strong>Investment</strong> (how staff and funds are allocated), <strong>Adoption</strong> (why and how users adopt), <strong>Interfaces</strong> (how users consume capabilities), <strong>Operations</strong> (how capabilities are planned and maintained) and <strong>Measurement</strong> (how feedback is gathered and used). Each goes through four levels: <strong>Provisional, Operationalized, Scalable, Optimizing</strong>. For example, adoption moves from erratic to extrinsic push (mandates) to intrinsic pull (teams choose it) to participatory (teams contribute back). It is a tool for picking the next improvement, not a score.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q: What are the most common platform engineering anti-patterns?</div>
+            <div class="a">A <strong>ticket-driven platform</strong> (the platform team as a human API); <strong>mandatory adoption without value</strong>; a <strong>portal with no automation</strong> behind it; <strong>building everything in-house</strong> instead of assembling open source and managed services; <strong>too many abstraction layers</strong> that leak during incidents; and <strong>no ownership model</strong>, so services, templates and modules rot. The common root cause is not treating the platform as a product with users, feedback and a named owner for every capability.</div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 10. Official Documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">10. Official Documentation</h2>
+
+        <table>
+            <tr><th>Topic</th><th>Link</th></tr>
+            <tr><td>CNCF Platforms White Paper</td><td><a href="https://tag-app-delivery.cncf.io/whitepapers/platforms/">tag-app-delivery.cncf.io/whitepapers/platforms</a></td></tr>
+            <tr><td>CNCF Platform Engineering Maturity Model</td><td><a href="https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/">tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model</a></td></tr>
+            <tr><td>Backstage documentation</td><td><a href="https://backstage.io/docs/overview/what-is-backstage">backstage.io/docs</a></td></tr>
+            <tr><td>Backstage catalog descriptor format</td><td><a href="https://backstage.io/docs/features/software-catalog/descriptor-format">backstage.io/docs/features/software-catalog/descriptor-format</a></td></tr>
+            <tr><td>Backstage well-known annotations</td><td><a href="https://backstage.io/docs/features/software-catalog/well-known-annotations">backstage.io/docs/features/software-catalog/well-known-annotations</a></td></tr>
+            <tr><td>Backstage Software Templates</td><td><a href="https://backstage.io/docs/features/software-templates/writing-templates">backstage.io/docs/features/software-templates/writing-templates</a></td></tr>
+            <tr><td>Backstage TechDocs</td><td><a href="https://backstage.io/docs/features/techdocs/">backstage.io/docs/features/techdocs</a></td></tr>
+            <tr><td>Backstage backend system</td><td><a href="https://backstage.io/docs/backend-system/">backstage.io/docs/backend-system</a></td></tr>
+            <tr><td>Backstage Helm chart</td><td><a href="https://github.com/backstage/charts">github.com/backstage/charts</a></td></tr>
+            <tr><td>Crossplane: what's new in v2</td><td><a href="https://docs.crossplane.io/latest/whats-new/">docs.crossplane.io/latest/whats-new</a></td></tr>
+            <tr><td>Crossplane compositions</td><td><a href="https://docs.crossplane.io/latest/composition/compositions/">docs.crossplane.io/latest/composition/compositions</a></td></tr>
+            <tr><td>Argo CD documentation</td><td><a href="https://argo-cd.readthedocs.io/en/stable/">argo-cd.readthedocs.io</a></td></tr>
+            <tr><td>AWS Controllers for Kubernetes</td><td><a href="https://aws-controllers-k8s.github.io/community/">aws-controllers-k8s.github.io/community</a></td></tr>
+            <tr><td>Atlantis</td><td><a href="https://www.runatlantis.io/docs/">runatlantis.io/docs</a></td></tr>
+            <tr><td>HCP Terraform</td><td><a href="https://developer.hashicorp.com/terraform/cloud-docs">developer.hashicorp.com/terraform/cloud-docs</a></td></tr>
+            <tr><td>DORA metrics</td><td><a href="https://dora.dev/guides/dora-metrics/">dora.dev/guides/dora-metrics</a></td></tr>
+            <tr><td>The SPACE of Developer Productivity (ACM Queue)</td><td><a href="https://queue.acm.org/detail.cfm?id=3454124">queue.acm.org/detail.cfm?id=3454124</a></td></tr>
+            <tr><td>Team Topologies key concepts</td><td><a href="https://teamtopologies.com/key-concepts">teamtopologies.com/key-concepts</a></td></tr>
+            <tr><td>Kubernetes documentation</td><td><a href="https://kubernetes.io/docs/home/">kubernetes.io/docs</a></td></tr>
+        </table>
+
+        <div class="card">
+            <p><strong>Related handbook pages:</strong> <a href="cicd.html">CI/CD &amp; GitOps</a> · <a href="../kubernetes-advanced/argocd-gitops.html">ArgoCD &amp; GitOps</a> · <a href="sre.html">SRE Principles</a> · <a href="terraform.html">Terraform Deep Dive</a> · <a href="secrets-management.html">Secrets Management</a></p>
+        </div>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

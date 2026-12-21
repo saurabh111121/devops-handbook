@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>API & REST - K8s/DevOps/SRE Reference</title>
+    <title>API &amp; REST - DevOps/SRE Reference</title>
+    <meta name="description" content="REST API design reference: HTTP methods and status codes, idempotency keys, ETags, OAuth 2.0 and JWT, CORS, rate limiting, gRPC, GraphQL and OpenAPI.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/api-rest.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="API &amp; REST">
+    <meta property="og:description" content="REST API design reference: HTTP methods and status codes, idempotency keys, ETags, OAuth 2.0 and JWT, CORS, rate limiting, gRPC, GraphQL and OpenAPI.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/api-rest.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -15,19 +24,18 @@
     <div class="container">
 
         <!-- Breadcrumb -->
-        <nav class="breadcrumb">
-            <a href="../index.html">Home</a> &gt; <a href="../application/index.html" class="active">Application</a> &gt; <span>API & REST</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Application</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">API &amp; REST</span></nav>
 
         <h1>API & REST</h1>
         <p class="subtitle">HTTP fundamentals, RESTful design principles, authentication, security, gRPC, GraphQL, and API documentation best practices.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: OpenAPI 3.1 · Redis 8.12</p>
 
         <!-- ============================================ -->
         <!-- Section 1: HTTP Fundamentals -->
         <!-- ============================================ -->
-        <h2>1. HTTP Fundamentals</h2>
+        <h2 id="http-fundamentals">1. HTTP Fundamentals</h2>
 
-        <h3>Request/Response Structure</h3>
+        <h3 id="request-response-structure">Request/Response Structure</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">HTTP Request</span><span class="tag tag-blue">Request</span></div>
 <pre>
@@ -58,7 +66,7 @@ X-Request-ID: uuid-here-1234
 </pre>
         </div>
 
-        <h3>HTTP Methods</h3>
+        <h3 id="http-methods">HTTP Methods</h3>
         <table>
             <tr>
                 <th>Method</th>
@@ -105,7 +113,7 @@ X-Request-ID: uuid-here-1234
                 <td>Remove resource</td>
                 <td>Yes</td>
                 <td>No</td>
-                <td>Optional</td>
+                <td>Not recommended (no defined meaning; some servers reject it)</td>
                 <td>DELETE /users/123</td>
             </tr>
             <tr>
@@ -125,12 +133,12 @@ X-Request-ID: uuid-here-1234
                 <td>OPTIONS /users</td>
             </tr>
         </table>
-        <p><em>*PATCH can be idempotent if using JSON Merge Patch; non-idempotent with JSON Patch (operations like "increment").</em></p>
+        <p><em>*PATCH is not guaranteed idempotent. A JSON Merge Patch (RFC 7396) that sets fields is idempotent. A JSON Patch (RFC 6902: add, remove, replace, move, copy, test) can be non-idempotent: an <code>add</code> to <code>/items/-</code> appends another element on every retry.</em></p>
 
         <p><strong>Idempotent:</strong> Multiple identical requests produce the same result (safe to retry).<br>
         <strong>Safe:</strong> Does not modify server state (read-only).</p>
 
-        <h3>Important Headers</h3>
+        <h3 id="important-headers">Important Headers</h3>
         <table>
             <tr>
                 <th>Header</th>
@@ -191,16 +199,16 @@ X-Request-ID: uuid-here-1234
         <!-- ============================================ -->
         <!-- Section 2: HTTP Status Codes -->
         <!-- ============================================ -->
-        <h2>2. HTTP Status Codes</h2>
+        <h2 id="http-status-codes">2. HTTP Status Codes</h2>
 
-        <h3>1xx - Informational</h3>
+        <h3 id="1xx-informational">1xx - Informational</h3>
         <table>
             <tr><th>Code</th><th>Name</th><th>Description</th></tr>
             <tr><td>100</td><td>Continue</td><td>Initial part of request received, client should continue</td></tr>
             <tr><td>101</td><td>Switching Protocols</td><td>Server switching to protocol requested (e.g., WebSocket)</td></tr>
         </table>
 
-        <h3>2xx - Success</h3>
+        <h3 id="2xx-success">2xx - Success</h3>
         <table>
             <tr><th>Code</th><th>Name</th><th>When to Use</th></tr>
             <tr><td><strong>200</strong></td><td>OK</td><td>Successful GET, PUT, PATCH, DELETE</td></tr>
@@ -209,7 +217,7 @@ X-Request-ID: uuid-here-1234
             <tr><td>204</td><td>No Content</td><td>Successful DELETE or PUT with no response body</td></tr>
         </table>
 
-        <h3>3xx - Redirection</h3>
+        <h3 id="3xx-redirection">3xx - Redirection</h3>
         <table>
             <tr><th>Code</th><th>Name</th><th>When to Use</th></tr>
             <tr><td>301</td><td>Moved Permanently</td><td>Resource URL changed permanently. Clients should update bookmarks.</td></tr>
@@ -219,21 +227,23 @@ X-Request-ID: uuid-here-1234
             <tr><td>308</td><td>Permanent Redirect</td><td>Like 301 but MUST keep original HTTP method</td></tr>
         </table>
 
-        <h3>4xx - Client Error</h3>
+        <h3 id="4xx-client-error">4xx - Client Error</h3>
         <table>
             <tr><th>Code</th><th>Name</th><th>When to Use</th></tr>
-            <tr><td><strong>400</strong></td><td>Bad Request</td><td>Malformed request, invalid JSON, validation failure</td></tr>
-            <tr><td><strong>401</strong></td><td>Unauthorized</td><td>Missing or invalid authentication (who are you?)</td></tr>
+            <tr><td><strong>400</strong></td><td>Bad Request</td><td>Malformed syntax: invalid JSON, wrong types the parser rejects, bad query string</td></tr>
+            <tr><td><strong>401</strong></td><td>Unauthorized</td><td>Missing or invalid authentication (who are you?). The response must send a <code>WWW-Authenticate</code> challenge (RFC 9110), e.g. <code>WWW-Authenticate: Bearer</code></td></tr>
             <tr><td><strong>403</strong></td><td>Forbidden</td><td>Authenticated but not authorized (you cannot do this)</td></tr>
             <tr><td><strong>404</strong></td><td>Not Found</td><td>Resource does not exist</td></tr>
             <tr><td>405</td><td>Method Not Allowed</td><td>HTTP method not supported for this endpoint</td></tr>
             <tr><td><strong>409</strong></td><td>Conflict</td><td>Request conflicts with current state (duplicate, version conflict)</td></tr>
+            <tr><td>412</td><td>Precondition Failed</td><td>An <code>If-Match</code> / <code>If-Unmodified-Since</code> condition failed (someone else changed the resource)</td></tr>
             <tr><td>415</td><td>Unsupported Media Type</td><td>Content-Type not supported</td></tr>
-            <tr><td>422</td><td>Unprocessable Entity</td><td>Syntactically correct but semantically invalid</td></tr>
+            <tr><td>422</td><td>Unprocessable Content</td><td>Syntactically correct but semantically invalid (field validation failures). Named "Unprocessable Entity" before RFC 9110.</td></tr>
+            <tr><td>428</td><td>Precondition Required</td><td>Server requires a conditional request (e.g. <code>If-Match</code> on updates) to prevent lost updates</td></tr>
             <tr><td><strong>429</strong></td><td>Too Many Requests</td><td>Rate limit exceeded. Include Retry-After header.</td></tr>
         </table>
 
-        <h3>5xx - Server Error</h3>
+        <h3 id="5xx-server-error">5xx - Server Error</h3>
         <table>
             <tr><th>Code</th><th>Name</th><th>When to Use</th></tr>
             <tr><td><strong>500</strong></td><td>Internal Server Error</td><td>Unexpected server error (catch-all)</td></tr>
@@ -245,7 +255,7 @@ X-Request-ID: uuid-here-1234
         <!-- ============================================ -->
         <!-- Section 3: REST Principles -->
         <!-- ============================================ -->
-        <h2>3. REST Principles</h2>
+        <h2 id="rest-principles">3. REST Principles</h2>
 
         <div class="point">
             <span class="point-num">1</span>
@@ -309,9 +319,9 @@ X-Request-ID: uuid-here-1234
         <!-- ============================================ -->
         <!-- Section 4: API Design Best Practices -->
         <!-- ============================================ -->
-        <h2>4. API Design Best Practices</h2>
+        <h2 id="api-design-best-practices">4. API Design Best Practices</h2>
 
-        <h3>Naming Conventions</h3>
+        <h3 id="naming-conventions">Naming Conventions</h3>
         <div class="card">
             <ul>
                 <li>Use <strong>plural nouns</strong> for collections: <code>/users</code>, <code>/orders</code></li>
@@ -323,7 +333,7 @@ X-Request-ID: uuid-here-1234
             </ul>
         </div>
 
-        <h3>Versioning Strategies</h3>
+        <h3 id="versioning-strategies">Versioning Strategies</h3>
         <table>
             <tr>
                 <th>Strategy</th>
@@ -339,7 +349,7 @@ X-Request-ID: uuid-here-1234
             </tr>
             <tr>
                 <td>Header</td>
-                <td><code>Accept: application/vnd.api.v2+json</code></td>
+                <td><code>Accept: application/vnd.example.v2+json</code> (vendor media type; avoid <code>vnd.api</code>, which is JSON:API's)</td>
                 <td>Clean URLs, content negotiation</td>
                 <td>Hidden from URL, harder to test in browser</td>
             </tr>
@@ -351,7 +361,7 @@ X-Request-ID: uuid-here-1234
             </tr>
         </table>
 
-        <h3>Pagination</h3>
+        <h3 id="pagination">Pagination</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">Offset-based Pagination</span></div>
 <pre>
@@ -389,11 +399,11 @@ Response:
         </div>
         <p><strong>Cursor-based</strong> is preferred for large or frequently-changing datasets because it avoids the "missing items" problem of offset pagination when records are inserted/deleted between pages.</p>
 
-        <h3>Error Response Format (Problem Details, RFC 9457)</h3>
+        <h3 id="error-response-format-problem-details-rfc-9457">Error Response Format (Problem Details, RFC 9457)</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">Problem Details (RFC 9457, obsoletes RFC 7807)</span><span class="tag tag-red">Error</span></div>
 <pre>
-HTTP/1.1 422 Unprocessable Entity
+HTTP/1.1 422 Unprocessable Content
 Content-Type: application/problem+json
 
 {
@@ -418,12 +428,67 @@ Content-Type: application/problem+json
 </pre>
         </div>
 
+        <h3 id="idempotency-keys-for-safe-retries">Idempotency Keys for Safe Retries</h3>
+        <p>POST and PATCH are not idempotent, so a client that times out cannot tell whether the server created the order. An <strong>idempotency key</strong> fixes this: the client generates a unique value per logical operation (a UUID), sends it on the first attempt and on every retry, and the server returns the stored result instead of acting twice. Stripe popularised the <code>Idempotency-Key</code> header; the IETF httpapi working group is standardising it (still an Internet-Draft as of December 2026).</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Idempotent POST with retry</span><span class="tag tag-blue">Request</span></div>
+<pre>
+POST /api/v1/payments HTTP/1.1
+Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"
+Content-Type: application/json
+
+{"order_id": "ord_42", "amount": 1999, "currency": "EUR"}
+
+# First attempt: server charges the card, stores (key, request hash, response)
+HTTP/1.1 201 Created
+
+# Retry with the same key and body: server replays the stored response
+HTTP/1.1 201 Created
+</pre>
+        </div>
+        <div class="card card-info">
+            <h4>Server rules</h4>
+            <ul>
+                <li>Store the key with a hash of the request body and the final response, scoped to the caller (tenant or API key), for a fixed time (e.g. 24 hours).</li>
+                <li>Same key, same body: return the stored response, do not run the operation again.</li>
+                <li>Same key, different body: <strong>422</strong>. Same key while the first request is still running: <strong>409</strong>. Key required but missing: <strong>400</strong> (the codes the IETF draft suggests).</li>
+                <li>Claim the key atomically (a unique constraint or <code>SET key value NX</code>) before doing the work, so two concurrent retries cannot both run it.</li>
+                <li>Do not store a result for failures the client may fix and retry (e.g. a 400 caused by a bad field).</li>
+            </ul>
+        </div>
+
+        <h3 id="conditional-requests-etag-caching-and-optimistic-concurrency">Conditional Requests (ETag, Caching and Optimistic Concurrency)</h3>
+        <p>An <code>ETag</code> is an opaque version identifier for a representation. Clients send it back in conditional headers, and the server answers based on whether it still matches (RFC 9110 section 13).</p>
+        <table>
+            <tr><th>Goal</th><th>Client sends</th><th>Server answers</th></tr>
+            <tr><td>Revalidate a cached GET</td><td><code>If-None-Match: "33a64df5"</code></td><td><strong>304 Not Modified</strong> (no body) if the ETag still matches, else 200 with the new body and ETag</td></tr>
+            <tr><td>Prevent lost updates (optimistic locking)</td><td><code>If-Match: "33a64df5"</code> on PUT/PATCH/DELETE</td><td>The write if the ETag matches; <strong>412 Precondition Failed</strong> if someone changed it first</td></tr>
+            <tr><td>Force clients to use conditions</td><td>An update without <code>If-Match</code></td><td><strong>428 Precondition Required</strong></td></tr>
+            <tr><td>Create only if absent</td><td><code>If-None-Match: *</code> on PUT</td><td>412 if the resource already exists</td></tr>
+        </table>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Optimistic concurrency with If-Match</span><span class="tag tag-blue">Request</span></div>
+<pre>
+GET /api/v1/users/123          -&gt;  200 OK, ETag: "v7"
+
+PATCH /api/v1/users/123
+If-Match: "v7"
+Content-Type: application/merge-patch+json
+
+{"email": "new@example.com"}
+
+-&gt; 200 OK, ETag: "v8"           (nobody else wrote in between)
+-&gt; 412 Precondition Failed      (another client already wrote v8: re-read, merge, retry)
+</pre>
+        </div>
+        <p><strong>Strong vs weak:</strong> <code>W/"v7"</code> is a weak ETag (semantically equivalent, not byte-identical). <code>If-Match</code> uses strong comparison, so weak ETags never match it; use strong ETags (for example a row version number) for concurrency control.</p>
+
         <!-- ============================================ -->
         <!-- Section 5: Authentication & Authorization -->
         <!-- ============================================ -->
-        <h2>5. Authentication & Authorization</h2>
+        <h2 id="authentication-authorization">5. Authentication & Authorization</h2>
 
-        <h3>Authentication Methods</h3>
+        <h3 id="authentication-methods">Authentication Methods</h3>
         <table>
             <tr>
                 <th>Method</th>
@@ -439,7 +504,7 @@ Content-Type: application/problem+json
             </tr>
             <tr>
                 <td>API Keys</td>
-                <td>Static key in header or query param</td>
+                <td>Static key in a request header (never the query string: URLs end up in access logs, proxies, browser history and the Referer header)</td>
                 <td>Server-to-server, public APIs</td>
                 <td>Medium (revocable, rate-limitable)</td>
             </tr>
@@ -450,44 +515,53 @@ Content-Type: application/problem+json
                 <td>High (scoped, short-lived tokens)</td>
             </tr>
             <tr>
-                <td>JWT</td>
-                <td>Self-contained signed tokens</td>
+                <td>JWT (a token format, often the OAuth access token)</td>
+                <td>Self-contained signed tokens, verified locally with the issuer's key</td>
                 <td>Stateless auth, microservices</td>
-                <td>High (verifiable without DB lookup)</td>
+                <td>Medium: fast to verify, but hard to revoke before expiry; keep lifetimes short</td>
+            </tr>
+            <tr>
+                <td>mTLS</td>
+                <td>Client presents an X.509 certificate during the TLS handshake</td>
+                <td>Service-to-service, partner APIs</td>
+                <td>High (no bearer secret to steal; needs certificate rotation)</td>
             </tr>
         </table>
 
-        <h3>OAuth 2.0 Flows</h3>
+        <h3 id="oauth-2-0-flows">OAuth 2.0 Flows</h3>
         <div class="diagram">
             <div class="diagram-label">OAuth 2.0 Authorization Code Flow (with PKCE)</div>
 <pre>
- +--------+                               +---------------+
- |        |  1. Auth Request              |               |
- |  User  |  (browser redirect)          | Authorization |
- | Agent  | ----------------------------> |    Server     |
- | (Browser)                              |  (e.g. Auth0) |
- |        | <---------------------------- |               |
- |        |  2. Auth Code                 +-------+-------+
- +---+----+                                       |
-     |                                            |
-     | 3. Auth Code                               |
-     v                                            |
- +---+----+                                       |
- |        |  4. Exchange Code + PKCE Verifier     |
- | Client |  -----------------------------------> |
- | (App)  |                                       |
- |        | <------------------------------------ |
- |        |  5. Access Token + Refresh Token      |
- +---+----+                                       |
-     |
-     | 6. API Request + Access Token
-     v
- +---+----+
- | Resource|
- | Server  |  (your API)
- +---------+
+ +-----------+                               +---------------+
+ |           |  1. Auth Request (redirect):  |               |
+ |   User    |  client_id, redirect_uri,     | Authorization |
+ |   Agent   |  scope, state,                |    Server     |
+ | (Browser) |  code_challenge (S256)        |  (e.g. Auth0) |
+ |           | ----------------------------&gt; |               |
+ |           | &lt;---------------------------- |               |
+ |           |  2. Auth Code + state         +-------+-------+
+ +-----+-----+                                       |
+       |                                             |
+       | 3. Auth Code (app checks state)             |
+       v                                             |
+ +-----+-----+                                       |
+ |           |  4. Code + code_verifier             |
+ |  Client   |  ----------------------------------&gt; |
+ |   (App)   |                                      |
+ |           | &lt;----------------------------------- |
+ |           |  5. Access Token + Refresh Token     |
+ +-----+-----+                                       |
+       |
+       | 6. API Request + Access Token
+       v
+ +-----------+
+ | Resource  |
+ |  Server   |  (your API)
+ +-----------+
 </pre>
         </div>
+
+        <p><strong>Grants to avoid:</strong> the Implicit grant and the Resource Owner Password Credentials (ROPC) grant. The OAuth 2.0 Security Best Current Practice (RFC 9700, January 2025) says not to use them, and the OAuth 2.1 draft drops both. Use Authorization Code with PKCE for browsers and mobile apps, and Client Credentials for machines.</p>
 
         <div class="diagram">
             <div class="diagram-label">OAuth 2.0 Client Credentials Flow (Machine-to-Machine)</div>
@@ -511,12 +585,23 @@ Content-Type: application/problem+json
 </pre>
         </div>
 
-        <h3>JWT Structure</h3>
+        <h3 id="service-to-service-authentication">Service-to-Service Authentication</h3>
+        <p>Inside a platform, the caller is a workload, not a person. The goal is short-lived, automatically rotated credentials instead of long-lived shared secrets.</p>
+        <table>
+            <tr><th>Option</th><th>How the caller proves identity</th><th>Notes</th></tr>
+            <tr><td>OAuth 2.0 Client Credentials</td><td>Client ID + secret (or a signed JWT assertion, <code>private_key_jwt</code>) exchanged for a short-lived access token with scopes</td><td>Works across networks and vendors; the client secret itself still needs storage and rotation</td></tr>
+            <tr><td>mTLS</td><td>Client certificate checked in the TLS handshake; the API authorizes the certificate's identity (SAN)</td><td>A service mesh (Istio, Linkerd) issues and rotates certificates automatically, often as SPIFFE IDs like <code>spiffe://cluster.local/ns/shop/sa/orders</code></td></tr>
+            <tr><td>Workload identity</td><td>The platform signs a token for the workload (Kubernetes projected ServiceAccount token, EKS Pod Identity or IRSA, GKE Workload Identity)</td><td>No secret to distribute; the receiver or a cloud IAM service verifies the token's issuer and audience</td></tr>
+            <tr><td>Static API key</td><td>Shared secret in a header</td><td>Simplest, weakest: no expiry by default and easy to leak; keep for low-risk or legacy integrations</td></tr>
+        </table>
+        <p>Authentication only answers "who is calling". Still authorize each call (allowed callers per endpoint, scopes), and keep the audience (<code>aud</code>) narrow so a token for one service cannot be replayed against another. See also <a href="../devops/secrets-management.html">Secrets Management</a> for storing and rotating client secrets and keys.</p>
+
+        <h3 id="jwt-structure">JWT Structure</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">JWT: header.payload.signature</span><span class="tag tag-purple">JWT</span></div>
 <pre>
-eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.    &lt;-- Header (Base64)
-eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6Ik... &lt;-- Payload (Base64)
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.    &lt;-- Header (Base64url, no padding)
+eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6Ik... &lt;-- Payload (Base64url, no padding)
 SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQ... &lt;-- Signature
 
 --- DECODED ---
@@ -540,11 +625,11 @@ Payload (Claims):
 }
 
 Signature:
-  RSASHA256(base64(header) + "." + base64(payload), private_key)
+  RSASHA256(BASE64URL(header) + "." + BASE64URL(payload), private_key)
 </pre>
         </div>
 
-        <h3>Token Refresh Flow</h3>
+        <h3 id="token-refresh-flow">Token Refresh Flow</h3>
         <div class="card">
             <ul>
                 <li><strong>Access Token:</strong> Short-lived (15 min to 1 hour). Sent with every API request.</li>
@@ -558,9 +643,9 @@ Signature:
         <!-- ============================================ -->
         <!-- Section 6: API Security -->
         <!-- ============================================ -->
-        <h2>6. API Security</h2>
+        <h2 id="api-security">6. API Security</h2>
 
-        <h3>Rate Limiting</h3>
+        <h3 id="rate-limiting">Rate Limiting</h3>
         <div class="diagram">
             <div class="diagram-label">Token Bucket Algorithm</div>
 <pre>
@@ -582,7 +667,8 @@ Token available  Bucket empty
 ALLOW (200)     REJECT (429)
                   |
                   v
-            Retry-After: 6  (seconds until enough tokens)
+            Retry-After: 1  (at 10 tokens/s one token takes 0.1 s;
+                             1 s is the smallest whole value)
 
  Advantages:
  - Allows bursts up to bucket capacity
@@ -620,24 +706,89 @@ ALLOW (200)     REJECT (429)
             </tr>
         </table>
 
-        <h3>CORS (Cross-Origin Resource Sharing)</h3>
-        <div class="card">
-            <p>Browsers enforce Same-Origin Policy. CORS headers allow controlled cross-origin access.</p>
-            <div class="code-block">
-                <div class="code-header"><span class="filename">CORS Response Headers</span></div>
+        <p>A token bucket in Redis must read, refill and write in one atomic step, or two API servers can spend the same token. A Lua script runs atomically on the Redis server and uses the server's clock, so app servers with skewed clocks agree:</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">token_bucket.lua</span><span class="tag tag-red">Redis</span></div>
 <pre>
-Access-Control-Allow-Origin: https://app.example.com
-Access-Control-Allow-Methods: GET, POST, PUT, DELETE
-Access-Control-Allow-Headers: Authorization, Content-Type
-Access-Control-Max-Age: 86400
-Access-Control-Allow-Credentials: true
+-- KEYS[1] = bucket key, ARGV[1] = capacity (100), ARGV[2] = refill tokens/second (10)
+-- Returns {allowed (1 or 0), tokens left, retry_after seconds}
+local capacity = tonumber(ARGV[1])
+local rate     = tonumber(ARGV[2])
+local t        = redis.call('TIME')              -- {seconds, microseconds}
+local now      = tonumber(t[1]) + tonumber(t[2]) / 1e6
+
+local state  = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local tokens = tonumber(state[1]) or capacity
+local ts     = tonumber(state[2]) or now
+
+tokens = math.min(capacity, tokens + (now - ts) * rate)   -- refill since last call
+
+local allowed, retry_after = 0, 0
+if tokens &gt;= 1 then
+  tokens  = tokens - 1
+  allowed = 1
+else
+  retry_after = math.ceil((1 - tokens) / rate)          -- value for Retry-After
+end
+
+redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', now)
+redis.call('EXPIRE', KEYS[1], math.ceil(capacity / rate) * 2)  -- idle bucket is full anyway
+return {allowed, math.floor(tokens), retry_after}
 </pre>
-            </div>
-            <p><strong>Preflight request:</strong> Browser sends OPTIONS request first for non-simple requests (custom headers, PUT/DELETE). Server responds with allowed methods/headers.</p>
-            <p><strong>Security:</strong> Never use <code>Access-Control-Allow-Origin: *</code> with credentials. Allowlist specific origins.</p>
+        </div>
+        <div class="cmd">redis-cli --eval token_bucket.lua ratelimit:customer123 , 100 10</div>
+        <p>In production, load the script once (<code>SCRIPT LOAD</code>, then <code>EVALSHA</code>) or as a Redis 7+ function, and call it from the gateway or middleware on every request.</p>
+
+        <h3 id="rate-limit-response-headers">Rate Limit Response Headers</h3>
+        <p>Most APIs today send the de facto <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code> and <code>X-RateLimit-Reset</code> headers (Reset is epoch seconds at some providers and seconds-from-now at others). The IETF httpapi working group is standardising <code>RateLimit-Policy</code> (the quota <code>q</code> per window <code>w</code> seconds) and <code>RateLimit</code> (the available quota <code>a</code>); as of December 2026 it is still an Internet-Draft (draft-12), so the syntax can change. <code>Retry-After</code> (RFC 9110) is the standard header on a 429.</p>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">429 response, both styles</span><span class="tag tag-orange">Response</span></div>
+<pre>
+HTTP/1.1 429 Too Many Requests
+Retry-After: 1
+X-RateLimit-Limit: 100
+X-RateLimit-Remaining: 0
+RateLimit-Policy: "default";q=100;w=10
+RateLimit: "default";a=0;w=1
+Content-Type: application/problem+json
+
+{"type": "https://example.com/problems/rate-limited", "title": "Too many requests", "status": 429}
+</pre>
         </div>
 
-        <h3>Input Validation</h3>
+        <h3 id="cors-cross-origin-resource-sharing">CORS (Cross-Origin Resource Sharing)</h3>
+        <div class="card">
+            <p>Browsers enforce the Same-Origin Policy: a script can send cross-origin requests but cannot read the responses. CORS response headers let a server allow specific origins to read them. Only browsers enforce CORS (curl and other servers ignore it), so it is not access control.</p>
+            <div class="code-block">
+                <div class="code-header"><span class="filename">Preflight and actual response</span></div>
+<pre>
+# 1. Preflight, sent by the browser before a JSON POST with a token
+OPTIONS /api/v1/orders HTTP/1.1
+Origin: https://app.example.com
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: authorization, content-type
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE
+Access-Control-Allow-Headers: Authorization, Content-Type
+Access-Control-Allow-Credentials: true
+Access-Control-Max-Age: 7200
+Vary: Origin
+
+# 2. The actual response needs the CORS headers too
+HTTP/1.1 201 Created
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Credentials: true
+Vary: Origin
+</pre>
+            </div>
+            <p><strong>Simple request (no preflight):</strong> the method is GET, HEAD or POST; the script sets only CORS-safelisted headers (<code>Accept</code>, <code>Accept-Language</code>, <code>Content-Language</code>, <code>Content-Type</code>, a simple <code>Range</code>); and <code>Content-Type</code>, if set, is <code>application/x-www-form-urlencoded</code>, <code>multipart/form-data</code> or <code>text/plain</code>. Each safelisted value may be at most 128 bytes and all of them together 1024 bytes (Fetch Standard).</p>
+            <p><strong>Preflighted (OPTIONS first):</strong> everything else, including a POST with <code>Content-Type: application/json</code>, PUT, PATCH, DELETE, and any request with <code>Authorization</code> or a custom header such as <code>X-Request-ID</code>. A typical JSON API therefore sees a preflight before most writes.</p>
+            <p><strong>Security:</strong> For credentialed requests (cookies or HTTP authentication) the browser rejects <code>Access-Control-Allow-Origin: *</code>, and <code>*</code> in Allow-Methods or Allow-Headers is not a wildcard; <code>Authorization</code> must always be listed by name. Allowlist exact origins, never echo the <code>Origin</code> header back unchecked, and send <code>Vary: Origin</code> when the answer depends on it. Browsers cap <code>Access-Control-Max-Age</code> (Chromium at 2 hours, Firefox at 24 hours).</p>
+        </div>
+
+        <h3 id="input-validation">Input Validation</h3>
         <div class="card card-warning">
             <ul>
                 <li>Validate ALL input on the server (never trust client-side validation)</li>
@@ -649,7 +800,7 @@ Access-Control-Allow-Credentials: true
             </ul>
         </div>
 
-        <h3>OWASP Top 10 API Security Risks (2023)</h3>
+        <h3 id="owasp-top-10-api-security-risks-2023">OWASP Top 10 API Security Risks (2023)</h3>
         <table>
             <tr><th>#</th><th>Risk</th><th>Description</th><th>Mitigation</th></tr>
             <tr><td>1</td><td>Broken Object-Level Auth</td><td>Accessing other users' data via ID manipulation</td><td>Check ownership on every request</td></tr>
@@ -667,9 +818,9 @@ Access-Control-Allow-Credentials: true
         <!-- ============================================ -->
         <!-- Section 7: gRPC -->
         <!-- ============================================ -->
-        <h2>7. gRPC</h2>
+        <h2 id="grpc">7. gRPC</h2>
 
-        <h3>Protocol Buffers (.proto)</h3>
+        <h3 id="protocol-buffers-proto">Protocol Buffers (.proto)</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">user_service.proto</span><span class="tag tag-blue">protobuf</span></div>
 <pre>
@@ -731,7 +882,7 @@ message ChatMessage {
 </pre>
         </div>
 
-        <h3>gRPC Streaming Types</h3>
+        <h3 id="grpc-streaming-types">gRPC Streaming Types</h3>
         <table>
             <tr>
                 <th>Type</th>
@@ -765,7 +916,7 @@ message ChatMessage {
             </tr>
         </table>
 
-        <h3>gRPC vs REST</h3>
+        <h3 id="grpc-vs-rest">gRPC vs REST</h3>
         <table>
             <tr>
                 <th>Feature</th>
@@ -784,7 +935,7 @@ message ChatMessage {
             </tr>
             <tr>
                 <td>Performance</td>
-                <td>~10x faster serialization</td>
+                <td>Smaller payloads, faster serialization (gain varies by payload and language)</td>
                 <td>Slower but human-readable</td>
             </tr>
             <tr>
@@ -822,9 +973,9 @@ message ChatMessage {
         <!-- ============================================ -->
         <!-- Section 8: GraphQL -->
         <!-- ============================================ -->
-        <h2>8. GraphQL</h2>
+        <h2 id="graphql">8. GraphQL</h2>
 
-        <h3>Core Concepts</h3>
+        <h3 id="core-concepts">Core Concepts</h3>
         <div class="grid-2">
             <div class="card">
                 <h4>Query (Read)</h4>
@@ -872,10 +1023,12 @@ mutation CreateOrder {
             </div>
         </div>
 
-        <h3>Schema Definition</h3>
+        <h3 id="schema-definition">Schema Definition</h3>
         <div class="code-block">
             <div class="code-header"><span class="filename">schema.graphql</span><span class="tag tag-purple">GraphQL</span></div>
 <pre>
+scalar DateTime
+
 type Query {
   user(id: ID!): User
   users(filter: UserFilter, limit: Int = 25): [User!]!
@@ -885,6 +1038,7 @@ type Mutation {
   createUser(input: CreateUserInput!): User!
   updateUser(id: ID!, input: UpdateUserInput!): User!
   deleteUser(id: ID!): Boolean!
+  createOrder(input: CreateOrderInput!): Order!
 }
 
 type Subscription {
@@ -895,7 +1049,7 @@ type User {
   id: ID!
   name: String!
   email: String!
-  orders: [Order!]!
+  orders(last: Int): [Order!]!
   createdAt: DateTime!
 }
 
@@ -904,6 +1058,16 @@ type Order {
   status: OrderStatus!
   total: Float!
   items: [OrderItem!]!
+}
+
+type OrderItem {
+  product: Product!
+  quantity: Int!
+}
+
+type Product {
+  id: ID!
+  name: String!
 }
 
 enum OrderStatus {
@@ -917,10 +1081,30 @@ input CreateUserInput {
   name: String!
   email: String!
 }
+
+input UpdateUserInput {
+  name: String
+  email: String
+}
+
+input UserFilter {
+  nameContains: String
+  createdAfter: DateTime
+}
+
+input CreateOrderInput {
+  userId: ID!
+  items: [OrderItemInput!]!
+}
+
+input OrderItemInput {
+  productId: ID!
+  qty: Int!
+}
 </pre>
         </div>
 
-        <h3>GraphQL vs REST</h3>
+        <h3 id="graphql-vs-rest">GraphQL vs REST</h3>
         <table>
             <tr>
                 <th>Aspect</th>
@@ -962,13 +1146,13 @@ input CreateUserInput {
         <!-- ============================================ -->
         <!-- Section 9: API Documentation -->
         <!-- ============================================ -->
-        <h2>9. API Documentation</h2>
+        <h2 id="api-documentation">9. API Documentation</h2>
 
-        <h3>OpenAPI / Swagger Specification</h3>
+        <h3 id="openapi-swagger-specification">OpenAPI / Swagger Specification</h3>
         <div class="code-block">
-            <div class="code-header"><span class="filename">openapi.yaml</span><span class="tag tag-green">OpenAPI 3.0</span></div>
+            <div class="code-header"><span class="filename">openapi.yaml</span><span class="tag tag-green">OpenAPI 3.1</span></div>
 <pre>
-openapi: "3.0.3"
+openapi: "3.1.1"
 info:
   title: User Service API
   description: Manages user accounts and profiles
@@ -1104,10 +1288,17 @@ components:
       properties:
         page:
           type: integer
+        per_page:
+          type: integer
         total:
           type: integer
         total_pages:
           type: integer
+        next:
+          type: [string, "null"]    # 3.1 style: no more "nullable: true"
+          example: "/api/v1/users?page=3&amp;per_page=25"
+        prev:
+          type: [string, "null"]
     Problem:
       type: object
       properties:
@@ -1132,8 +1323,16 @@ components:
             $ref: '#/components/schemas/Problem'
     NotFound:
       description: Resource not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     ValidationError:
       description: Validation failed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
 
   securitySchemes:
     bearerAuth:
@@ -1145,8 +1344,9 @@ security:
   - bearerAuth: []
 </pre>
         </div>
+        <p><strong>Which OpenAPI version:</strong> as of December 2026 the newest release is 3.2.1. 3.1 made Schema Objects full JSON Schema 2020-12: <code>nullable: true</code> is gone (use <code>type: [string, "null"]</code>) and <code>exclusiveMinimum</code> takes a number. The example stays on 3.1 because it is the version most tools support; check that your generators, linters and gateway read 3.2 before you move up.</p>
 
-        <h3>Postman Collections</h3>
+        <h3 id="postman-collections">Postman Collections</h3>
         <div class="card">
             <p>Postman collections are JSON files that define a set of API requests for testing and documentation:</p>
             <ul>
@@ -1162,7 +1362,7 @@ security:
         <!-- ============================================ -->
         <!-- Section 10: Interview Q&A -->
         <!-- ============================================ -->
-        <h2>10. Interview Q&A</h2>
+        <h2 id="interview-q-a">10. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What are the core principles of REST?</div>
@@ -1188,7 +1388,7 @@ security:
                     <li><strong>PUT:</strong> Idempotent -- replacing a resource with the same data N times gives same result</li>
                     <li><strong>DELETE:</strong> Idempotent -- deleting something already deleted is still "deleted"</li>
                     <li><strong>POST:</strong> NOT idempotent -- creating a resource N times creates N resources</li>
-                    <li><strong>PATCH:</strong> Depends on implementation (JSON Merge Patch is idempotent; "increment" operations are not)</li>
+                    <li><strong>PATCH:</strong> Not guaranteed. A JSON Merge Patch that sets fields is idempotent; a JSON Patch <code>add</code> to <code>/items/-</code> appends again on every retry</li>
                 </ul>
                 <p><strong>Why it matters:</strong> In distributed systems, network failures cause retries. If an operation is idempotent, retries are safe. This is why payment APIs use idempotency keys -- submitting the same payment request twice should only charge once.</p>
             </div>
@@ -1216,7 +1416,8 @@ security:
                 <ul>
                     <li>User tries to create an account with an existing email: <strong>409 Conflict</strong></li>
                     <li>Request body JSON is malformed: <strong>400 Bad Request</strong></li>
-                    <li>Valid JSON but email field is invalid: <strong>422 Unprocessable Entity</strong></li>
+                    <li>Valid JSON but email field is invalid: <strong>422 Unprocessable Content</strong> (formerly "Unprocessable Entity")</li>
+                    <li>Update sent with an <code>If-Match</code> ETag that is no longer current: <strong>412 Precondition Failed</strong></li>
                     <li>User authenticated but tries to access admin endpoint: <strong>403 Forbidden</strong></li>
                     <li>Request accepted for background processing: <strong>202 Accepted</strong></li>
                     <li>Successful DELETE with no response body: <strong>204 No Content</strong></li>
@@ -1238,6 +1439,12 @@ security:
                     <li>When access_token expires, app uses refresh_token to get a new one without user interaction</li>
                 </ol>
                 <p><strong>PKCE (Proof Key for Code Exchange):</strong> Prevents authorization code interception attacks. Required for public clients (SPAs, mobile apps). Recommended for all clients.</p>
+                <ul>
+                    <li><strong>state:</strong> a random value the app checks on the redirect back; it stops login CSRF (an attacker's code injected into your session).</li>
+                    <li><strong>OAuth vs OIDC:</strong> OAuth 2.0 is authorization (an access token for an API). OpenID Connect adds authentication on top: request the <code>openid</code> scope, get an <code>id_token</code> (a JWT about the user), and check its <code>nonce</code>, <code>iss</code> and <code>aud</code>.</li>
+                    <li><strong>Refresh token rotation:</strong> each refresh returns a new refresh token and invalidates the old one, so a stolen token is detected when it is reused.</li>
+                    <li><strong>Do not use</strong> the Implicit or Resource Owner Password grants (RFC 9700; dropped in the OAuth 2.1 draft).</li>
+                </ul>
             </div>
         </div>
 
@@ -1258,8 +1465,10 @@ security:
                     <li>Token size grows with claims (larger than session cookies)</li>
                     <li>Clock skew between servers can cause validation issues</li>
                     <li>If signing key is compromised, ALL tokens are compromised</li>
+                    <li>Algorithm attacks: <code>"alg": "none"</code>, or RS256 to HS256 confusion where the public key is used as an HMAC secret</li>
+                    <li>Stored in <code>localStorage</code>, any XSS can steal it</li>
                 </ul>
-                <p><strong>Mitigations:</strong> Short expiry (15 min), refresh tokens, token denylist for critical revocations, use RS256 (asymmetric) so only auth server has private key.</p>
+                <p><strong>Mitigations:</strong> Short expiry (15 min), refresh tokens, token denylist for critical revocations, use RS256 or ES256 (asymmetric) so only the auth server has the private key. Pin the allowed algorithms in the verifier (never trust the token's <code>alg</code>), always check <code>iss</code>, <code>aud</code>, <code>exp</code> and <code>nbf</code>, and keep browser tokens in <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code> cookies (RFC 8725, JWT Best Current Practices).</p>
             </div>
         </div>
 
@@ -1273,7 +1482,7 @@ security:
                     <li><strong>Sliding Window Log:</strong> Store timestamp of each request. Count requests in last N seconds. Accurate but memory-intensive.</li>
                     <li><strong>Sliding Window Counter:</strong> Hybrid: weighted average of current and previous window. Good balance of accuracy and efficiency.</li>
                 </ul>
-                <p><strong>Implementation:</strong> Typically Redis-based (INCR + TTL for fixed window, sorted sets for sliding window). Return <code>X-RateLimit-Remaining</code> and <code>Retry-After</code> headers.</p>
+                <p><strong>Implementation:</strong> Typically Redis-based and atomic: INCR + EXPIRE in one MULTI/EXEC for a fixed window, sorted sets for a sliding window log, a Lua script for a token bucket. Return <code>Retry-After</code> on 429, plus <code>X-RateLimit-*</code> headers (or the IETF draft <code>RateLimit</code> / <code>RateLimit-Policy</code> headers).</p>
             </div>
         </div>
 
@@ -1283,7 +1492,7 @@ security:
                 <p><strong>Choose gRPC when:</strong></p>
                 <ul>
                     <li>Internal service-to-service communication (not public-facing)</li>
-                    <li>High performance requirements (binary serialization is ~10x faster)</li>
+                    <li>High performance requirements (compact binary payloads, HTTP/2 multiplexing; measure the gain for your payloads)</li>
                     <li>Streaming needed (real-time data, large datasets)</li>
                     <li>Strong typing is important (proto files enforce schema)</li>
                     <li>Polyglot environment (protoc generates clients in any language)</li>
@@ -1323,19 +1532,19 @@ security:
                 <p><strong>Why it exists:</strong> The Same-Origin Policy stops scripts on one origin from reading responses from another (e.g., a malicious site reading your bank API data). CORS lets servers selectively allow legitimate cross-origin reads. Note: SOP does not stop cross-site requests from being <em>sent</em> with cookies, so CORS is not a CSRF defense; use SameSite cookies, CSRF tokens, and Origin checks for that.</p>
                 <p><strong>How it works:</strong></p>
                 <ul>
-                    <li><strong>Simple requests</strong> (GET, POST with standard headers): Browser adds Origin header; server responds with Access-Control-Allow-Origin</li>
-                    <li><strong>Preflight requests</strong> (PUT, DELETE, custom headers): Browser sends OPTIONS request first to check if the actual request is allowed</li>
-                    <li>Server responds with allowed origins, methods, and headers</li>
-                    <li><code>Access-Control-Max-Age</code> caches preflight results to reduce OPTIONS requests</li>
+                    <li><strong>Simple requests</strong> (no preflight): GET, HEAD or POST with only CORS-safelisted headers (Accept, Accept-Language, Content-Language, Content-Type) and a Content-Type of <code>application/x-www-form-urlencoded</code>, <code>multipart/form-data</code> or <code>text/plain</code>. The browser sends the request with an <code>Origin</code> header and only lets the script read the response if <code>Access-Control-Allow-Origin</code> matches.</li>
+                    <li><strong>Preflighted requests:</strong> everything else, including a POST with <code>Content-Type: application/json</code>, PUT, PATCH, DELETE, and any <code>Authorization</code> or custom header. The browser first sends <code>OPTIONS</code> with <code>Access-Control-Request-Method</code> and <code>Access-Control-Request-Headers</code>.</li>
+                    <li>Server responds with allowed origin, methods and headers (and <code>Access-Control-Allow-Credentials: true</code> if cookies are used); the actual response also needs <code>Access-Control-Allow-Origin</code></li>
+                    <li><code>Access-Control-Max-Age</code> caches preflight results to reduce OPTIONS requests (browsers cap it: Chromium 2 hours, Firefox 24 hours)</li>
                 </ul>
-                <p><strong>Common mistake:</strong> Setting <code>Access-Control-Allow-Origin: *</code> -- this disables credentials and may expose your API. Always allowlist specific trusted origins.</p>
+                <p><strong>Common mistake:</strong> Setting <code>Access-Control-Allow-Origin: *</code>, or echoing any <code>Origin</code> back. Browsers refuse <code>*</code> for credentialed requests, and echoing every origin with credentials lets any site read your users' data. Allowlist specific trusted origins and send <code>Vary: Origin</code>.</p>
             </div>
         </div>
 
         <!-- ============================================ -->
         <!-- Section 11: Scenarios -->
         <!-- ============================================ -->
-        <h2>11. Scenarios</h2>
+        <h2 id="scenarios">11. Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1376,7 +1585,7 @@ security:
                 <div class="scenario-step"><span class="step-num">5.</span> Set maximum page_size (e.g., 100) to prevent abuse</div>
                 <div class="scenario-step"><span class="step-num">6.</span> Add filtering (<code>?status=pending&amp;created_after=2026-01-01</code>) with indexed columns</div>
                 <div class="scenario-step"><span class="step-num">7.</span> Include total count only if explicitly requested (<code>?include_count=true</code>) as COUNT(*) is expensive</div>
-                <p><strong>Trade-off:</strong> Cursor-based cannot "jump to page 5" -- only forward/backward navigation. If random page access is required, use keyset pagination with offset as fallback for small datasets.</p>
+                <p><strong>Trade-off:</strong> Cursor-based cannot "jump to page 5" -- only forward/backward navigation. If random page access is required, offer offset pagination only for small or filtered result sets, where a large OFFSET never happens.</p>
             </div>
         </div>
 
@@ -1388,9 +1597,9 @@ security:
             <div class="scenario-body">
                 <p><strong>Situation:</strong> You need to rename a field from <code>userName</code> to <code>display_name</code> in your public API response. Thousands of clients depend on the current format.</p>
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Add</strong> new field <code>display_name</code> alongside old <code>userName</code> (non-breaking)</div>
-                <div class="scenario-step"><span class="step-num">2.</span> Add <code>Deprecation: @1767225599</code> header (RFC 9745 Structured Field Date) plus <code>Link: &lt;...&gt;; rel="deprecation"</code> and document the change</div>
+                <div class="scenario-step"><span class="step-num">2.</span> Add <code>Deprecation: @1798761599</code> header (RFC 9745 Structured Field Date: Unix seconds, here 2026-12-31 23:59:59 UTC) plus <code>Link: &lt;...&gt;; rel="deprecation"</code> and document the change</div>
                 <div class="scenario-step"><span class="step-num">3.</span> Notify API consumers via changelog, email, dashboard warning</div>
-                <div class="scenario-step"><span class="step-num">4.</span> Set a sunset date (e.g., 6 months). Add <code>Sunset: Mon, 01 Nov 2027 00:00:00 GMT</code> header</div>
+                <div class="scenario-step"><span class="step-num">4.</span> Set a sunset date (e.g., 6-12 months out). Add <code>Sunset: Mon, 01 Nov 2027 00:00:00 GMT</code> header (RFC 8594, an HTTP-date)</div>
                 <div class="scenario-step"><span class="step-num">5.</span> Monitor usage of deprecated field (log when clients still read it)</div>
                 <div class="scenario-step"><span class="step-num">6.</span> After sunset date: stop returning <code>userName</code> (or create v2 if many breaking changes)</div>
                 <p><strong>Principles:</strong></p>
@@ -1413,13 +1622,21 @@ security:
                 <div class="scenario-step"><span class="step-num">1.</span> <strong>Analyze:</strong> Identify which customers/endpoints are hitting limits. Check if limits are per-customer or global.</div>
                 <div class="scenario-step"><span class="step-num">2.</span> <strong>Tiered rate limits:</strong> Different limits per plan (free: 100/min, pro: 1000/min, enterprise: 10000/min)</div>
                 <div class="scenario-step"><span class="step-num">3.</span> <strong>Burst allowance:</strong> Use token bucket algorithm that allows short bursts above steady-state rate</div>
-                <div class="scenario-step"><span class="step-num">4.</span> <strong>Response headers:</strong> Always include <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code>, <code>X-RateLimit-Reset</code></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <strong>Response headers:</strong> Always include <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code>, <code>X-RateLimit-Reset</code> (de facto), or the IETF draft <code>RateLimit-Policy</code> / <code>RateLimit</code> headers</div>
                 <div class="scenario-step"><span class="step-num">5.</span> <strong>Client guidance:</strong> Return <code>Retry-After</code> header with 429 so clients know when to retry</div>
                 <div class="scenario-step"><span class="step-num">6.</span> <strong>Backend optimization:</strong> If backend is the bottleneck, add caching (CDN for GET), optimize queries, scale horizontally</div>
                 <div class="scenario-step"><span class="step-num">7.</span> <strong>Priority queuing:</strong> Use request priority (paying customers > free tier) during overload</div>
-                <p><strong>Implementation with Redis:</strong></p>
-                <div class="cmd">redis-cli INCR rate:customer123:minute:202605261430</div>
-                <div class="cmd">redis-cli EXPIRE rate:customer123:minute:202605261430 60</div>
+                <p><strong>Implementation with Redis:</strong> for a fixed window, increment and set the expiry in one transaction so a crash between the two commands cannot leave a counter that never expires (and a customer blocked forever). <code>EXPIRE ... NX</code> (Redis 7+) only sets the TTL on the window's first request. For the token bucket from step 3, use the Lua script in section 6.</p>
+                <div class="code-block">
+                    <div class="code-header"><span class="filename">Fixed window, atomic (redis-cli)</span><span class="tag tag-red">Redis</span></div>
+<pre>
+MULTI
+INCR rate:customer123:minute:202612211430
+EXPIRE rate:customer123:minute:202612211430 60 NX
+EXEC
+# EXEC returns [count, 1 or 0]; reject with 429 when count &gt; the plan's limit
+</pre>
+                </div>
             </div>
         </div>
 

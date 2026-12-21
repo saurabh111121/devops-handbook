@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Prometheus & Grafana - DevOps/SRE Reference</title>
+    <title>Prometheus &amp; Grafana - DevOps/SRE Reference</title>
+    <meta name="description" content="Prometheus 3 and Grafana guide: metric types, PromQL, instrumentation, alerting and SLO burn rates, Alertmanager routing, Thanos and Mimir, interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/application/prometheus-grafana.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Prometheus &amp; Grafana">
+    <meta property="og:description" content="Prometheus 3 and Grafana guide: metric types, PromQL, instrumentation, alerting and SLO burn rates, Alertmanager routing, Thanos and Mimir, interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/application/prometheus-grafana.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/app.js"></script>
 </head>
@@ -14,17 +23,16 @@
 
     <div class="container">
 
-        <div class="breadcrumb">
-            <a href="../index.html">Home</a> / <a href="../index.html">Application</a> / Prometheus & Grafana
-        </div>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Application</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Prometheus &amp; Grafana</span></nav>
 
         <h1>Prometheus & Grafana</h1>
         <p class="subtitle">Metrics collection, PromQL mastery, alerting pipelines, and dashboard best practices for production observability</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Prometheus 3.17 · Alertmanager 0.35 · Grafana 13.4 · kube-prometheus-stack 96.9 · Kubernetes 1.37</p>
 
         <!-- ============================================ -->
         <!-- 1. Prometheus Architecture -->
         <!-- ============================================ -->
-        <h2>1. Prometheus Architecture</h2>
+        <h2 id="prometheus-architecture">1. Prometheus Architecture</h2>
 
         <div class="diagram">
             <div class="diagram-label">Prometheus Architecture Overview</div>
@@ -77,17 +85,18 @@
         </div>
 
         <div class="card card-info">
-            <h4>Pull-Based Model</h4>
+            <h3 id="pull-based-model" class="heading-sm">Pull-Based Model</h3>
             <ul>
                 <li><strong>Pull vs Push:</strong> Prometheus scrapes targets at configured intervals (default 1m, commonly set to 15s-30s). Targets expose an HTTP endpoint (<code>/metrics</code>) in Prometheus exposition format</li>
                 <li><strong>Advantages:</strong> Easier to detect target health (failed scrape = target down), no need for targets to know about Prometheus, central configuration control</li>
                 <li><strong>Pushgateway:</strong> For short-lived batch jobs that cannot be scraped, push metrics to a Pushgateway which Prometheus scrapes</li>
+                <li><strong>Push when you must:</strong> For targets Prometheus cannot reach (edge sites, other networks), run Prometheus in Agent mode (<code>--agent</code>) or Grafana Alloy / the OpenTelemetry Collector next to them and <code>remote_write</code> to a central store. Prometheus 3 can also receive pushes itself (<code>--web.enable-remote-write-receiver</code>, <code>--web.enable-otlp-receiver</code>)</li>
                 <li><strong>Scrape interval:</strong> Configurable per-job; typically 15s for infrastructure, 30s for applications</li>
             </ul>
         </div>
 
         <div class="card">
-            <h4>Service Discovery</h4>
+            <h3 id="service-discovery" class="heading-sm">Service Discovery</h3>
             <p>Prometheus automatically discovers targets to scrape:</p>
             <ul>
                 <li><strong>kubernetes_sd_configs:</strong> Discovers pods, services, endpoints, nodes, ingresses from K8s API</li>
@@ -98,6 +107,30 @@
                 <li><strong>relabeling:</strong> Transform discovered labels before scraping (<code>relabel_configs</code>) or before storage (<code>metric_relabel_configs</code>)</li>
             </ul>
         </div>
+
+        <h3 id="prometheus-3-x-what-changed">Prometheus 3.x: What Changed</h3>
+
+        <p>Prometheus 3.0 shipped in November 2024; 3.17 is current as of December 2026. The examples on this page assume 3.x.</p>
+
+        <table>
+            <thead>
+                <tr><th>Area</th><th>Prometheus 3 behaviour</th><th>What to do</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Native histograms</td><td>Stable since 3.8; the <code>native-histograms</code> feature flag does nothing from 3.9</td><td>Set <code>scrape_native_histograms: true</code> (global or per job), and <code>send_native_histograms</code> on remote write</td></tr>
+                <tr><td>UTF-8 names</td><td>Metric and label names may contain dots and other UTF-8 characters (useful for OpenTelemetry names such as <code>http.server.request.duration</code>)</td><td>Keep the old rules with <code>metric_name_validation_scheme: legacy</code></td></tr>
+                <tr><td>OTLP ingest</td><td>Prometheus accepts OpenTelemetry metrics at <code>/api/v1/otlp/v1/metrics</code></td><td>Start with <code>--web.enable-otlp-receiver</code>; choose which resource attributes become labels under <code>otlp:</code> in the config</td></tr>
+                <tr><td>Agent mode</td><td>Scrape and <code>remote_write</code> only, no local queries or rules</td><td><code>--agent</code> (the old <code>--enable-feature=agent</code> is gone)</td></tr>
+                <tr><td>Remote write receiver</td><td>Prometheus can accept <code>remote_write</code> pushes from agents or other Prometheus servers</td><td><code>--web.enable-remote-write-receiver</code></td></tr>
+                <tr><td><code>le</code> / <code>quantile</code> values</td><td>Normalized to floats on ingest: <code>le="1"</code> is stored as <code>le="1.0"</code></td><td>Fix queries, alerts and dashboards that use integer bucket values</td></tr>
+                <tr><td>Range selectors</td><td>Left-open: <code>[5m]</code> never includes a sample exactly 5m old</td><td>Widen tight subqueries (<code>foo[1m:1m]</code> to <code>foo[2m:1m]</code>)</td></tr>
+                <tr><td>Scrape <code>Content-Type</code></td><td>A missing or unknown header fails the scrape (2.x assumed text)</td><td>Fix the exporter, or set <code>fallback_scrape_protocol: PrometheusText0.0.4</code> on the job</td></tr>
+                <tr><td>Alertmanager API</td><td>v1 removed</td><td>Alertmanager 0.16+ with <code>api_version: v2</code></td></tr>
+                <tr><td>UI</td><td>New default web UI (PromLens-style query builder and explain)</td><td>None</td></tr>
+            </tbody>
+        </table>
+
+        <p>See also <a href="../application/opentelemetry.html">OpenTelemetry &amp; Grafana Alloy</a> for sending OTLP metrics into Prometheus and for Alloy as a scraper and <code>remote_write</code> agent.</p>
 
         <div class="code-block">
             <div class="code-header">
@@ -153,7 +186,7 @@ scrape_configs:
         <!-- ============================================ -->
         <!-- 2. Metrics Types -->
         <!-- ============================================ -->
-        <h2>2. Metrics Types</h2>
+        <h2 id="metrics-types">2. Metrics Types</h2>
 
         <table>
             <thead>
@@ -177,7 +210,7 @@ scrape_configs:
                     <td><strong>Gauge</strong></td>
                     <td>Can go up or down</td>
                     <td>Current state: temperature, memory usage, queue size</td>
-                    <td><code>node_memory_available_bytes</code></td>
+                    <td><code>node_memory_MemAvailable_bytes</code></td>
                     <td><code>avg_over_time()</code>, <code>max_over_time()</code></td>
                 </tr>
                 <tr>
@@ -189,8 +222,8 @@ scrape_configs:
                 </tr>
                 <tr>
                     <td><strong>Summary</strong></td>
-                    <td>Pre-calculated quantiles on client side + sum + count</td>
-                    <td>When you need exact quantiles but cannot aggregate across instances</td>
+                    <td>Client-side φ-quantiles (streaming estimates over a sliding window, configurable error) + sum + count</td>
+                    <td>When you need accurate quantiles from one instance and never need to aggregate across instances</td>
                     <td><code>go_gc_duration_seconds{quantile="0.99"}</code></td>
                     <td>Direct read (cannot aggregate)</td>
                 </tr>
@@ -198,10 +231,10 @@ scrape_configs:
         </table>
 
         <div class="card card-warning">
-            <h4>Histogram vs Summary</h4>
+            <h3 id="histogram-vs-summary" class="heading-sm">Histogram vs Summary</h3>
             <ul>
-                <li><strong>Histogram:</strong> Preferred for most cases. Server-side calculation allows aggregation across instances. Choose bucket boundaries carefully (they cannot be changed retroactively)</li>
-                <li><strong>Summary:</strong> Client-side calculation means exact quantiles but CANNOT be aggregated across instances. Use only when you need exact values from a single instance</li>
+                <li><strong>Histogram:</strong> Preferred for most cases. Server-side calculation allows aggregation across instances. For classic histograms choose bucket boundaries carefully (they cannot be changed retroactively), or use native histograms (stable since Prometheus 3.8; enable scraping with <code>scrape_native_histograms: true</code>), which use exponential buckets and need no bucket layout</li>
+                <li><strong>Summary:</strong> Client-side calculation gives estimated quantiles (within a configured error) but they CANNOT be aggregated across instances. Use only when you need a quantile from a single instance</li>
                 <li><strong>Rule of thumb:</strong> Always use histograms unless you have a specific reason not to</li>
             </ul>
         </div>
@@ -209,9 +242,9 @@ scrape_configs:
         <!-- ============================================ -->
         <!-- 3. PromQL -->
         <!-- ============================================ -->
-        <h2>3. PromQL (Prometheus Query Language)</h2>
+        <h2 id="promql-prometheus-query-language">3. PromQL (Prometheus Query Language)</h2>
 
-        <h3>Selectors and Matchers</h3>
+        <h3 id="selectors-and-matchers">Selectors and Matchers</h3>
 
         <div class="card">
             <ul>
@@ -225,7 +258,7 @@ scrape_configs:
             </ul>
         </div>
 
-        <h3>Key Functions</h3>
+        <h3 id="key-functions">Key Functions</h3>
 
         <table>
             <thead>
@@ -294,20 +327,20 @@ scrape_configs:
             </tbody>
         </table>
 
-        <h3>Aggregation Operators</h3>
+        <h3 id="aggregation-operators">Aggregation Operators</h3>
 
         <div class="card">
             <ul>
                 <li><code>sum(rate(http_requests_total[5m])) by (service)</code> - total request rate per service</li>
                 <li><code>1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))</code> - average CPU utilization per node (counters need <code>rate()</code>)</li>
-                <li><code>max(container_memory_usage_bytes) by (pod)</code> - peak memory per pod</li>
+                <li><code>max_over_time(sum by (namespace, pod) (container_memory_working_set_bytes{container!=""})[1h:])</code> - peak memory per pod over the last hour (a subquery; <code>max by (pod)</code> alone only gives the largest single container at one instant)</li>
                 <li><code>min</code>, <code>count</code>, <code>stddev</code>, <code>topk(k, v)</code>, <code>bottomk(k, v)</code>, <code>quantile(q, v)</code></li>
-                <li><code>count_values("version", build_info)</code> - count unique label values</li>
+                <li><code>count by (version) (build_info)</code> - number of series per version; <code>count(count by (version) (build_info))</code> - number of distinct versions. (<code>count_values</code> groups by the sample <em>value</em>, not by a label)</li>
                 <li><code>without</code> vs <code>by</code>: <code>sum without (instance)(rate(...))</code> aggregates across all instances</li>
             </ul>
         </div>
 
-        <h3>Practical PromQL Examples (15+)</h3>
+        <h3 id="practical-promql-examples-15">Practical PromQL Examples (15+)</h3>
 
         <div class="code-block">
             <div class="code-header">
@@ -359,7 +392,7 @@ histogram_quantile(0.50,
             <pre>
 # CPU usage percentage per node
 100 - (avg by (instance) (
-  irate(node_cpu_seconds_total{mode="idle"}[5m])
+  rate(node_cpu_seconds_total{mode="idle"}[5m])
 ) * 100)
 
 # CPU usage per pod (container-level)
@@ -461,10 +494,10 @@ kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"} > 0
         <!-- ============================================ -->
         <!-- 4. Instrumentation -->
         <!-- ============================================ -->
-        <h2>4. Instrumentation</h2>
+        <h2 id="instrumentation">4. Instrumentation</h2>
 
         <div class="card card-info">
-            <h4>The /metrics Endpoint</h4>
+            <h3 id="the-metrics-endpoint" class="heading-sm">The /metrics Endpoint</h3>
             <p>Every target Prometheus scrapes must expose an HTTP endpoint (default <code>/metrics</code>) that returns metrics in Prometheus exposition format:</p>
         </div>
 
@@ -555,7 +588,11 @@ if __name__ == '__main__':
 package main
 
 import (
+    "log"
     "net/http"
+    "strconv"
+    "time"
+
     "github.com/prometheus/client_golang/prometheus"
     "github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -592,29 +629,53 @@ func init() {
     prometheus.MustRegister(inProgress)
 }
 
-func handler(w http.ResponseWriter, r *http.Request) {
-    inProgress.Inc()
-    defer inProgress.Dec()
+// Records the status code the handler wrote
+type statusRecorder struct {
+    http.ResponseWriter
+    status int
+}
 
-    timer := prometheus.NewTimer(
-        requestLatency.WithLabelValues(
-            r.Method, r.URL.Path,
-        ),
-    )
-    defer timer.ObserveDuration()
+func (s *statusRecorder) WriteHeader(code int) {
+    s.status = code
+    s.ResponseWriter.WriteHeader(code)
+}
 
+// route is the route TEMPLATE ("/api/users/{id}"),
+// never r.URL.Path: raw paths are unbounded
+// label values (cardinality explosion)
+func instrument(route string,
+    next http.HandlerFunc) http.HandlerFunc {
+    return func(w http.ResponseWriter, r *http.Request) {
+        inProgress.Inc()
+        defer inProgress.Dec()
+
+        rec := &amp;statusRecorder{w, http.StatusOK}
+        start := time.Now()
+        next(rec, r)
+
+        requestLatency.WithLabelValues(r.Method, route).
+            Observe(time.Since(start).Seconds())
+        requestCount.WithLabelValues(r.Method, route,
+            strconv.Itoa(rec.status)).Inc()
+    }
+}
+
+func getUser(w http.ResponseWriter, r *http.Request) {
     // ... your logic ...
-    requestCount.WithLabelValues(
-        r.Method, r.URL.Path, "200",
-    ).Inc()
+    w.WriteHeader(http.StatusOK)
 }
 
 func main() {
-    http.Handle("/metrics",
-        promhttp.Handler())
-    http.HandleFunc("/", handler)
-    http.ListenAndServe(":8080", nil)
+    mux := http.NewServeMux()
+    mux.Handle("/metrics", promhttp.Handler())
+    // Go 1.22+ method and wildcard patterns
+    mux.HandleFunc("GET /api/users/{id}",
+        instrument("/api/users/{id}", getUser))
+    log.Fatal(http.ListenAndServe(":8080", mux))
 }
+
+// Library alternative: promhttp.InstrumentHandlerDuration
+// and InstrumentHandlerCounter (labels "code", "method")
                 </pre>
             </div>
         </div>
@@ -622,10 +683,10 @@ func main() {
         <!-- ============================================ -->
         <!-- 5. ServiceMonitor / PodMonitor -->
         <!-- ============================================ -->
-        <h2>5. ServiceMonitor / PodMonitor</h2>
+        <h2 id="servicemonitor-podmonitor">5. ServiceMonitor / PodMonitor</h2>
 
         <div class="card card-info">
-            <h4>Prometheus Operator CRDs</h4>
+            <h3 id="prometheus-operator-crds" class="heading-sm">Prometheus Operator CRDs</h3>
             <p>The Prometheus Operator (part of kube-prometheus-stack) introduces CRDs that declaratively configure Prometheus scrape targets. No need to edit <code>prometheus.yml</code> directly.</p>
             <ul>
                 <li><strong>ServiceMonitor:</strong> Discovers targets through Kubernetes Services (uses Service labels to match)</li>
@@ -732,10 +793,10 @@ spec:
         <!-- ============================================ -->
         <!-- 6. Recording Rules -->
         <!-- ============================================ -->
-        <h2>6. Recording Rules</h2>
+        <h2 id="recording-rules">6. Recording Rules</h2>
 
         <div class="card card-info">
-            <h4>What Are Recording Rules?</h4>
+            <h3 id="what-are-recording-rules" class="heading-sm">What Are Recording Rules?</h3>
             <ul>
                 <li><strong>Purpose:</strong> Pre-compute expensive PromQL expressions and save results as new time series</li>
                 <li><strong>When to use:</strong> Dashboard queries that are slow, queries used in multiple dashboards, complex aggregations needed for alerts</li>
@@ -820,7 +881,7 @@ spec:
         <!-- ============================================ -->
         <!-- 7. Alerting Rules -->
         <!-- ============================================ -->
-        <h2>7. Alerting Rules</h2>
+        <h2 id="alerting-rules">7. Alerting Rules</h2>
 
         <div class="code-block">
             <div class="code-header">
@@ -937,10 +998,107 @@ spec:
             </pre>
         </div>
 
+        <h3 id="slo-alerting-multi-window-multi-burn-rate">SLO Alerting: Multi-Window, Multi-Burn-Rate</h3>
+
+        <p>A threshold alert such as "error rate &gt; 5% for 5m" pages on short blips and misses slow leaks. SLO alerts instead measure the <strong>burn rate</strong>: how fast the service spends its error budget. For a 99.9% SLO the budget is 0.1% errors; a burn rate of 1 spends exactly the 30-day budget in 30 days, 14.4 spends 2% of it in one hour. Each alert needs a long window (is it significant?) <em>and</em> a short window (is it still happening?), so it fires fast and resets fast. The windows and factors below are the ones in Google's SRE Workbook.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">slo-rules.yaml (99.9% availability SLO)</span>
+                <span class="tag tag-red">Alerts</span>
+            </div>
+            <pre>
+groups:
+  - name: slo_payment_api
+    rules:
+      # Error ratio over each window (one rule per window)
+      - record: service:sli_errors:ratio_rate5m
+        expr: |
+          sum by (service) (rate(http_requests_total{service="payment-api",status=~"5.."}[5m]))
+          /
+          sum by (service) (rate(http_requests_total{service="payment-api"}[5m]))
+      - record: service:sli_errors:ratio_rate1h
+        expr: |
+          sum by (service) (rate(http_requests_total{service="payment-api",status=~"5.."}[1h]))
+          /
+          sum by (service) (rate(http_requests_total{service="payment-api"}[1h]))
+      # ...same pattern for 30m and 6h
+
+      # Page: 2% of the 30-day budget burned in 1h (14.4x)
+      - alert: ErrorBudgetBurnFast
+        expr: |
+          service:sli_errors:ratio_rate1h &gt; (14.4 * 0.001)
+          and
+          service:sli_errors:ratio_rate5m &gt; (14.4 * 0.001)
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is burning its error budget 14x too fast"
+
+      # Page: 5% of the budget burned in 6h (6x)
+      - alert: ErrorBudgetBurnMedium
+        expr: |
+          service:sli_errors:ratio_rate6h &gt; (6 * 0.001)
+          and
+          service:sli_errors:ratio_rate30m &gt; (6 * 0.001)
+        labels:
+          severity: critical
+        # Ticket-level: 3d and 6h windows at 1x (severity: warning)
+            </pre>
+        </div>
+
+        <div class="card card-info">
+            <h4>Why no <code>for:</code> clause?</h4>
+            <p>The short window already filters blips, so burn-rate alerts usually omit <code>for</code> (or keep it to 1-2m). Generators such as Sloth and Pyrra write these rules from a short SLO spec, which avoids copy errors across windows. <code>keep_firing_for: 10m</code> on an alert keeps it firing that long after the condition clears, which stops flapping alerts from resolving and re-paging.</p>
+        </div>
+
+        <h3 id="testing-rules-with-promtool">Testing Rules with promtool</h3>
+
+        <p><code>promtool</code> ships with Prometheus. <code>promtool check rules</code> validates syntax and PromQL; <code>promtool test rules</code> runs unit tests against synthetic series, so an alert is proven to fire (and not to fire) before it reaches production. Run both in CI. For a <code>PrometheusRule</code> CRD, test the <code>spec</code> part as a plain rules file.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">alerts_test.yaml</span>
+                <span class="tag tag-green">Test</span>
+            </div>
+            <pre>
+rule_files:
+  - alerting_rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # error ratio 0.1 (10%) every minute for 15 minutes
+      # ('0.1x15' is shorthand for '0.1+0x15')
+      - series: 'job:http_request_errors:ratio_rate5m{service="payment-api"}'
+        values: '0.1x15'
+    alert_rule_test:
+      - eval_time: 4m          # before for: 5m elapses
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+              service: payment-api
+            exp_annotations:
+              summary: "High error rate on payment-api"
+              description: "Error rate is 10% (&gt;5%) for 5m"
+              runbook_url: "https://runbooks.internal/high-error-rate"
+              dashboard: "https://grafana.internal/d/app-overview"
+            </pre>
+        </div>
+
+        <div class="cmd">promtool check rules alerting_rules.yml &amp;&amp; promtool test rules alerts_test.yaml</div>
+
         <!-- ============================================ -->
         <!-- 8. Alertmanager -->
         <!-- ============================================ -->
-        <h2>8. Alertmanager</h2>
+        <h2 id="alertmanager">8. Alertmanager</h2>
 
         <div class="diagram">
             <div class="diagram-label">Alertmanager Routing Flow</div>
@@ -952,14 +1110,16 @@ spec:
   | Alertmanager|
   +------+------+
          |
-    [Grouping]  ---->  Group alerts by: alertname, service, namespace
-         |               (wait: 30s, group_interval: 5m)
+    [Routing Tree] --> Match labels top-down, pick route(s) + receiver
+         |
+    [Grouping]  ---->  Per route (group_by): alertname, service, namespace
+         |               (group_wait: 30s, group_interval: 5m)
          |
     [Inhibition] --->  Suppress warnings if critical exists for same service
          |
     [Silencing]  --->  Check active silences (maintenance windows)
          |
-    [Routing Tree]
+    [Receivers]
          |
     +----+----+----+----+
     |    |    |    |    |
@@ -988,11 +1148,16 @@ inhibit_rules:
       - severity = warning
     equal: ['alertname', 'namespace', 'service']
 
+  # Node down: mute every other alert for that node.
+  # Both sides need a 'node' label: pod alerts come from
+  # kube-state-metrics (their 'instance' is the KSM pod),
+  # so add 'node' in the rule, e.g. * on (namespace, pod)
+  # group_left(node) kube_pod_info
   - source_matchers:
       - alertname = NodeDown
     target_matchers:
-      - alertname =~ ".*"
-    equal: ['instance']
+      - alertname != NodeDown
+    equal: ['node']
 
 # Routing tree
 route:
@@ -1001,35 +1166,44 @@ route:
   group_wait: 30s          # Wait before sending first notification
   group_interval: 5m       # Wait before sending updates to a group
   repeat_interval: 4h      # Re-send if alert still firing
+  # First match wins at each level unless the route
+  # sets continue: true. Specific routes go FIRST.
   routes:
-    # Critical alerts -> PagerDuty + Slack
+    # Watchdog (dead man's switch) - if this STOPS firing, Alertmanager is broken
+    - matchers:
+        - alertname = Watchdog
+      receiver: 'deadmansswitch'
+      repeat_interval: 1m
+
+    # Team-specific routing; continue: true so the
+    # alert is ALSO checked against the routes below
+    - matchers:
+        - team = platform
+      receiver: 'slack-platform'
+      continue: true
+      routes:
+        - matchers:
+            - severity = critical
+          receiver: 'pagerduty-platform'
+          continue: true    # and still post to Slack
+        - receiver: 'slack-platform'   # no matchers = catch-all
+
+    - matchers:
+        - team = backend
+      receiver: 'slack-backend'
+      continue: true
+
+    # Critical alerts -> central PagerDuty (teams without
+    # their own pager) + #alerts-critical
     - matchers:
         - severity = critical
+        - team != platform
       receiver: 'pagerduty-critical'
       continue: true        # Also match next routes
 
     - matchers:
         - severity = critical
       receiver: 'slack-critical'
-
-    # Team-specific routing
-    - matchers:
-        - team = platform
-      receiver: 'slack-platform'
-      routes:
-        - matchers:
-            - severity = critical
-          receiver: 'pagerduty-platform'
-
-    - matchers:
-        - team = backend
-      receiver: 'slack-backend'
-
-    # Watchdog (dead man's switch) - if this STOPS firing, Alertmanager is broken
-    - matchers:
-        - alertname = Watchdog
-      receiver: 'deadmansswitch'
-      repeat_interval: 1m
 
 receivers:
   - name: 'default-slack'
@@ -1069,7 +1243,9 @@ receivers:
   - name: 'pagerduty-platform'
     pagerduty_configs:
       - routing_key: 'platform-team-integration-key'
-        severity: '{{ .GroupLabels.severity }}'
+        # GroupLabels holds only the group_by labels;
+        # CommonLabels has labels shared by every alert
+        severity: '{{ .CommonLabels.severity }}'
 
   - name: 'deadmansswitch'
     webhook_configs:
@@ -1082,12 +1258,12 @@ templates:
         </div>
 
         <div class="card">
-            <h4>Key Concepts</h4>
+            <h3 id="key-concepts" class="heading-sm">Key Concepts</h3>
             <ul>
                 <li><strong>Grouping:</strong> Combines related alerts into a single notification (e.g., all pods in same namespace failing)</li>
-                <li><strong>Inhibition:</strong> Suppresses dependent alerts when a root cause alert fires (e.g., node down inhibits all pod alerts on that node)</li>
+                <li><strong>Inhibition:</strong> Suppresses dependent alerts when a root cause alert fires (e.g., node down inhibits pod alerts on that node, provided both alerts carry the same <code>node</code> label listed in <code>equal</code>)</li>
                 <li><strong>Silencing:</strong> Temporarily mute alerts during maintenance. Created via UI or API with matchers and time window</li>
-                <li><strong>continue: true:</strong> Allows matching multiple routes (e.g., send to both PagerDuty AND Slack)</li>
+                <li><strong>continue: true:</strong> Allows matching multiple routes (e.g., send to both PagerDuty AND Slack). Without it the first matching route wins, so put specific routes (team, Watchdog) before generic ones (severity)</li>
                 <li><strong>group_wait:</strong> How long to buffer alerts before first notification (catch related alerts)</li>
                 <li><strong>repeat_interval:</strong> How often to re-send if alert persists (avoid alert fatigue)</li>
             </ul>
@@ -1096,10 +1272,10 @@ templates:
         <!-- ============================================ -->
         <!-- 9. Grafana -->
         <!-- ============================================ -->
-        <h2>9. Grafana</h2>
+        <h2 id="grafana">9. Grafana</h2>
 
         <div class="card card-info">
-            <h4>Dashboard Design Best Practices</h4>
+            <h3 id="dashboard-design-best-practices" class="heading-sm">Dashboard Design Best Practices</h3>
             <ul>
                 <li><strong>USE Method:</strong> Utilization, Saturation, Errors for infrastructure</li>
                 <li><strong>RED Method:</strong> Rate, Errors, Duration for services</li>
@@ -1108,6 +1284,7 @@ templates:
                 <li><strong>Variables:</strong> Use template variables for namespace, service, instance selection</li>
                 <li><strong>Annotations:</strong> Mark deployments, incidents on graphs for correlation</li>
                 <li><strong>Consistent layout:</strong> Same panel order across dashboards for muscle memory</li>
+                <li><strong>Load tests:</strong> Keep a dashboard with client-side latency next to server-side saturation while a test runs (<a href="../devops/load-testing.html#reading-results">Load Testing</a>)</li>
             </ul>
         </div>
 
@@ -1230,10 +1407,10 @@ datasources:
         <!-- ============================================ -->
         <!-- 10. kube-prometheus-stack -->
         <!-- ============================================ -->
-        <h2>10. kube-prometheus-stack</h2>
+        <h2 id="kube-prometheus-stack">10. kube-prometheus-stack</h2>
 
         <div class="card card-success">
-            <h4>What It Includes</h4>
+            <h3 id="what-it-includes" class="heading-sm">What It Includes</h3>
             <ul>
                 <li><strong>Prometheus Operator:</strong> Manages Prometheus/Alertmanager lifecycle via CRDs</li>
                 <li><strong>Prometheus:</strong> Pre-configured with K8s service discovery</li>
@@ -1256,14 +1433,18 @@ datasources:
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 
+# Grafana admin login from a Secret, never from --set
+# (--set always overrides -f values files)
+kubectl create namespace monitoring
+kubectl create secret generic grafana-admin -n monitoring \
+  --from-literal=admin-user=admin \
+  --from-literal=admin-password="$(openssl rand -base64 24)"
+
+# Chart 96.9.1 as of December 2026; the chart moves often, so pin it
 helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --version 96.9.1 \
   --namespace monitoring \
-  --create-namespace \
-  --set prometheus.prometheusSpec.retention=30d \
-  --set prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage=100Gi \
-  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
   --set alertmanager.alertmanagerSpec.storage.volumeClaimTemplate.spec.resources.requests.storage=10Gi \
-  --set grafana.adminPassword=changeme \
   --set grafana.persistence.enabled=true \
   --set grafana.persistence.size=10Gi \
   -f custom-values.yaml
@@ -1313,7 +1494,10 @@ alertmanager:
             channel: '#alerts'
 
 grafana:
-  adminPassword: "use-a-secret-instead"
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
   dashboardProviders:
     dashboardproviders.yaml:
       apiVersion: 1
@@ -1333,7 +1517,7 @@ kubeStateMetrics:
         </div>
 
         <div class="card">
-            <h4>Key Dashboards Out of the Box</h4>
+            <h3 id="key-dashboards-out-of-the-box" class="heading-sm">Key Dashboards Out of the Box</h3>
             <table>
                 <thead>
                     <tr><th>Dashboard</th><th>Shows</th></tr>
@@ -1354,52 +1538,45 @@ kubeStateMetrics:
         <!-- ============================================ -->
         <!-- 11. Thanos / Cortex -->
         <!-- ============================================ -->
-        <h2>11. Thanos / Cortex - Long-Term Storage & Multi-Cluster</h2>
+        <h2 id="thanos-cortex-long-term-storage-multi-cluster">11. Thanos / Cortex - Long-Term Storage & Multi-Cluster</h2>
 
         <div class="diagram">
             <div class="diagram-label">Thanos Architecture (Sidecar Mode)</div>
             <pre>
-  Cluster A                    Cluster B                    Cluster C
-  +-------------+             +-------------+             +-------------+
-  | Prometheus  |             | Prometheus  |             | Prometheus  |
-  | + Thanos    |             | + Thanos    |             | + Thanos    |
-  |   Sidecar   |             |   Sidecar   |             |   Sidecar   |
-  +------+------+             +------+------+             +------+------+
-         |                           |                           |
-         |    Upload blocks          |                           |
-         +-------+-------------------+---------------------------+
-                 |                   |                           |
-                 v                   v                           v
-         +-------+-------------------+---------------------------+--+
-         |                    Object Storage (S3/GCS)                |
-         |              (Long-term metric storage)                   |
-         +----------------------------+-----------------------------+
-                                      |
-                                      v
-                  +-------------------+-------------------+
-                  |            Thanos Querier             |
-                  | (Aggregates from Sidecars + Store GW) |
-                  +-------------------+-------------------+
-                         |                     |
-                         v                     v
-              +----------+-------+    +--------+----------+
-              |   Thanos Store   |    |   Thanos Compact  |
-              |   Gateway        |    |   (Downsampling   |
-              | (Reads from S3)  |    |    + Compaction)  |
-              +------------------+    +-------------------+
-                         |
-                         v
-                  +------+------+
-                  |   Grafana   |
-                  | (Unified    |
-                  |  querying)  |
-                  +-------------+
+                       +-------------+
+                       |   Grafana   |
+                       +------+------+
+                              | PromQL
+                              v
+              +---------------+----------------+
+              |         Thanos Querier         |
+              |  (fans out, dedups replicas)   |
+              +---+----------+----------+------+
+                  |          |          |      |
+       StoreAPI   v          v          v      | StoreAPI (history)
+   (recent data)                               v
+  +-------------+ +-------------+ +-------------+  +------------------+
+  | Prometheus  | | Prometheus  | | Prometheus  |  |   Thanos Store   |
+  | + Sidecar   | | + Sidecar   | | + Sidecar   |  |   Gateway        |
+  | (Cluster A) | | (Cluster B) | | (Cluster C) |  +--------+---------+
+  +------+------+ +------+------+ +------+------+           | reads
+         |               |               |                  v
+         +---------------+---------------+---------&gt;+-------+-----------------+
+                upload 2h blocks                    | Object Storage (S3/GCS) |
+                                                    +-------+-----------------+
+                                                            ^ compacts and
+                                                            | downsamples
+                                                    +-------+-----------------+
+                                                    |  Thanos Compactor       |
+                                                    |  (works on the bucket   |
+                                                    |   on its own)           |
+                                                    +-------------------------+
             </pre>
         </div>
 
         <div class="grid-2">
             <div class="card">
-                <h4>Thanos</h4>
+                <h3 id="thanos" class="heading-sm">Thanos</h3>
                 <ul>
                     <li><strong>Sidecar:</strong> Runs alongside Prometheus, uploads blocks to object storage</li>
                     <li><strong>Store Gateway:</strong> Serves historical data from object storage</li>
@@ -1411,7 +1588,7 @@ kubeStateMetrics:
             </div>
 
             <div class="card">
-                <h4>Cortex / Mimir</h4>
+                <h3 id="cortex-mimir" class="heading-sm">Cortex / Mimir</h3>
                 <ul>
                     <li><strong>Push model:</strong> Prometheus remote_write sends data to Cortex</li>
                     <li><strong>Multi-tenant:</strong> Built-in tenancy support, per-tenant limits</li>
@@ -1428,9 +1605,9 @@ kubeStateMetrics:
                 <tr><th>Feature</th><th>Thanos</th><th>Cortex/Mimir</th></tr>
             </thead>
             <tbody>
-                <tr><td>Model</td><td>Sidecar (pull from Prometheus)</td><td>Remote write (push from Prometheus)</td></tr>
+                <tr><td>Model</td><td>Sidecar (Querier reads from Prometheus), or Receive (remote write)</td><td>Remote write (push from Prometheus)</td></tr>
                 <tr><td>Complexity</td><td>Lower (extends existing Prometheus)</td><td>Higher (separate system)</td></tr>
-                <tr><td>Multi-tenancy</td><td>Limited</td><td>Native support</td></tr>
+                <tr><td>Multi-tenancy</td><td>Sidecar: limited. Receive (push mode): tenants via the <code>THANOS-TENANT</code> HTTP header</td><td>Native support (<code>X-Scope-OrgID</code> header)</td></tr>
                 <tr><td>Global view</td><td>Yes (Querier deduplicates)</td><td>Yes (centralized storage)</td></tr>
                 <tr><td>Prometheus dependency</td><td>Still runs local Prometheus</td><td>Can replace or augment</td></tr>
                 <tr><td>Storage</td><td>Object storage (S3, GCS)</td><td>Object storage (S3, GCS)</td></tr>
@@ -1440,52 +1617,57 @@ kubeStateMetrics:
         <!-- ============================================ -->
         <!-- 12. Interview Q&A -->
         <!-- ============================================ -->
-        <h2>12. Interview Q&A</h2>
+        <h2 id="interview-q-a">12. Interview Q&A</h2>
 
         <div class="qa">
-            <div class="q">Q: How does Prometheus differ from CloudWatch or Datadog?</div>
-            <div class="a"><strong>A:</strong> Prometheus is <strong>open-source</strong> and <strong>pull-based</strong> - it scrapes targets rather than receiving pushed metrics. It uses a <strong>dimensional data model</strong> (labels) vs CloudWatch's namespace/dimension model. Key differences: (1) PromQL is far more powerful than CloudWatch Metrics Insights, (2) Prometheus stores data locally on disk (TSDB) vs managed storage, (3) no per-metric cost unlike CloudWatch/Datadog pricing, (4) requires self-management of HA, retention, scaling. CloudWatch/Datadog are better for zero-ops observability; Prometheus wins on query power, cost at scale, and K8s-native integration.</div>
+            <div class="q">Q1: How does Prometheus differ from CloudWatch or Datadog?</div>
+            <div class="a"><p>Prometheus is <strong>open-source</strong> and <strong>pull-based</strong> - it scrapes targets rather than receiving pushed metrics. It uses a <strong>dimensional data model</strong> (labels) vs CloudWatch's namespace/dimension model. Key differences: (1) PromQL is far more powerful than CloudWatch Metrics Insights, (2) Prometheus stores data locally on disk (TSDB) vs managed storage, (3) no per-metric cost unlike CloudWatch/Datadog pricing, (4) requires self-management of HA, retention, scaling. CloudWatch/Datadog are better for zero-ops observability; Prometheus wins on query power, cost at scale, and K8s-native integration. Managed Prometheus-compatible services (Amazon Managed Service for Prometheus, Grafana Cloud) keep PromQL and remove the self-management.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: Explain the difference between pull-based and push-based monitoring. Why does Prometheus use pull?</div>
-            <div class="a"><strong>A:</strong> <strong>Pull:</strong> Monitoring system fetches metrics from targets on a schedule. <strong>Push:</strong> Targets send metrics to the monitoring system. Prometheus uses pull because: (1) <strong>Target health detection</strong> - a failed scrape immediately tells you the target is down, (2) <strong>Central control</strong> - scrape configuration is in one place, (3) <strong>No target-side config</strong> - targets just expose /metrics, no need to know about Prometheus, (4) <strong>Easy debugging</strong> - you can curl the target's /metrics endpoint manually. The trade-off: pull requires network accessibility to targets (solved by Pushgateway for batch jobs, or by service mesh for cross-network scenarios).</div>
+            <div class="q">Q2: Explain the difference between pull-based and push-based monitoring. Why does Prometheus use pull?</div>
+            <div class="a"><p><strong>Pull:</strong> Monitoring system fetches metrics from targets on a schedule. <strong>Push:</strong> Targets send metrics to the monitoring system. Prometheus uses pull because: (1) <strong>Target health detection</strong> - a failed scrape immediately tells you the target is down, (2) <strong>Central control</strong> - scrape configuration is in one place, (3) <strong>No target-side config</strong> - targets just expose /metrics, no need to know about Prometheus, (4) <strong>Easy debugging</strong> - you can curl the target's /metrics endpoint manually. The trade-off: pull requires network access to targets. For targets in networks Prometheus cannot reach, run Prometheus in Agent mode (<code>--agent</code>) or Grafana Alloy / the OpenTelemetry Collector inside that network and <code>remote_write</code> to a central store. Pushgateway is only for short-lived batch jobs, not for reachability.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: Write a PromQL query for P99 latency of a specific service.</div>
-            <div class="a"><strong>A:</strong> <code>histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{service="payment-api"}[5m])) by (le))</code>. This works by: (1) selecting histogram bucket time series for the service, (2) calculating per-second rate of bucket counter increases over 5m, (3) aggregating across instances with <code>sum by (le)</code> to combine all instances, (4) <code>histogram_quantile(0.99, ...)</code> interpolates across bucket boundaries to estimate the 99th percentile value. Important: you MUST include <code>le</code> in the <code>by</code> clause, and you must use <code>rate()</code> on the buckets before quantile calculation.</div>
+            <div class="q">Q3: Write a PromQL query for P99 latency of a specific service.</div>
+            <div class="a"><p><code>histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{service="payment-api"}[5m])) by (le))</code>. This works by: (1) selecting histogram bucket time series for the service, (2) calculating per-second rate of bucket counter increases over 5m, (3) aggregating across instances with <code>sum by (le)</code> to combine all instances, (4) <code>histogram_quantile(0.99, ...)</code> interpolates across bucket boundaries to estimate the 99th percentile value. Important: you MUST include <code>le</code> in the <code>by</code> clause, and you must use <code>rate()</code> on the buckets before quantile calculation. With native histograms there is no <code>le</code>: <code>histogram_quantile(0.99, sum(rate(http_request_duration_seconds{service="payment-api"}[5m])))</code>.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What are recording rules and why would you use them?</div>
-            <div class="a"><strong>A:</strong> Recording rules pre-compute expensive PromQL expressions and save results as new time series. Use cases: (1) <strong>Dashboard performance</strong> - complex queries that would time out when loading a dashboard, (2) <strong>Alert dependency</strong> - alerts that reference the same expensive computation, (3) <strong>Cross-service aggregation</strong> - pre-aggregate metrics needed by multiple consumers. Example: computing P99 latency across hundreds of pods is expensive; a recording rule computes it every 30s and stores the result as <code>job:http_request_duration_seconds:p99_5m</code>. Naming convention is <code>level:metric:operations</code>.</div>
+            <div class="q">Q4: What are recording rules and why would you use them?</div>
+            <div class="a"><p>Recording rules pre-compute expensive PromQL expressions and save results as new time series. Use cases: (1) <strong>Dashboard performance</strong> - complex queries that would time out when loading a dashboard, (2) <strong>Alert dependency</strong> - alerts that reference the same expensive computation, (3) <strong>Cross-service aggregation</strong> - pre-aggregate metrics needed by multiple consumers. Example: computing P99 latency across hundreds of pods is expensive; a recording rule computes it every 30s and stores the result as <code>job:http_request_duration_seconds:p99_5m</code>. Naming convention is <code>level:metric:operations</code>.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How does Alertmanager routing work? How would you set up team-based alerting?</div>
-            <div class="a"><strong>A:</strong> Alertmanager uses a <strong>routing tree</strong> - alerts enter at the root route and are matched against child routes top-down. First match wins (unless <code>continue: true</code>). For team-based alerting: (1) Add a <code>team</code> label in alerting rules, (2) Create routes matching <code>team=platform</code>, <code>team=backend</code>, etc., (3) Each route points to a receiver (Slack channel, PD service). Additionally: <strong>group_by</strong> batches related alerts, <strong>inhibition</strong> suppresses lower-severity alerts when critical ones fire for the same service, and <strong>silences</strong> mute alerts during planned maintenance windows.</div>
+            <div class="q">Q5: How does Alertmanager routing work? How would you set up team-based alerting?</div>
+            <div class="a"><p>Alertmanager uses a <strong>routing tree</strong> - alerts enter at the root route and are matched against child routes top-down. First match wins (unless <code>continue: true</code>). For team-based alerting: (1) Add a <code>team</code> label in alerting rules, (2) Create routes matching <code>team=platform</code>, <code>team=backend</code>, etc., (3) Each route points to a receiver (Slack channel, PD service), (4) Put team routes <em>before</em> generic <code>severity=critical</code> routes, or give the generic route <code>continue: true</code>, otherwise the first match swallows the alert. Test with <code>amtool config routes test</code>. Additionally: <strong>group_by</strong> batches related alerts, <strong>inhibition</strong> suppresses lower-severity alerts when critical ones fire for the same service, and <strong>silences</strong> mute alerts during planned maintenance windows.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: What is the metric cardinality problem and how do you avoid it?</div>
-            <div class="a"><strong>A:</strong> Cardinality = number of unique time series. Each unique combination of metric name + label values creates a separate time series. <strong>Problem:</strong> High cardinality causes Prometheus to use excessive memory and slow down queries (or OOM). <strong>Common causes:</strong> (1) Using user IDs, request IDs, or IP addresses as label values, (2) Unbounded label values (URLs with query params), (3) High-cardinality labels from service mesh (request_id, trace_id). <strong>Solutions:</strong> (1) Never use unbounded values as labels, (2) Use <code>metric_relabel_configs</code> to drop high-cardinality labels, (3) Use recording rules to pre-aggregate, (4) Monitor <code>prometheus_tsdb_head_series</code> and set alerts for sudden spikes.</div>
+            <div class="q">Q6: What is the metric cardinality problem and how do you avoid it?</div>
+            <div class="a"><p>Cardinality = number of unique time series. Each unique combination of metric name + label values creates a separate time series. <strong>Problem:</strong> High cardinality causes Prometheus to use excessive memory and slow down queries (or OOM). <strong>Common causes:</strong> (1) Using user IDs, request IDs, or IP addresses as label values, (2) Unbounded label values (URLs with query params), (3) High-cardinality labels from service mesh (request_id, trace_id). <strong>Solutions:</strong> (1) Never use unbounded values as labels, (2) Use <code>metric_relabel_configs</code> to drop high-cardinality labels, (3) Use recording rules to pre-aggregate, (4) Monitor <code>prometheus_tsdb_head_series</code> and set alerts for sudden spikes.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: When would you use Thanos vs just Prometheus?</div>
-            <div class="a"><strong>A:</strong> Use Thanos when: (1) <strong>Long-term retention</strong> - need metrics beyond weeks/months (Thanos stores in cheap object storage), (2) <strong>Multi-cluster</strong> - need a global view across multiple Prometheus instances in different clusters, (3) <strong>HA deduplication</strong> - running two Prometheus replicas for HA and need to deduplicate, (4) <strong>Downsampling</strong> - need automatic resolution reduction for old data (5m, 1h). You would NOT need Thanos if: single cluster, short retention is acceptable, or you are using a managed solution like Grafana Cloud.</div>
+            <div class="q">Q7: When would you use Thanos vs just Prometheus?</div>
+            <div class="a"><p>Use Thanos when: (1) <strong>Long-term retention</strong> - need metrics beyond weeks/months (Thanos stores in cheap object storage), (2) <strong>Multi-cluster</strong> - need a global view across multiple Prometheus instances in different clusters, (3) <strong>HA deduplication</strong> - running two Prometheus replicas for HA and need to deduplicate, (4) <strong>Downsampling</strong> - need automatic resolution reduction for old data (5m, 1h). You would NOT need Thanos if: single cluster, short retention is acceptable, or you are using a managed solution like Grafana Cloud or Amazon Managed Service for Prometheus. For a new push-based (remote write) long-term store, Grafana Mimir is the common alternative.</p></div>
         </div>
 
         <div class="qa">
-            <div class="q">Q: How do you achieve high availability for Prometheus?</div>
-            <div class="a"><strong>A:</strong> (1) <strong>Two identical replicas</strong> - run two Prometheus instances with identical config scraping the same targets. Both have full data independently. (2) <strong>Alertmanager cluster</strong> - run 3+ Alertmanager instances in a gossip cluster; they deduplicate notifications automatically. (3) <strong>Thanos/Cortex for dedup</strong> - Thanos Querier can deduplicate results from both replicas using <code>external_labels</code> (replica="A" vs "B"). (4) <strong>Remote write</strong> - write to a durable backend (Cortex/Mimir/Thanos Receive) for guaranteed persistence. (5) <strong>PVC storage</strong> - use persistent volumes so Prometheus survives pod restarts without data loss.</div>
+            <div class="q">Q8: How do you achieve high availability for Prometheus?</div>
+            <div class="a"><p>(1) <strong>Two identical replicas</strong> - run two Prometheus instances with identical config scraping the same targets. Both have full data independently. (2) <strong>Alertmanager cluster</strong> - run 3+ Alertmanager instances in a gossip cluster; they deduplicate notifications automatically. Each Prometheus must send to <em>every</em> Alertmanager peer (list them all in <code>alerting.alertmanagers</code>), not through a load balancer, so deduplication works. (3) <strong>Thanos/Cortex for dedup</strong> - give each replica a distinct external label (<code>replica: A</code> / <code>replica: B</code>, otherwise identical), and the Thanos Querier (<code>--query.replica-label=replica</code>) or Mimir's HA tracker deduplicates them. (4) <strong>Remote write</strong> - write to a durable backend (Cortex/Mimir/Thanos Receive) for guaranteed persistence. (5) <strong>PVC storage</strong> - use persistent volumes so Prometheus survives pod restarts without data loss.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: What changed in Prometheus 3 that can break an upgrade from 2.x?</div>
+            <div class="a"><p>(1) Classic histogram <code>le</code> and summary <code>quantile</code> values are normalized to floats, so <code>le="1"</code> becomes <code>le="1.0"</code> and queries with integer values stop matching. (2) Range selectors are left-open, so <code>foo[1m:1m]</code> subqueries can return one point and <code>rate()</code> returns nothing; widen the window. (3) Scrapes fail on a missing or wrong <code>Content-Type</code> unless <code>fallback_scrape_protocol</code> is set. (4) Alertmanager API v1 is gone: use <code>api_version: v2</code> (Alertmanager 0.16+). (5) <code>--enable-feature=agent</code> became <code>--agent</code>, and UTF-8 metric and label names are allowed by default.</p></div>
         </div>
 
         <!-- ============================================ -->
         <!-- 13. Scenarios -->
         <!-- ============================================ -->
-        <h2>13. Troubleshooting Scenarios</h2>
+        <h2 id="troubleshooting-scenarios">13. Troubleshooting Scenarios</h2>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -1501,7 +1683,7 @@ kubeStateMetrics:
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check TSDB status API: <code>curl localhost:9090/api/v1/status/tsdb</code> shows top series by label</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Immediate fix:</strong> Add <code>metric_relabel_configs</code> to drop the offending metric or label</span></div>
                 <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Long-term fix:</strong> Fix instrumentation in the application (remove unbounded labels like user_id, url_path with query params)</span></div>
-                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Prevention:</strong> Alert on <code>rate(prometheus_tsdb_head_series_created_total[1h]) > 1000</code> (sudden series creation)</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Prevention:</strong> Alert on <code>increase(prometheus_tsdb_head_series_created_total[1h]) &gt; 100000</code> (sudden series creation; <code>rate()</code> is per second, so <code>rate(...) &gt; 1000</code> would mean 3.6M new series an hour), or compare with the same hour yesterday using <code>offset 1d</code></span></div>
             </div>
         </div>
 
@@ -1514,11 +1696,11 @@ kubeStateMetrics:
                 <p><strong>Symptoms:</strong> Alerts firing in Prometheus UI but no Slack/PagerDuty notifications received.</p>
 
                 <div class="scenario-step"><span class="step-num">1.</span> <span>Verify alerts reach Alertmanager: Check Alertmanager UI (<code>/alerts</code>) - are alerts listed?</span></div>
-                <div class="scenario-step"><span class="step-num">2.</span> <span>If NO alerts in Alertmanager: Check Prometheus config <code>alerting.alertmanagers</code> target, verify network connectivity</span></div>
-                <div class="scenario-step"><span class="step-num">3.</span> <span>If alerts present but not firing: Check <code>for</code> duration - alert may not have been firing long enough</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span>If NO alerts in Alertmanager: Check the Prometheus Alerts page - an alert in PENDING state has not met its <code>for</code> duration yet, and Prometheus only sends FIRING alerts. Then check the <code>alerting.alertmanagers</code> target (Status &gt; Runtime &amp; Build Information shows the discovered Alertmanagers), <code>api_version: v2</code> (Prometheus 3 dropped v1), and network connectivity</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span>If alerts are present in Alertmanager: they are firing; the problem is after routing, so continue with the steps below</span></div>
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check for active silences: Alertmanager UI > Silences (someone may have silenced during maintenance)</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span>Check inhibition rules: A higher-severity alert may be inhibiting this one</span></div>
-                <div class="scenario-step"><span class="step-num">6.</span> <span>Check routing: Use <code>amtool config routes test --tree</code> to verify which receiver matches your alert labels</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span>Check routing: Use <code>amtool config routes test --config.file=alertmanager.yaml --tree severity=critical team=platform</code> (pass your alert's labels) to see which receivers match</span></div>
                 <div class="scenario-step"><span class="step-num">7.</span> <span>Check receiver config: Verify webhook URL, API keys, channel names. Check Alertmanager logs for send errors</span></div>
                 <div class="scenario-step"><span class="step-num">8.</span> <span>Check <code>group_wait</code> / <code>group_interval</code>: May be buffering. Also check <code>repeat_interval</code> - may not re-send if already sent recently</span></div>
             </div>
@@ -1555,7 +1737,7 @@ kubeStateMetrics:
                 <div class="scenario-step"><span class="step-num">4.</span> <span>Check for cardinality explosion: sudden series growth uses more disk. See OOM scenario above</span></div>
                 <div class="scenario-step"><span class="step-num">5.</span> <span>Check WAL: If WAL is huge, Prometheus may be failing to compact. Check logs for compaction errors</span></div>
                 <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Capacity planning:</strong> Estimate: <code>bytes_per_sample * samples_per_second * retention_seconds</code> (~1-2 bytes/sample)</span></div>
-                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Long-term fix:</strong> (1) Increase PVC size, (2) Ship to Thanos for long-term storage and reduce local retention to 2h-6h, (3) Drop unnecessary metrics with relabeling</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>Long-term fix:</strong> (1) Increase PVC size, (2) Ship to Thanos for long-term storage and reduce local retention. With sidecar upload, set <code>--storage.tsdb.min-block-duration=2h</code> and <code>--storage.tsdb.max-block-duration=2h</code> (equal values turn off local compaction, which Thanos requires). Keep local retention at least 3x the block duration (6h, Thanos's minimum) and preferably about 24h, so data survives an upload outage, (3) Drop unnecessary metrics with relabeling</span></div>
             </div>
         </div>
 

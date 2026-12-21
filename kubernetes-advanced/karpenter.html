@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Karpenter &amp; EKS Auto Mode - DevOps/SRE Reference</title>
+    <meta name="description" content="Karpenter 1.15 on EKS: NodePools, EC2NodeClass, consolidation, drift, Spot interruption handling, disruption budgets, and EKS Auto Mode compared.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/karpenter.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Karpenter &amp; EKS Auto Mode">
+    <meta property="og:description" content="Karpenter 1.15 on EKS: NodePools, EC2NodeClass, consolidation, drift, Spot interruption handling, disruption budgets, and EKS Auto Mode compared.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/karpenter.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Karpenter &amp; EKS Auto Mode</span></nav>
+
+        <h1>Karpenter &amp; EKS Auto Mode</h1>
+        <p class="subtitle">How Karpenter turns pending pods into right-sized EC2 nodes and removes them again, how to install and tune it on EKS, and when to let EKS Auto Mode run it for you.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Karpenter 1.15 · EKS</p>
+
+        <div class="card card-info">
+            <p><strong>Related pages</strong></p>
+            <ul>
+                <li><a href="../kubernetes-core/scaling.html">Scaling</a>: HPA, VPA and Cluster Autoscaler, the pod-level autoscalers that create the pending pods Karpenter reacts to.</li>
+                <li><a href="../infrastructure/aws-cloud.html">AWS Cloud</a>: EC2, VPC, IAM and EKS basics used throughout this page.</li>
+                <li><a href="../infrastructure/cost-finops.html">Cost &amp; FinOps</a>: Spot, Savings Plans and showback for the compute Karpenter buys.</li>
+                <li><a href="cluster-lifecycle.html">Cluster Lifecycle</a>: control plane and node upgrades, which Karpenter performs through drift.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 1: Node autoscaling basics -->
+        <!-- ============================================================ -->
+        <h2 id="node-autoscaling-basics">1. Node autoscaling basics</h2>
+
+        <p>Pod autoscalers (HPA, KEDA) change how many pods you want. They do not create machines. When the scheduler cannot fit a new pod on any existing node, the pod stays <code>Pending</code> with the condition <code>PodScheduled=False</code> and reason <code>Unschedulable</code>. A <strong>node autoscaler</strong> watches for those pods, adds capacity so they can run, and removes capacity that is no longer needed.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">From a pending pod to a new node</div>
+<pre>
+  HPA raises replicas 3 -&gt; 10
+            |
+            v
+  kube-scheduler: 7 pods do not fit  --&gt;  Pod status: Pending (Unschedulable)
+                                                  |
+                                                  v
+                                   Node autoscaler sees unschedulable pods
+                                                  |
+                          +-----------------------+-----------------------+
+                          |                                               |
+               Cluster Autoscaler                                    Karpenter
+         "which node GROUP should grow?"                "which INSTANCES should I launch?"
+         raises desired count on an ASG                 calls EC2 Fleet directly
+                          |                                               |
+                          +-----------------------+-----------------------+
+                                                  v
+                          New node registers, kube-scheduler binds the pods
+</pre>
+        </div>
+
+        <h3 id="cluster-autoscaler-grow-and-shrink-node-groups">Cluster Autoscaler: grow and shrink node groups</h3>
+        <p>Cluster Autoscaler (CA) works through <strong>node groups</strong>: on AWS, EC2 Auto Scaling groups, usually as EKS managed node groups. Each group has a launch template with one instance shape (or a mixed-instances list of similar sizes). CA simulates "if I add one node from group X, do the pending pods fit?" and then raises that group's desired count. The Auto Scaling group launches the instance. For scale-down, CA removes nodes whose requested resources stay below <code>--scale-down-utilization-threshold</code> (default 0.5) for <code>--scale-down-unneeded-time</code> (default 10 minutes), if their pods fit elsewhere.</p>
+        <p>The consequence: capacity choices are made ahead of time, by whoever designed the node groups. A pod that needs 30 GiB of memory in a cluster of <code>m5.large</code> groups (8 GiB) stays Pending until someone adds a bigger group. Teams end up with many groups (one per size, per architecture, per Spot or On-Demand, per zone for zonal volumes), and CA must reason about all of them.</p>
+
+        <h3 id="karpenter-groupless-provisioning">Karpenter: groupless provisioning</h3>
+        <p>Karpenter has no node groups. You describe <em>constraints</em> in a <strong>NodePool</strong> (allowed instance families, architectures, zones, capacity types, a maximum size) and Karpenter picks concrete instance types for each batch of pending pods at the moment it needs them. It calls the EC2 Fleet API itself, so there is no Auto Scaling group in the path. It also removes and replaces nodes on its own initiative (<strong>consolidation</strong>) when a cheaper arrangement of the same pods exists.</p>
+
+        <table>
+            <tr><th>Aspect</th><th>Cluster Autoscaler</th><th>Karpenter</th></tr>
+            <tr><td>Unit it scales</td><td>Node group (ASG / managed node group)</td><td>Individual NodeClaims (one per instance)</td></tr>
+            <tr><td>Instance type choice</td><td>Fixed per group in advance</td><td>Chosen per batch from every type the NodePool allows</td></tr>
+            <tr><td>Launch path</td><td>Sets ASG desired capacity; ASG launches</td><td>Calls EC2 Fleet directly</td></tr>
+            <tr><td>Scale-down</td><td>Removes under-utilized nodes after a delay</td><td>Consolidation: deletes <em>or replaces</em> nodes with cheaper ones</td></tr>
+            <tr><td>Spot handling</td><td>Through ASG mixed-instance policies and capacity rebalancing</td><td>Native: interruption queue, fallback to On-Demand, diversified Fleet requests</td></tr>
+            <tr><td>Node upgrades</td><td>Managed node group rolling update (outside CA)</td><td>Drift and expiration replace nodes automatically</td></tr>
+            <tr><td>Clouds</td><td>Most clouds and on-premises providers</td><td>AWS (reference provider), Azure, and other providers listed below</td></tr>
+            <tr><td>Configuration surface</td><td>Many node groups plus CA flags</td><td>A few NodePools plus NodeClasses</td></tr>
+        </table>
+
+        <h3 id="when-cluster-autoscaler-still-fits">When Cluster Autoscaler still fits</h3>
+        <ul>
+            <li><strong>No mature Karpenter provider for your platform.</strong> CA supports far more clouds and on-premises setups.</li>
+            <li><strong>Capacity is fixed by contract or design</strong>: a small set of Reserved Instances, a single approved instance type, or a regulated environment where every node shape must be reviewed. Node groups make that explicit.</li>
+            <li><strong>The organisation already runs everything through Auto Scaling groups</strong> (lifecycle hooks, warm pools, existing tooling) and the gain from smarter bin-packing is small.</li>
+            <li><strong>Very small, steady clusters</strong> where 2 or 3 fixed nodes never change and an autoscaler adds risk without saving money.</li>
+        </ul>
+        <p>The two can run in the same cluster as long as they never manage the same nodes: Karpenter's FAQ describes NodePools working alongside managed node groups and Auto Scaling groups. A common pattern is a small managed node group for the Karpenter controller itself and other critical add-ons, with Karpenter providing all other capacity.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 2: How Karpenter works -->
+        <!-- ============================================================ -->
+        <h2 id="how-karpenter-works">2. How Karpenter works</h2>
+
+        <p>Karpenter is a Kubernetes controller (a Deployment, normally 2 replicas with leader election). Its provisioning loop:</p>
+        <ol>
+            <li><strong>Watch</strong> for pods the scheduler marked unschedulable.</li>
+            <li><strong>Batch</strong> them for a short window so one decision covers a burst (defaults: wait for 1 second of quiet, at most 10 seconds; Helm <code>settings.batchIdleDuration</code> and <code>settings.batchMaxDuration</code>).</li>
+            <li><strong>Simulate scheduling.</strong> Karpenter runs its own copy of the scheduling rules (requests, node selectors, affinity, topology spread, taints and tolerations, volume zones) against existing nodes, nodes it is already launching, and the NodePools in weight order.</li>
+            <li><strong>Pick instance types.</strong> For each new node it needs, it intersects the NodePool requirements with the pods' constraints, filters the instance types that fit the pods plus DaemonSet overhead, and sorts by price.</li>
+            <li><strong>Create a NodeClaim</strong>, the Kubernetes object that represents "one machine Karpenter intends to have".</li>
+            <li><strong>Launch</strong> through the cloud provider. On AWS that is one EC2 <code>CreateFleet</code> call with a list of up to 60 candidate instance types; Fleet uses <em>price-capacity-optimized</em> allocation for Spot and lowest price for On-Demand.</li>
+            <li><strong>Register.</strong> The instance boots, kubelet joins the cluster, Karpenter links the Node to its NodeClaim and removes its startup taints once initialisation is done. The NodeClaim moves through the conditions <code>Launched</code>, <code>Registered</code>, <code>Initialized</code>, <code>Ready</code>.</li>
+            <li><strong>Bind.</strong> kube-scheduler (not Karpenter) places the pending pods on the new node.</li>
+        </ol>
+
+        <div class="diagram">
+            <div class="diagram-label">Karpenter provisioning and disruption loops on EKS</div>
+<pre>
+                         +------------------------- Kubernetes API ---------------------------+
+                         |  Pods (Pending)   NodePool   EC2NodeClass   NodeClaim   Node        |
+                         +------^-----------------^-----------^-------------^----------^-------+
+                                | watch           | read      | read        | create   | link
+                                |                 |           |             |          |
+  +-----------------------------+-----------------+-----------+-------------+----------+-------+
+  |  Karpenter controller                                                                       |
+  |                                                                                             |
+  |  Provisioner: batch pods -&gt; simulate scheduling -&gt; choose types -&gt; create NodeClaim          |
+  |  Disruption:  repair -&gt; drift -&gt; consolidation (budgets, PDBs)  ; expiration, interruption   |
+  |  Interruption: poll SQS queue -&gt; cordon and drain affected nodes                            |
+  +-----------+-------------------------------------------------------+-------------------------+
+              | CreateFleet (up to 60 types)                            ^ ReceiveMessage
+              v                                                         |
+     +--------+---------+       Spot warning, health event,      +------+-------+
+     |  Amazon EC2      | ------ state change ---&gt; EventBridge --&gt;|  SQS queue   |
+     |  instance boots  |                                         +--------------+
+     +--------+---------+
+              | kubelet registers with EKS
+              v
+          Node Ready -&gt; kube-scheduler binds the pending pods
+</pre>
+        </div>
+
+        <h3 id="the-v1-apis">The v1 APIs</h3>
+        <table>
+            <tr><th>Kind</th><th>apiVersion</th><th>Who writes it</th><th>What it describes</th></tr>
+            <tr><td><code>NodePool</code></td><td><code>karpenter.sh/v1</code></td><td>You</td><td>Constraints for nodes (requirements, taints, limits, disruption policy, weight). Cloud-neutral.</td></tr>
+            <tr><td><code>NodeClaim</code></td><td><code>karpenter.sh/v1</code></td><td>Karpenter</td><td>One requested machine: resolved requirements, the instance it became, its lifecycle conditions.</td></tr>
+            <tr><td><code>EC2NodeClass</code></td><td><code>karpenter.k8s.aws/v1</code></td><td>You</td><td>AWS specifics: AMI, IAM role, subnets, security groups, disks, IMDS, tags, kubelet settings.</td></tr>
+        </table>
+        <p>A NodePool points to its node class with <code>nodeClassRef</code> (<code>group: karpenter.k8s.aws</code>, <code>kind: EC2NodeClass</code>, <code>name</code>). Many NodePools can share one EC2NodeClass. The old <code>Provisioner</code>, <code>Machine</code> and <code>AWSNodeTemplate</code> kinds and the <code>v1beta1</code> APIs belong to pre-1.0 releases; you still see them in old blog posts.</p>
+
+        <h3 id="versions">Versions</h3>
+        <table>
+            <tr><th>Item</th><th>Value (December 2026)</th></tr>
+            <tr><td>Latest Karpenter release</td><td>AWS provider 1.15.5 (core library 1.15.3); Helm chart <code>oci://public.ecr.aws/karpenter/karpenter</code>, version <code>1.15.5</code> in the Getting Started guide</td></tr>
+            <tr><td>Karpenter needed for Kubernetes 1.37</td><td>1.15.x</td></tr>
+            <tr><td>Karpenter needed for Kubernetes 1.36 / 1.35 / 1.34</td><td>1.13 or later / 1.9 or later / 1.6 or later</td></tr>
+            <tr><td>Long-term support (LTS) lines</td><td>1.14 (July 2026 to July 2027) and 1.9 (February 2026 to February 2027)</td></tr>
+            <tr><td>EKS Kubernetes 1.37</td><td>Newest EKS version, released on EKS 1 October 2026; standard support until 1 December 2027</td></tr>
+            <tr><td>Newest upstream Kubernetes</td><td>1.38 (16 December 2026), not yet on EKS or in Karpenter's matrix</td></tr>
+        </table>
+        <p>Regular Karpenter releases get patches only until the next minor release. An LTS release is named every 6 months and patched for 12 months. Breaking changes arrive only in minor releases and are listed in the upgrade guide.</p>
+
+        <h3 id="other-cloud-providers">Other cloud providers</h3>
+        <p>The core project (<code>kubernetes-sigs/karpenter</code>) is cloud-neutral; a provider implements the launch and pricing side. The project README lists, among others, AWS (<code>aws/karpenter-provider-aws</code>), Azure (<code>Azure/karpenter-provider-azure</code>), Cluster API (<code>kubernetes-sigs/karpenter-provider-cluster-api</code>), IBM Cloud, Oracle Cloud Infrastructure (an Oracle-supported provider), and community providers for GCP, AlibabaCloud, Hetzner, Proxmox and others, some marked alpha or beta. Each provider has its own NodeClass kind and maturity: check the provider's repository before planning around it. The rest of this page is about AWS.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 3: Installing on EKS -->
+        <!-- ============================================================ -->
+        <h2 id="installing-on-eks">3. Installing on EKS</h2>
+
+        <p>This summarises the official <a href="https://karpenter.sh/docs/getting-started/getting-started-with-karpenter/">Getting Started guide</a> for 1.15.5. The guide creates a new cluster with <code>eksctl</code>; on an existing cluster you create the same pieces with Terraform or CloudFormation. The commands below are taken from the guide; read the guide itself for the IAM policy contents instead of writing your own.</p>
+
+        <h3 id="what-you-need">What you need</h3>
+        <table>
+            <tr><th>Piece</th><th>Why</th><th>In the guide</th></tr>
+            <tr><td>Controller IAM role</td><td>Karpenter calls EC2 (CreateFleet, RunInstances, TerminateInstances, Describe*), IAM (instance profiles), SSM (AMI lookups), Pricing and SQS</td><td>Role <code>${CLUSTER_NAME}-karpenter</code> with policies created by the CloudFormation stack, bound to the <code>karpenter</code> service account through <strong>EKS Pod Identity</strong> (or <strong>IRSA</strong> when the controller runs on Fargate)</td></tr>
+            <tr><td>Node IAM role</td><td>The identity of the EC2 instances Karpenter launches</td><td><code>KarpenterNodeRole-${CLUSTER_NAME}</code> with <code>AmazonEKSWorkerNodePolicy</code>, <code>AmazonEKS_CNI_Policy</code>, <code>AmazonEC2ContainerRegistryPullOnly</code>, <code>AmazonSSMManagedInstanceCore</code></td></tr>
+            <tr><td>Cluster access for the node role</td><td>Nodes must be allowed to join</td><td>An EKS access entry of type <code>EC2_LINUX</code> for the node role. The guide still uses eksctl <code>iamIdentityMappings</code>, which writes the aws-auth ConfigMap; aws-auth is deprecated in favour of access entries.</td></tr>
+            <tr><td>Interruption queue</td><td>Advance warning of Spot reclaims and AWS maintenance</td><td>SQS queue named after the cluster (message retention 300 seconds) plus EventBridge rules for Spot interruption warnings, rebalance recommendations, instance state changes, AWS Health events and capacity reservation interruptions</td></tr>
+            <tr><td>Discovery tags</td><td>How the EC2NodeClass finds subnets and security groups</td><td><code>karpenter.sh/discovery: ${CLUSTER_NAME}</code> on the private subnets and the node security group</td></tr>
+            <tr><td>Somewhere for the controller to run</td><td>Karpenter must not run on nodes it manages</td><td>A small managed node group, or a Fargate profile for its namespace</td></tr>
+            <tr><td>Spot service-linked role</td><td>Needed once per account before the first Spot launch</td><td><code>aws iam create-service-linked-role --aws-service-name spot.amazonaws.com</code></td></tr>
+        </table>
+
+        <h3 id="step-1-variables">Step 1: variables</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">env.sh</span>
+                <span class="tag tag-green">from the 1.15.5 guide</span>
+            </div>
+<pre>
+export KARPENTER_NAMESPACE="kube-system"
+export KARPENTER_VERSION="1.15.5"
+export K8S_VERSION="1.36"            # the guide's default; 1.37 also works with Karpenter 1.15.x
+
+export AWS_PARTITION="aws"
+export CLUSTER_NAME="${USER}-karpenter-demo"
+export AWS_DEFAULT_REGION="us-west-2"
+export AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+export TEMPOUT="$(mktemp)"
+</pre>
+        </div>
+
+        <h3 id="step-2-iam-roles-queue-and-rules-cloudformation">Step 2: IAM roles, queue and rules (CloudFormation)</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">cloudformation.sh</span>
+                <span class="tag tag-orange">creates IAM, SQS, EventBridge</span>
+            </div>
+<pre>
+curl -fsSL https://raw.githubusercontent.com/aws/karpenter-provider-aws/v"${KARPENTER_VERSION}"/website/content/en/preview/getting-started/getting-started-with-karpenter/cloudformation.yaml &gt; "${TEMPOUT}" \
+&amp;&amp; aws cloudformation deploy \
+  --stack-name "Karpenter-${CLUSTER_NAME}" \
+  --template-file "${TEMPOUT}" \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides "ClusterName=${CLUSTER_NAME}"
+</pre>
+        </div>
+        <p>The stack creates the node role, the interruption queue and its EventBridge rules, and the controller policies (<code>KarpenterControllerNodeLifecyclePolicy</code>, <code>...IAMIntegrationPolicy</code>, <code>...EKSIntegrationPolicy</code>, <code>...InterruptionPolicy</code>, <code>...ResourceDiscoveryPolicy</code>, <code>...ZonalShiftPolicy</code>, each suffixed with the cluster name). The <a href="https://karpenter.sh/docs/reference/cloudformation/">CloudFormation reference</a> explains every statement; copy from there if you build the same thing in Terraform.</p>
+
+        <h3 id="step-3-the-cluster-eksctl-excerpt">Step 3: the cluster (eksctl excerpt)</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">cluster.yaml (excerpt)</span>
+                <span class="tag tag-blue">eksctl.io/v1alpha5</span>
+            </div>
+<pre>
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: ${CLUSTER_NAME}
+  region: ${AWS_DEFAULT_REGION}
+  version: "${K8S_VERSION}"
+  tags:
+    karpenter.sh/discovery: ${CLUSTER_NAME}   # tags what eksctl creates; tag existing subnets and SGs yourself
+
+iam:
+  withOIDC: true
+  podIdentityAssociations:                    # EKS Pod Identity for the controller
+  - namespace: "${KARPENTER_NAMESPACE}"
+    serviceAccountName: karpenter
+    roleName: ${CLUSTER_NAME}-karpenter
+    permissionPolicyARNs:
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerNodeLifecyclePolicy-${CLUSTER_NAME}
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerIAMIntegrationPolicy-${CLUSTER_NAME}
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerEKSIntegrationPolicy-${CLUSTER_NAME}
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerInterruptionPolicy-${CLUSTER_NAME}
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerResourceDiscoveryPolicy-${CLUSTER_NAME}
+    - arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:policy/KarpenterControllerZonalShiftPolicy-${CLUSTER_NAME}
+
+managedNodeGroups:                            # where the Karpenter controller runs
+- instanceType: m5.large
+  amiFamily: AmazonLinux2023
+  name: ${CLUSTER_NAME}-ng
+  desiredCapacity: 2
+  minSize: 1
+  maxSize: 10
+
+addons:
+- name: eks-pod-identity-agent
+</pre>
+        </div>
+        <p>Then let the nodes Karpenter launches join, with an access entry for the node role (this replaces the guide's aws-auth mapping):</p>
+        <div class="cmd">aws eks create-access-entry --cluster-name "${CLUSTER_NAME}" --principal-arn "arn:${AWS_PARTITION}:iam::${AWS_ACCOUNT_ID}:role/KarpenterNodeRole-${CLUSTER_NAME}" --type EC2_LINUX</div>
+        <p>Pod Identity needs the <code>eks-pod-identity-agent</code> add-on and no service-account annotation. The guide's Fargate variant uses IRSA instead: an <code>iam.serviceAccounts</code> entry with <code>roleOnly: true</code>, plus the Helm flag <code>serviceAccount.annotations."eks\.amazonaws\.com/role-arn"</code>, because Fargate pods cannot use Pod Identity.</p>
+
+        <h3 id="step-4-install-the-chart">Step 4: install the chart</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">install.sh</span>
+                <span class="tag tag-green">Helm OCI chart</span>
+            </div>
+<pre>
+aws iam create-service-linked-role --aws-service-name spot.amazonaws.com || true
+
+# Log out so Helm pulls anonymously from public ECR
+helm registry logout public.ecr.aws
+
+helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
+  --version "${KARPENTER_VERSION}" \
+  --namespace "${KARPENTER_NAMESPACE}" --create-namespace \
+  --set "settings.clusterName=${CLUSTER_NAME}" \
+  --set "settings.interruptionQueue=${CLUSTER_NAME}" \
+  --set controller.resources.requests.cpu=1 \
+  --set controller.resources.requests.memory=1Gi \
+  --set controller.resources.limits.cpu=1 \
+  --set controller.resources.limits.memory=1Gi \
+  --wait
+</pre>
+        </div>
+        <div class="card card-warning">
+            <h4>Production notes</h4>
+            <ul>
+                <li><strong>Manage CRDs with the separate chart.</strong> Helm installs CRDs only on first install and never upgrades them. The upgrade guide recommends <code>oci://public.ecr.aws/karpenter/karpenter-crd</code> at the same version as the controller.</li>
+                <li><strong>Keep the controller off Karpenter nodes</strong> (node group or Fargate). If it ran on a node it consolidated away, nothing would be left to launch capacity.</li>
+                <li><strong>Pin the chart version</strong> in GitOps; do not float to the latest release.</li>
+                <li>The guide also shows how to verify the image signature with <code>cosign verify</code> before installing.</li>
+            </ul>
+        </div>
+        <p>Finally, apply at least one NodePool and one EC2NodeClass (next section). Until one exists, Karpenter launches nothing.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 4: NodePool and EC2NodeClass -->
+        <!-- ============================================================ -->
+        <h2 id="nodepool-ec2nodeclass">4. NodePool and EC2NodeClass</h2>
+
+        <h3 id="a-general-purpose-nodepool">A general-purpose NodePool</h3>
+        <p>This pool allows Spot and On-Demand, both x86 and Graviton, and current instance generations, and lets Karpenter choose sizes. Every field is from the <a href="https://karpenter.sh/docs/concepts/nodepools/">NodePool reference</a>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">nodepool-general.yaml</span>
+                <span class="tag tag-blue">karpenter.sh/v1</span>
+            </div>
+<pre>
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: general
+spec:
+  template:
+    metadata:
+      labels:
+        workload-class: general          # copied onto every node
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]  # Spot preferred, On-Demand as fallback
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64", "arm64"]     # arm64 = Graviton; images must be multi-arch
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["c", "m", "r"]        # compute, general, memory optimised
+        - key: karpenter.k8s.aws/instance-generation
+          operator: Gt
+          values: ["5"]                  # generation 6 and newer (m6i, m7g, c8g ...)
+
+      # Pods do not need to tolerate this; a DaemonSet (for example a CNI or
+      # security agent) removes it when the node is ready for workloads.
+      startupTaints:
+        - key: example.com/agent-not-ready
+          effect: NoSchedule
+
+      expireAfter: 720h                  # replace nodes after 30 days
+      terminationGracePeriod: 24h        # hard cap on how long a drain may take
+
+  limits:
+    cpu: "1000"                          # stop launching once the pool holds 1000 vCPU
+    memory: 4000Gi
+
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 5m                 # node must be unchanged for 5 min before consolidation
+    budgets:
+      - nodes: "10%"                     # at most 10% of nodes disrupted at once, any reason
+      - nodes: "0"                       # no cost-driven moves during weekday business hours (UTC)
+        reasons: ["Underutilized"]
+        schedule: "0 8 * * mon-fri"
+        duration: 10h
+      - nodes: "1"                       # empty and drifted nodes: one at a time
+        reasons: ["Empty", "Drifted"]
+
+  weight: 10
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Field</th><th>What it does</th><th>Watch out for</th></tr>
+            <tr><td><code>requirements</code></td><td>Label constraints on the nodes. Operators: <code>In</code>, <code>NotIn</code>, <code>Exists</code>, <code>DoesNotExist</code>, <code>Gt</code>, <code>Lt</code>, <code>Gte</code>, <code>Lte</code>. Combined with each pod's node selectors, affinity and topology spread.</td><td>Narrow lists (one instance type) defeat Karpenter's purpose and hurt Spot availability. Changing requirements drifts existing nodes.</td></tr>
+            <tr><td><code>minValues</code> (alpha)</td><td>On a requirement: insist on at least N distinct values (for example 5 instance families) in each launch, for Spot diversity.</td><td>Alpha field; <code>Strict</code> or <code>BestEffort</code> behaviour is a controller setting.</td></tr>
+            <tr><td><code>taints</code></td><td>Permanent taints; only pods that tolerate them land here.</td><td>A toleration lets a pod in; it does not pull the pod here. Add a node selector too.</td></tr>
+            <tr><td><code>startupTaints</code></td><td>Temporary taints some other component removes after setup.</td><td>If nothing removes them, Karpenter keeps launching nodes for pods that never schedule.</td></tr>
+            <tr><td><code>expireAfter</code></td><td>Maximum node age (<code>720h</code> default) or <code>Never</code>.</td><td>Expiration is forceful and ignores disruption budgets. Changing it drifts nodes.</td></tr>
+            <tr><td><code>terminationGracePeriod</code></td><td>Maximum time a node may spend draining before pods are force-deleted.</td><td>Also lets drift proceed past blocking PDBs and <code>do-not-disrupt</code> pods. Changing it drifts nodes.</td></tr>
+            <tr><td><code>limits</code></td><td>Ceiling on total <code>cpu</code>, <code>memory</code>, <code>nodes</code>, or extended resources such as <code>nvidia.com/gpu</code>, for the pool.</td><td>No limit means only EC2 quotas stop a runaway. Quote CPU as a string to avoid GitOps diffs.</td></tr>
+            <tr><td><code>disruption.consolidationPolicy</code></td><td><code>WhenEmpty</code>, <code>WhenEmptyOrUnderutilized</code>, or <code>Balanced</code> (added in 1.14: consolidates only when savings outweigh the disruption).</td><td>See section 5.</td></tr>
+            <tr><td><code>disruption.consolidateAfter</code></td><td>How long a node must see no pod added or removed before it can be consolidated. Default <code>0s</code>; <code>Never</code> disables consolidation.</td><td>The timer resets on every pod change.</td></tr>
+            <tr><td><code>disruption.budgets</code></td><td>Rate limits on voluntary disruption: <code>nodes</code> (count or percent), optional <code>reasons</code> (<code>Empty</code>, <code>Underutilized</code>, <code>Drifted</code>, <code>Unhealthy</code>), optional <code>schedule</code> (cron, always UTC) with <code>duration</code>.</td><td>Default is a single budget of <code>10%</code>. The most restrictive active budget wins.</td></tr>
+            <tr><td><code>weight</code></td><td>Priority among NodePools that could serve a pod; higher first, unset is 0.</td><td>Not a percentage split. A heavier pool wins until its limits are reached.</td></tr>
+        </table>
+
+        <h3 id="weights-use-committed-capacity-first">Weights: use committed capacity first</h3>
+        <p>A typical use of <code>weight</code> with <code>limits</code>: a heavier On-Demand pool sized to what your Savings Plans or reservations cover, then the general pool once it is full.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">nodepool-committed.yaml</span>
+                <span class="tag tag-blue">karpenter.sh/v1</span>
+            </div>
+<pre>
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: committed-on-demand
+spec:
+  weight: 50                       # tried before "general" (weight 10)
+  limits:
+    cpu: "200"                     # roughly the vCPU your commitment covers
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          values: ["m7g", "m7i"]   # families an EC2 Instance Savings Plan covers
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 5m
+</pre>
+        </div>
+
+        <h3 id="the-ec2nodeclass">The EC2NodeClass</h3>
+        <p>Every field is from the <a href="https://karpenter.sh/docs/concepts/nodeclasses/">EC2NodeClass reference</a>.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">ec2nodeclass-default.yaml</span>
+                <span class="tag tag-purple">karpenter.k8s.aws/v1</span>
+            </div>
+<pre>
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  # Node IAM identity. With "role", Karpenter creates and manages the instance
+  # profile. Use "instanceProfile" instead only if you pre-create one yourself.
+  role: "KarpenterNodeRole-my-cluster"
+
+  # AMI. An alias selects EKS-optimised AMIs and implies amiFamily.
+  # Development:  - alias: al2023@latest   (newest AMI, nodes drift on every AMI release)
+  # Production:   pin a tested release, then roll forward on purpose.
+  amiSelectorTerms:
+    - alias: al2023@v20240807      # example format; take a current version from SSM
+
+  # Subnets and security groups found by tag. Terms are ORed; conditions
+  # inside one term are ANDed.
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "my-cluster"
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "my-cluster"
+
+  # Root volume: AL2023 defaults to 20Gi gp3 encrypted; image-heavy nodes need more.
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi
+        volumeType: gp3
+        iops: 3000
+        throughput: 125
+        encrypted: true
+        deleteOnTermination: true
+
+  # IMDSv2 only, and a hop limit of 1 so pods that are not on the host
+  # network cannot reach instance metadata (they use Pod Identity or IRSA).
+  # These are also Karpenter's defaults; stating them makes intent reviewable.
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 1
+    httpTokens: required
+
+  # Propagated to the EC2 instance, volumes and network interfaces.
+  tags:
+    team: platform
+    cost-center: "1234"
+</pre>
+        </div>
+
+        <div class="card card-info">
+            <h4>AMI selection: alias, latest, or pinned</h4>
+            <ul>
+                <li>An <code>alias</code> has the form <code>family@version</code>. Families: <code>al2</code>, <code>al2023</code>, <code>bottlerocket</code>, <code>windows2019</code>, <code>windows2022</code>, <code>windows2025</code>. An alias term cannot be combined with other AMI terms.</li>
+                <li><code>al2023@latest</code> follows each new EKS-optimised AMI. Every release changes the resolved AMI, which <strong>drifts every node</strong>: convenient in development, an unscheduled fleet-wide rollout in production.</li>
+                <li>Pinned: <code>al2023@v20240807</code> (date version) or <code>bottlerocket@v1.20.4</code> (semantic version). Windows aliases support only <code>latest</code>. Promote a new version through test and staging NodeClasses first.</li>
+                <li>List AL2023 versions available for a Kubernetes version:
+                    <code>aws ssm get-parameters-by-path --path "/aws/service/eks/optimized-ami/1.37/amazon-linux-2023/" --recursive</code>.</li>
+                <li>Without an alias, select AMIs by <code>id</code>, <code>name</code> (owner defaults to <code>self,amazon</code>), <code>tags</code> or <code>ssmParameter</code>, and set <code>amiFamily</code> so Karpenter generates the right user data.</li>
+            </ul>
+        </div>
+
+        <p>Other fields you will meet: <code>kubelet</code> (maxPods, kubeReserved, systemReserved, eviction thresholds; in 1.15 validation moved into the controller, so an invalid value shows as <code>ValidationSucceeded=False</code> on the EC2NodeClass instead of being rejected by the API server), <code>userData</code> (merged with generated user data), <code>capacityReservationSelectorTerms</code> (beta: use On-Demand Capacity Reservations and Capacity Blocks, exposed as capacity type <code>reserved</code>), <code>instanceStorePolicy: RAID0</code>, <code>associatePublicIPAddress</code> and <code>detailedMonitoring</code>. Check <code>kubectl get ec2nodeclass default -o yaml</code>: the status lists the resolved subnets, security groups and AMIs and the conditions <code>SubnetsReady</code>, <code>SecurityGroupsReady</code>, <code>AMIsReady</code>, <code>InstanceProfileReady</code> and <code>Ready</code>.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 5: Disruption -->
+        <!-- ============================================================ -->
+        <h2 id="disruption">5. Disruption</h2>
+
+        <p>"Disruption" is every way Karpenter removes a node. Some methods are <strong>graceful</strong> (voluntary, limited by disruption budgets and PDBs) and some are <strong>forceful</strong> (they start at once because the node is going away or has exceeded its lifetime).</p>
+
+        <table>
+            <tr><th>Method</th><th>Trigger</th><th>Kind</th><th>Limited by NodePool budgets?</th></tr>
+            <tr><td>Node repair (alpha, <code>NodeRepair</code> gate)</td><td>Node condition unhealthy for its toleration time (for example <code>Ready=False</code> for 30 minutes)</td><td>Graceful since 1.15 (budget reason <code>Unhealthy</code>)</td><td>Yes</td></tr>
+            <tr><td>Drift</td><td>Node no longer matches its NodePool or EC2NodeClass (requirements, AMI, subnets, security groups...)</td><td>Graceful</td><td>Yes (<code>Drifted</code>)</td></tr>
+            <tr><td>Consolidation</td><td>Node empty, or its pods fit elsewhere or on one cheaper node</td><td>Graceful</td><td>Yes (<code>Empty</code>, <code>Underutilized</code>)</td></tr>
+            <tr><td>Expiration</td><td>Node older than <code>expireAfter</code></td><td>Forceful</td><td>No</td></tr>
+            <tr><td>Interruption</td><td>Spot warning, scheduled maintenance, instance stopping or terminating, failed status checks</td><td>Forceful</td><td>No</td></tr>
+        </table>
+        <p>The disruption controller runs one graceful method at a time, in the order repair, drift, consolidation. For each candidate it checks the budget, simulates where the pods would go, taints the node <code>karpenter.sh/disrupted:NoSchedule</code>, <strong>launches any replacement first and waits for it to be ready</strong>, then deletes the old node. The termination controller then drains it with the Eviction API (so PDBs apply), waits for volume detachment, terminates the instance and removes the finalizer.</p>
+
+        <h3 id="consolidation">Consolidation</h3>
+        <ul>
+            <li><strong>Empty-node consolidation</strong>: delete empty nodes in parallel.</li>
+            <li><strong>Multi-node consolidation</strong>: remove two or more nodes, possibly launching one cheaper replacement for all of them.</li>
+            <li><strong>Single-node consolidation</strong>: remove one node, or replace it with one cheaper node.</li>
+        </ul>
+        <p><code>WhenEmpty</code> only removes nodes with nothing but DaemonSet-style pods; <code>WhenEmptyOrUnderutilized</code> chases the lowest cost; <code>Balanced</code> (1.14+) skips moves whose savings are small compared with the pods they would disrupt. For Spot nodes, deletion is on by default, but <em>replacing</em> a Spot node with a cheaper Spot node needs the <code>SpotToSpotConsolidation</code> feature gate and, for one-to-one replacements, at least 15 candidate instance types, so Karpenter does not race down to the cheapest, most-interrupted pool.</p>
+
+        <h3 id="drift">Drift</h3>
+        <p>Karpenter compares each NodeClaim with its owners. Editing NodePool <code>requirements</code>, <code>expireAfter</code> or <code>terminationGracePeriod</code>, or EC2NodeClass <code>amiSelectorTerms</code>, <code>subnetSelectorTerms</code> or <code>securityGroupSelectorTerms</code>, or a change in what those selectors resolve to (a new AMI behind an alias) marks nodes <code>Drifted</code>, and they are replaced at the pace the budgets allow. Behavioural fields (<code>weight</code>, <code>limits</code>, <code>disruption.*</code>) do not cause drift.</p>
+
+        <h3 id="expiration">Expiration</h3>
+        <p><code>expireAfter</code> (default <code>720h</code>) caps node age, which bounds configuration rot and unpatched kernels. Once reached, draining starts immediately and budgets do not delay it. Together with <code>terminationGracePeriod</code>, the maximum node lifetime is the sum of the two.</p>
+
+        <h3 id="spot-interruption-and-other-aws-events">Spot interruption and other AWS events</h3>
+        <table>
+            <tr><th>Event (EventBridge to SQS)</th><th>Karpenter's action</th></tr>
+            <tr><td>EC2 Spot Instance Interruption Warning (2-minute notice)</td><td>Cordon and drain the node; launch replacement capacity in parallel</td></tr>
+            <tr><td>AWS Health scheduled change (maintenance)</td><td>Cordon and drain</td></tr>
+            <tr><td>EC2 instance state change to stopping or terminated</td><td>Cordon and drain</td></tr>
+            <tr><td>EC2 Capacity Reservation interruption warning</td><td>Cordon and drain</td></tr>
+            <tr><td>EC2 Instance Rebalance Recommendation</td><td>Only records a Kubernetes event; no drain</td></tr>
+            <tr><td>Instance or system status check failure (read through DescribeInstanceStatus, no queue needed)</td><td>Forceful termination and replacement</td></tr>
+        </table>
+        <p>A rebalance recommendation means "this Spot pool is at higher risk". Karpenter does not act on it (its handler maps it to no action and only publishes an event), because acting on every recommendation causes churn; it relies on the 2-minute warning plus fast replacement. Without the interruption queue, Karpenter learns about a Spot reclaim only when the node disappears, so pods get no graceful shutdown.</p>
+
+        <h3 id="disruption-budgets">Disruption budgets</h3>
+        <p>Budgets cap how many of a NodePool's nodes may be in voluntary disruption at once. With no budget defined, the default is <code>nodes: 10%</code>. Percentages round up, so any non-zero percentage allows at least one node. Nodes already being deleted or NotReady count against the budget. A budget without <code>reasons</code> applies to all reasons. Schedules use cron syntax in UTC (time zones are not supported) with a <code>duration</code> such as <code>8h</code> or <code>10h5m</code>.</p>
+        <div class="card card-warning">
+            <h4>1.15 change: "freeze" budgets now also stop node repair</h4>
+            <p>Since 1.15, node repair is a voluntary method with budget reason <code>Unhealthy</code>. A budget of <code>nodes: "0"</code> with no <code>reasons</code> now also blocks repair. To freeze changes but keep repair running, list <code>reasons: ["Empty", "Drifted", "Underutilized"]</code> on that budget.</p>
+        </div>
+
+        <h3 id="protecting-pods-do-not-disrupt-and-pdbs">Protecting pods: do-not-disrupt and PDBs</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">batch-job.yaml (excerpt)</span>
+                <span class="tag tag-blue">batch/v1</span>
+            </div>
+<pre>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nightly-report
+spec:
+  template:
+    metadata:
+      annotations:
+        karpenter.sh/do-not-disrupt: "true"   # or a duration such as "2h" after the pod starts
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: report
+          image: registry.example.com/report:1.4.2
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+</pre>
+        </div>
+        <ul>
+            <li>On a <strong>pod</strong>, <code>karpenter.sh/do-not-disrupt</code> keeps its node out of consolidation and drift (drift still proceeds if the NodeClaim has a <code>terminationGracePeriod</code>), and the drain waits for the pod to finish. It does not stop expiration, interruption or repair.</li>
+            <li>On a <strong>node</strong>, the same annotation blocks all voluntary disruption except repair. <code>karpenter.sh/do-not-repair: "true"</code> blocks repair only.</li>
+            <li><strong>PDBs</strong>: Karpenter evicts through the Eviction API. A node is not chosen for voluntary disruption if any pod on it has a PDB that currently allows zero disruptions. A PDB with <code>maxUnavailable: 0</code> or <code>minAvailable: 100%</code> therefore pins its nodes forever, until <code>terminationGracePeriod</code> or expiration forces the issue.</li>
+        </ul>
+
+        <h3 id="stopping-churn">Stopping churn</h3>
+        <ol>
+            <li><strong>Measure first</strong>: <code>karpenter_nodeclaims_disrupted_total</code> by <code>reason</code> tells you whether it is consolidation, drift or interruption.</li>
+            <li><strong>Raise <code>consolidateAfter</code></strong> (for example 5 to 30 minutes) so a node must be stable before Karpenter reconsiders it.</li>
+            <li><strong>Switch to <code>Balanced</code></strong> or, for sensitive pools, <code>WhenEmpty</code>.</li>
+            <li><strong>Add budgets</strong>: a business-hours <code>nodes: "0"</code> window for <code>Underutilized</code>, and a small count for the rest.</li>
+            <li><strong>Fix requests.</strong> Large gaps between requests and real use, or HPA oscillation, make consolidation keep finding "cheaper" layouts.</li>
+            <li><strong>Mark long jobs and singletons</strong> with <code>do-not-disrupt</code>; prefer <code>karpenter.sh/disruption-cost</code> (1.15) to say which pods are expensive to move. Steering consolidation with <code>controller.kubernetes.io/pod-deletion-cost</code> is deprecated.</li>
+            <li><strong>Pin the AMI</strong> if drift from <code>@latest</code> is the cause.</li>
+        </ol>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 6: Spot and cost -->
+        <!-- ============================================================ -->
+        <h2 id="spot-and-cost">6. Spot and cost</h2>
+
+        <table>
+            <tr><th>Purchase option or lever</th><th>AWS maximum</th><th>Typical</th><th>How it applies to Karpenter nodes</th></tr>
+            <tr><td>Spot Instances</td><td>Up to 90% off On-Demand</td><td>60-70%</td><td><code>karpenter.sh/capacity-type: spot</code>; can be reclaimed with a 2-minute warning</td></tr>
+            <tr><td>Savings Plans and Reserved Instances</td><td>Up to 72% (EC2 Instance Savings Plans; Compute Savings Plans up to 66%)</td><td>30-40% blended</td><td>Billing discounts applied automatically to matching On-Demand usage. Compute Savings Plans cover any family; EC2 Instance Savings Plans one family in one region, so steer with a weighted pool (section 4)</td></tr>
+            <tr><td>Graviton (arm64)</td><td>Up to 20% lower cost than comparable x86, and up to 60% less energy for the same performance (AWS's figures)</td><td>Depends on the workload</td><td>Allow <code>kubernetes.io/arch: arm64</code>; Karpenter picks it when it is the cheapest fit</td></tr>
+        </table>
+        <p>The maximums are AWS's published figures; your savings depend on region, instance family and time. Measure with Cost Explorer (see <a href="../infrastructure/cost-finops.html">Cost &amp; FinOps</a>).</p>
+
+        <h3 id="how-karpenter-buys-spot">How Karpenter buys Spot</h3>
+        <ul>
+            <li><strong>Diversify.</strong> Karpenter sends EC2 Fleet the cheapest-fitting type plus up to 59 larger ones (60 in total). Fleet's <strong>price-capacity-optimized</strong> strategy picks among them by price <em>and</em> by the depth of the spare pool, so it does not always choose the absolute cheapest. The more types your requirements allow, the less often you are interrupted and the less often you run out of Spot. Constrain by category and generation, not by a list of 3 types.</li>
+            <li><strong>Unavailable capacity is cached.</strong> When Fleet returns insufficient capacity for a type in a zone, Karpenter skips that offering for 3 minutes and tries the others.</li>
+            <li><strong>On-Demand fallback</strong> happens only when the NodePool allows both capacity types. Priority is <code>reserved</code>, then <code>spot</code>, then <code>on-demand</code>. A Spot-only pool leaves pods Pending when Spot is exhausted.</li>
+            <li><strong>Spread across capacity types</strong> if you want a guaranteed On-Demand share: Karpenter accepts <code>karpenter.sh/capacity-type</code> as a topology-spread key.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">spread-spot-ondemand.yaml (pod template excerpt)</span>
+                <span class="tag tag-blue">apps/v1</span>
+            </div>
+<pre>
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: karpenter.sh/capacity-type   # balance replicas between spot and on-demand
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels: { app: checkout }
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels: { app: checkout }
+</pre>
+        </div>
+
+        <h3 id="which-workloads-fit-spot">Which workloads fit Spot</h3>
+        <table>
+            <tr><th>Good fit</th><th>Poor fit</th></tr>
+            <tr><td>Stateless web and API tiers with 3 or more replicas across zones</td><td>Single-replica services and leaders that take minutes to fail over</td></tr>
+            <tr><td>Queue workers and batch jobs that checkpoint or are idempotent</td><td>Long jobs that cannot checkpoint (hours of lost work per interruption)</td></tr>
+            <tr><td>CI runners, preview environments, dev and test clusters</td><td>Stateful databases on local disks, quorum systems with few members</td></tr>
+            <tr><td>Anything that shuts down cleanly in well under 2 minutes</td><td>Pods whose graceful shutdown needs more than 2 minutes</td></tr>
+        </table>
+
+        <h3 id="graviton">Graviton</h3>
+        <p>Allowing <code>arm64</code> lets Karpenter choose Graviton when it is cheaper. As of December 2026 the newest generation is Graviton5 (M9g and M9gd, generally available since about June 2026 in a few regions); an <code>instance-generation</code> requirement of <code>Gt 5</code> includes it. kube-scheduler does not know an image's architecture, so a pod whose image is amd64-only can land on an arm64 node and crash with <code>exec format error</code>. Build multi-arch images (<code>docker buildx build --platform linux/amd64,linux/arm64</code>), and give single-architecture workloads <code>nodeSelector: { kubernetes.io/arch: amd64 }</code> until they are rebuilt.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 7: Scheduling interplay -->
+        <!-- ============================================================ -->
+        <h2 id="scheduling-interplay">7. Scheduling interplay</h2>
+
+        <div class="card card-danger">
+            <h3 id="karpenter-sizes-nodes-from-requests-not-usage" class="heading-sm">Karpenter sizes nodes from requests, not usage</h3>
+            <p>Karpenter adds up the <code>resources.requests</code> of the pending pods (plus DaemonSet overhead) and buys the cheapest nodes that fit them. It never looks at actual CPU or memory use. A pod that requests 4 CPU and uses 200m costs you 4 CPU of instance. A pod that requests nothing is treated as needing almost nothing and gets packed onto a node it may overload. Right-size requests with VPA recommendations or usage data (see <a href="../kubernetes-core/scaling.html">Scaling</a>) before you blame Karpenter for the bill.</p>
+        </div>
+
+        <ul>
+            <li><strong>DaemonSet overhead.</strong> Karpenter includes the requests of every DaemonSet that would run on the new node, plus kubelet and system reservations. Ten DaemonSets requesting 100m each take a full vCPU from every node, which pushes Karpenter toward larger instances; check them with <code>eks-node-viewer</code> (section 9).</li>
+            <li><strong>Topology spread and zone balance.</strong> With a zone spread constraint, Karpenter launches nodes in the zones the spread needs, limited to zones that the NodePool requirements and the selected subnets allow. If a zone has no subnet, or the NodePool excludes it, <code>DoNotSchedule</code> constraints leave pods Pending. Pods with zonal EBS volumes can only run in their volume's zone.</li>
+            <li><strong>Node affinity and selectors</strong> are intersected with the NodePool requirements. Required terms that no NodePool allows leave the pod Pending with an "incompatible with nodepool" event. Karpenter first tries to honour <em>preferred</em> affinity and relaxes it if it cannot.</li>
+            <li><strong>Pod anti-affinity</strong> on hostname means one node per replica. That may be the requirement, but it is expensive and slows consolidation.</li>
+            <li><strong>Dedicated pools.</strong> Put a <code>taint</code> on the NodePool and a label in its template; give the workload both the toleration and a node selector for the label.</li>
+        </ul>
+
+        <h3 id="a-gpu-pool">A GPU pool</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">nodepool-gpu.yaml</span>
+                <span class="tag tag-blue">karpenter.sh/v1</span>
+            </div>
+<pre>
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu
+spec:
+  template:
+    metadata:
+      labels:
+        workload-class: gpu
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu                      # its own class: larger root disk, GPU-ready AMI
+      taints:
+        - key: nvidia.com/gpu          # keep non-GPU pods off expensive nodes
+          effect: NoSchedule
+      requirements:
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["g", "p"]
+        - key: karpenter.k8s.aws/instance-gpu-manufacturer
+          operator: In
+          values: ["nvidia"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]        # training jobs that cannot checkpoint
+  limits:
+    nvidia.com/gpu: 16                 # hard cap on GPUs in this pool
+  disruption:
+    consolidationPolicy: WhenEmpty     # never move a running GPU job to save money
+    consolidateAfter: 10m
+</pre>
+        </div>
+        <p>The pod requests <code>nvidia.com/gpu: 1</code>, tolerates the taint and selects <code>workload-class: gpu</code>. The node also needs the NVIDIA drivers and device plugin: use an EKS-optimised accelerated AMI and run the NVIDIA device plugin DaemonSet, or use an AMI variant that ships both. For scarce GPU types, Capacity Blocks or Capacity Reservations selected in the EC2NodeClass appear as capacity type <code>reserved</code>.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 8: EKS Auto Mode -->
+        <!-- ============================================================ -->
+        <h2 id="eks-auto-mode">8. EKS Auto Mode</h2>
+
+        <p>EKS Auto Mode is an EKS cluster setting in which AWS runs the node-level components for you. Compute autoscaling is Karpenter-based and runs as part of the managed service, not as a Deployment in your cluster. You still write NodePools, but the nodes are <strong>EC2 managed instances</strong>: AWS owns the operating system, patching and health of the instance.</p>
+
+        <h3 id="what-aws-runs-for-you">What AWS runs for you</h3>
+        <table>
+            <tr><th>Area</th><th>In Auto Mode</th><th>Without Auto Mode you would install</th></tr>
+            <tr><td>Compute</td><td>Karpenter-based provisioning and disruption, Bottlerocket-based AMIs chosen by AWS, Spot interruption and health event handling, GPU drivers and plug-ins</td><td>Karpenter (or Cluster Autoscaler), node groups, AMI pipeline, NVIDIA device plugin</td></tr>
+            <tr><td>Block storage</td><td>Built-in EBS provisioner <code>ebs.csi.eks.amazonaws.com</code> (you create the StorageClass)</td><td>EBS CSI driver add-on (<code>ebs.csi.aws.com</code>)</td></tr>
+            <tr><td>Load balancing</td><td>Provisions ALBs and NLBs for Services and Ingresses</td><td>AWS Load Balancer Controller</td></tr>
+            <tr><td>Networking</td><td>Pod IP assignment, network policy enforcement, local DNS, kube-proxy function</td><td>VPC CNI, CoreDNS and kube-proxy add-ons</td></tr>
+            <tr><td>Pod identity</td><td>Works without installing the EKS Pod Identity Agent</td><td><code>eks-pod-identity-agent</code> add-on</td></tr>
+            <tr><td>Upgrades</td><td>Node and component patches applied while respecting PDBs and NodePool budgets; nodes live at most 21 days</td><td>Your own drift or rolling-update process</td></tr>
+        </table>
+
+        <h3 id="nodepools-in-auto-mode">NodePools in Auto Mode</h3>
+        <ul>
+            <li><strong>Built-in pools</strong>: <code>general-purpose</code> and <code>system</code>. You can enable or disable them but not edit them. Enabling at least one creates a NodeClass named <code>default</code>.</li>
+            <li><strong>Custom pools</strong> use the same <code>karpenter.sh/v1</code> NodePool, pointing to the Auto Mode NodeClass: <code>group: eks.amazonaws.com</code>, <code>kind: NodeClass</code>.</li>
+            <li><strong>Labels differ.</strong> Instance labels use the <code>eks.amazonaws.com/</code> prefix (<code>eks.amazonaws.com/instance-category</code>, <code>.../instance-generation</code>, <code>.../instance-family</code>), not <code>karpenter.k8s.aws/</code>. <code>karpenter.sh/capacity-type</code>, <code>kubernetes.io/arch</code> and <code>topology.kubernetes.io/zone</code> are the same. Auto Mode is Linux only, so <code>kubernetes.io/os</code> is not a supported requirement.</li>
+            <li><strong>The NodeClass</strong> (<code>eks.amazonaws.com/v1</code>, kind <code>NodeClass</code>) sets the node role, subnets, security groups, ephemeral storage, network policy defaults, SNAT and tags. It has no AMI selector, user data or kubelet section: AWS chooses the image.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">automode-nodeclass-and-pool.yaml</span>
+                <span class="tag tag-orange">eks.amazonaws.com/v1 + karpenter.sh/v1</span>
+            </div>
+<pre>
+apiVersion: eks.amazonaws.com/v1
+kind: NodeClass
+metadata:
+  name: private-gp3                  # do not call a custom class "default"
+spec:
+  role: MyAutoModeNodeRole
+  subnetSelectorTerms:
+    - tags:
+        kubernetes.io/role/internal-elb: "1"
+  securityGroupSelectorTerms:
+    - tags:
+        Name: "eks-cluster-sg"
+  ephemeralStorage:
+    size: "80Gi"
+    iops: 3000
+    throughput: 125
+  networkPolicy: DefaultAllow        # or DefaultDeny
+  tags:
+    team: platform
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: spot-workers
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: private-gp3
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: eks.amazonaws.com/instance-category
+          operator: In
+          values: ["c", "m", "r"]
+        - key: eks.amazonaws.com/instance-generation
+          operator: Gt
+          values: ["5"]
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64", "arm64"]
+  disruption:
+    consolidationPolicy: Balanced
+    consolidateAfter: 30s
+  limits:
+    cpu: "1000"
+    memory: 1000Gi
+</pre>
+        </div>
+
+        <h3 id="pricing">Pricing</h3>
+        <p>You pay the normal EKS control plane fee ($0.10 per cluster-hour in standard support, $0.60 in extended support), the EC2 instances, and an <strong>Auto Mode management fee per instance</strong> that depends on the instance type. The fee is billed per second with a 1-minute minimum and is <strong>independent of the purchase option</strong>: Spot, Savings Plans and Reserved Instances discount the EC2 price but not the Auto Mode fee. AWS asks organisations planning more than 150 Auto Mode nodes to contact their account team. Look up the per-type fee on the <a href="https://aws.amazon.com/eks/pricing/">EKS pricing page</a> and compare it with what running Karpenter, the add-ons and an AMI pipeline costs your team.</p>
+
+        <h3 id="limits-to-know-before-choosing-it">Limits to know before choosing it</h3>
+        <ul>
+            <li>No SSH or SSM access to nodes; the root file system is read-only and SELinux enforcing. Debugging is through Kubernetes and node logs, not a shell.</li>
+            <li>Nodes live at most 21 days (you can shorten, not extend). Blocking PDBs can still stall updates within that window.</li>
+            <li>No custom AMIs, user data or kubelet flags; add node software with DaemonSets.</li>
+            <li>Linux only.</li>
+            <li>Built-in pools cannot be changed; default NodePools and NodeClasses should not be edited.</li>
+            <li>Since 22 April 2026, new managed instances are hidden by default from EC2 console views and API list calls (configurable), which surprises scripts that inventory EC2.</li>
+        </ul>
+
+        <h3 id="auto-mode-vs-self-managed-karpenter-vs-managed-node-groups">Auto Mode vs self-managed Karpenter vs managed node groups</h3>
+        <table>
+            <tr><th>Aspect</th><th>EKS Auto Mode</th><th>Self-managed Karpenter</th><th>Managed node groups (+ Cluster Autoscaler)</th></tr>
+            <tr><td>Who runs the autoscaler</td><td>AWS</td><td>You (Helm chart, IAM, SQS)</td><td>You (Cluster Autoscaler)</td></tr>
+            <tr><td>Instance choice</td><td>Per pod batch, from NodePool constraints</td><td>Per pod batch, from NodePool constraints</td><td>Fixed per node group</td></tr>
+            <tr><td>AMI and OS</td><td>AWS-chosen Bottlerocket variant, patched by AWS</td><td>Your choice (AL2023, Bottlerocket, Windows, custom), you roll it</td><td>EKS-optimised or custom via launch template</td></tr>
+            <tr><td>Core add-ons (CNI, DNS, EBS, load balancer)</td><td>Built in</td><td>You install and upgrade</td><td>You install and upgrade</td></tr>
+            <tr><td>Node access and customisation</td><td>None (no SSH, user data, kubelet flags)</td><td>Full</td><td>Full</td></tr>
+            <tr><td>Extra cost</td><td>Per-instance management fee, not discounted by Spot or Savings Plans</td><td>Controller capacity and your team's time</td><td>Your team's time</td></tr>
+            <tr><td>Windows nodes</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+            <tr><td>Best for</td><td>Teams that want EKS with minimal node operations</td><td>Platform teams needing custom AMIs, kubelet tuning, or the lowest unit cost at scale</td><td>Static or tightly governed capacity</td></tr>
+        </table>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 9: Operating it -->
+        <!-- ============================================================ -->
+        <h2 id="operating-it">9. Operating it</h2>
+
+        <h3 id="everyday-commands">Everyday commands</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">karpenter-ops.sh</span>
+                <span class="tag tag-green">kubectl</span>
+            </div>
+<pre>
+# Pools, their resource use against limits, and readiness
+kubectl get nodepools
+kubectl get nodepool general -o jsonpath='{.status.resources}'
+
+# Every machine Karpenter owns: instance type, capacity type, zone, node, age
+kubectl get nodeclaims -o wide
+kubectl describe nodeclaim "${NODECLAIM}"    # conditions and events: Launched, Registered, Initialized, Drifted
+
+# Node class status: resolved subnets, security groups, AMIs, Ready condition
+kubectl get ec2nodeclass default -o yaml
+
+# Why is this pod Pending? Karpenter writes its reasoning as pod events
+kubectl describe pod "${POD}" -n "${NAMESPACE}"
+kubectl get events -A --field-selector involvedObject.kind=Pod --sort-by=.lastTimestamp | tail -20
+
+# Controller logs (decisions, launch errors, IAM failures)
+kubectl logs -n kube-system -l app.kubernetes.io/name=karpenter -c controller --tail=200
+
+# Nodes with their Karpenter labels
+kubectl get nodes -L karpenter.sh/nodepool,karpenter.sh/capacity-type,node.kubernetes.io/instance-type,topology.kubernetes.io/zone
+</pre>
+        </div>
+
+        <h3 id="metrics-to-alert-on">Metrics to alert on</h3>
+        <table>
+            <tr><th>Metric</th><th>What it tells you</th></tr>
+            <tr><td><code>karpenter_scheduler_unschedulable_pods_count</code></td><td>Pods Karpenter could not place in its last simulation; non-zero for minutes means a requirements, limit or capacity problem</td></tr>
+            <tr><td><code>karpenter_pods_startup_duration_seconds</code></td><td>Time from pod creation to running; your provisioning latency</td></tr>
+            <tr><td><code>karpenter_nodeclaims_created_total</code> / <code>karpenter_nodeclaims_terminated_total</code></td><td>Launch and termination rates by NodePool (and reason, capacity type, zone)</td></tr>
+            <tr><td><code>karpenter_nodeclaims_disrupted_total</code></td><td>Disruptions by <code>reason</code> (underutilized, empty, drifted, expired, spot_interrupted ...): your churn dashboard</td></tr>
+            <tr><td><code>karpenter_nodepools_usage</code> vs <code>karpenter_nodepools_limit</code></td><td>Alert before a pool reaches its limit and stops launching</td></tr>
+            <tr><td><code>karpenter_cloudprovider_errors_total</code></td><td>AWS API errors such as <code>InsufficientCapacityError</code> or <code>NodeClassNotReadyError</code></td></tr>
+            <tr><td><code>karpenter_interruption_received_messages_total</code></td><td>Spot warnings, health events and rebalance recommendations by <code>message_type</code></td></tr>
+            <tr><td><code>karpenter_voluntary_disruption_decisions_total</code></td><td>Consolidation and drift decisions (delete, replace) by reason</td></tr>
+        </table>
+        <p>The chart exposes metrics on the controller's metrics port and can create a ServiceMonitor for Prometheus Operator. 1.15 changed some label values (lowercase <code>reason</code> on budget metrics, <code>unknown</code> instead of an empty <code>error</code>), so check dashboards after upgrading.</p>
+
+        <h3 id="eks-node-viewer">eks-node-viewer</h3>
+        <p><code>eks-node-viewer</code> is a terminal tool from AWS Labs that shows, per node, the pod <em>requests</em> against allocatable capacity, plus the instance price. It does not show real usage. It is the quickest way to see bin-packing and DaemonSet overhead.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">eks-node-viewer.sh</span>
+                <span class="tag tag-green">awslabs/eks-node-viewer</span>
+            </div>
+<pre>
+brew tap aws/tap &amp;&amp; brew install eks-node-viewer
+# or: go install github.com/awslabs/eks-node-viewer/cmd/eks-node-viewer@latest
+
+eks-node-viewer --node-selector karpenter.sh/nodepool          # Karpenter nodes only
+eks-node-viewer --resources cpu,memory --extra-labels topology.kubernetes.io/zone
+</pre>
+        </div>
+
+        <h3 id="upgrading-karpenter">Upgrading Karpenter</h3>
+        <ol>
+            <li>Read the <a href="https://karpenter.sh/docs/upgrading/upgrade-guide/">upgrade guide</a> section for every minor version you cross. 1.15 breaking changes include: node repair became voluntary and budget-limited (reason <code>Unhealthy</code>, added to the CRD enum); <code>spec.kubelet</code> validation moved into the controller; previously ignored kubelet settings are now rejected on AL2, Bottlerocket and Windows; several metric label values changed.</li>
+            <li>Upgrade the CRDs first with the <code>karpenter-crd</code> chart at the same version:
+                <code>helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.5 --namespace kube-system</code>.</li>
+            <li>Upgrade the controller chart in a staging cluster, provision and consolidate test workloads, then promote to production.</li>
+            <li>Stay on a supported line: the latest minor, or an LTS (1.14 or 1.9 today).</li>
+        </ol>
+
+        <h3 id="kubernetes-upgrades-through-drift">Kubernetes upgrades through drift</h3>
+        <p>Karpenter makes node upgrades a side effect of the control plane upgrade (full process on <a href="cluster-lifecycle.html">Cluster Lifecycle</a>):</p>
+        <ol>
+            <li>Check the compatibility matrix and upgrade Karpenter to a version that supports the target Kubernetes version (1.15.x for 1.37) <strong>before</strong> touching the control plane.</li>
+            <li>Upgrade the EKS control plane one minor version.</li>
+            <li>Karpenter resolves the AMI alias for the new Kubernetes version. The resolved AMI changes, so existing nodes become <code>Drifted</code> and are replaced, one budget-sized batch at a time, replacement first, respecting PDBs. A pinned alias must exist for the new version; check the SSM path first.</li>
+            <li>Watch <code>kubectl get nodeclaims</code> and <code>karpenter_nodeclaims_disrupted_total{reason="drifted"}</code>. Blocking PDBs stall the rollout; <code>terminationGracePeriod</code> bounds how long.</li>
+            <li>Upgrade add-ons and any managed node group that hosts the controller separately.</li>
+        </ol>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 10: Scenarios -->
+        <!-- ============================================================ -->
+        <h2 id="scenarios">10. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Pods are Pending and no NodeClaim appears</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> A new Deployment's pods stay Pending for 10 minutes. <code>kubectl get nodeclaims</code> shows nothing new. Other teams' pods schedule fine.</p>
+
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Read the pod events</strong> (<code>kubectl describe pod</code>). Karpenter writes why no NodePool fits, for example "incompatible with nodepool ... requirements", a taint the pod does not tolerate, or a limit being exceeded.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Requirements.</strong> Compare the pod's <code>nodeSelector</code>, node affinity and tolerations with every NodePool. Typical misses: <code>kubernetes.io/arch: arm64</code> when pools allow only amd64, a zone the pool excludes, a dedicated pool's taint without a toleration, a request larger than any allowed instance (64 GiB memory with only <code>c</code> category up to <code>xlarge</code>).</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Limits.</strong> <code>kubectl get nodepool -o yaml</code>: if <code>status.resources</code> is at <code>spec.limits</code>, Karpenter stops launching. Compare <code>karpenter_nodepools_usage</code> with <code>karpenter_nodepools_limit</code>.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>NodeClass readiness.</strong> <code>kubectl get ec2nodeclass -o yaml</code>: <code>SubnetsReady</code> or <code>SecurityGroupsReady</code> False means the <code>karpenter.sh/discovery</code> tags are missing (common after recreating subnets with Terraform); <code>AMIsReady</code> False means the alias or pinned version does not exist for this Kubernetes version; <code>ValidationSucceeded</code> False means a bad <code>kubelet</code> block.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>IAM and launch errors.</strong> Controller logs show <code>UnauthorizedOperation</code> (controller role missing a permission or the Pod Identity association), <code>iam:PassRole</code> failures for the node role, or capacity errors. <code>karpenter_cloudprovider_errors_total</code> shows the same by error type.</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Is Karpenter itself healthy?</strong> Controller pods Running, leader elected, and not stuck on a webhook or CRD version mismatch after a partial upgrade.</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>If a NodeClaim appears but the node never joins</strong>, the problem moves to the node: node role not mapped in aws-auth or access entries, user data errors, or no route to the API server from the subnet. The NodeClaim stays without <code>Registered</code> and Karpenter replaces it after the registration timeout.</span></div>
+                <div class="scenario-step"><span class="step-num">8.</span> <span><strong>Prevention:</strong> alert on <code>karpenter_scheduler_unschedulable_pods_count</code> above 0 for 5 minutes, on usage above 80% of limits, and on NodeClass conditions not Ready; manage discovery tags in the same code as the subnets.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Consolidation restarts pods every few minutes</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> Application teams report pods restarting every 5 to 10 minutes with no deploys. Node count oscillates between 14 and 18. Cost is flat.</p>
+
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Confirm the cause:</strong> graph <code>karpenter_nodeclaims_disrupted_total</code> by <code>reason</code>. Mostly <code>underutilized</code> means consolidation; <code>drifted</code> means config or AMI changes; <code>spot_interrupted</code> means Spot.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Find the feedback loop.</strong> Often HPA scales up at peak, Karpenter adds nodes, HPA scales down, consolidation repacks, the next scale-up adds nodes again. Check whether <code>consolidateAfter</code> is <code>0s</code> (the default).</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Slow it down:</strong> set <code>consolidateAfter</code> to 10 to 30 minutes, or switch the pool to <code>Balanced</code> so marginal moves are skipped.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Add budgets:</strong> <code>nodes: "1"</code> for <code>Underutilized</code>, and a <code>nodes: "0"</code> window during peak hours (cron in UTC).</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Protect what should not move:</strong> PDBs on every multi-replica service (for example <code>maxUnavailable: 1</code>), <code>karpenter.sh/do-not-disrupt</code> on long jobs, <code>karpenter.sh/disruption-cost</code> on pods that are expensive to restart.</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Fix the inputs:</strong> HPA scale-down stabilisation (for example 5 minutes) and right-sized requests reduce the number of "cheaper layouts" Karpenter finds.</span></div>
+                <div class="scenario-step"><span class="step-num">7.</span> <span><strong>If the reason is <code>drifted</code></strong>, look for an <code>@latest</code> AMI alias or a GitOps tool rewriting NodePool requirements; pin the AMI.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: A Spot interruption wave in one zone</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> Within 10 minutes, 12 of 40 Spot nodes in one Availability Zone receive interruption warnings. Error rates rise; some pods are Pending.</p>
+
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Confirm Karpenter is reacting:</strong> <code>karpenter_interruption_received_messages_total{message_type="spot_interrupted"}</code> rising, nodes tainted and draining, replacement NodeClaims being created. If the counter is flat, the SQS queue or EventBridge rules are broken and pods are dying without notice.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Watch replacements:</strong> <code>kubectl get nodeclaims -o wide</code>. Karpenter caches the failing Spot offerings for 3 minutes and tries other types and zones; if the pool allows On-Demand it falls back.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Pending pods stuck to the zone?</strong> Pods with zonal EBS volumes or a strict zone spread (<code>DoNotSchedule</code>) can only go back to that zone. Spot shortage there blocks them unless On-Demand is allowed in that zone.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Short-term fix:</strong> allow On-Demand in the affected pool if it is Spot-only, or temporarily exclude the zone from Spot through requirements, accepting drift of nodes there.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Check graceful shutdown:</strong> pods must stop within the 2-minute warning (lower <code>terminationGracePeriodSeconds</code>, preStop hooks that drain connections quickly).</span></div>
+                <div class="scenario-step"><span class="step-num">6.</span> <span><strong>Afterwards:</strong> widen instance diversity (more categories and generations, both architectures), keep critical services spread across zones and capacity types, and keep enough replicas that losing one zone's Spot capacity leaves the service up. If an ARC zonal shift is active, Karpenter avoids the impaired zone when zonal shift support is enabled.</span></div>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 11: Interview Questions -->
+        <!-- ============================================================ -->
+        <h2 id="interview-questions">11. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: How does Karpenter differ from Cluster Autoscaler?</div>
+            <div class="a">
+                <p>Cluster Autoscaler scales pre-defined node groups (Auto Scaling groups): it decides which group to grow and the group launches a fixed instance shape. Karpenter has no groups. It reads constraints from NodePools, simulates scheduling of the pending pods, picks instance types for that batch and launches them directly with EC2 Fleet.</p>
+                <p>On the way down, Cluster Autoscaler removes under-used nodes. Karpenter consolidates: it can delete nodes or replace several with one cheaper node. It also replaces nodes on drift and expiration, which gives you node upgrades for free. Cluster Autoscaler is still the choice on platforms without a mature Karpenter provider or where capacity must stay in governed node groups.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Walk me through what happens from a pod going Pending to it running on a new Karpenter node.</div>
+            <div class="a">
+                <p>kube-scheduler marks the pod unschedulable. Karpenter batches pending pods for 1 to 10 seconds, simulates scheduling against existing and in-flight nodes and the NodePools in weight order, and computes the requirements of each new node. It filters instance types that fit the pods plus DaemonSet overhead, creates a NodeClaim, and sends one CreateFleet request with up to 60 candidate types. The instance boots with generated user data and kubelet registers. Karpenter links the Node to the NodeClaim and clears startup taints, and kube-scheduler binds the pod. Karpenter never binds pods itself.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What are NodePool, NodeClaim and EC2NodeClass?</div>
+            <div class="a">
+                <p><strong>NodePool</strong> (<code>karpenter.sh/v1</code>): what nodes may look like (requirements, taints, limits, disruption policy, weight); cloud-neutral and written by you. <strong>EC2NodeClass</strong> (<code>karpenter.k8s.aws/v1</code>): AWS specifics (AMI, node role, subnets, security groups, disks, IMDS, tags). <strong>NodeClaim</strong> (<code>karpenter.sh/v1</code>): created by Karpenter, one per machine, recording the resolved requirements and lifecycle. Several NodePools can share one EC2NodeClass.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: Explain consolidation and how you would stop it from disrupting workloads too often.</div>
+            <div class="a">
+                <p>Consolidation removes empty nodes, or deletes or replaces under-used nodes when their pods fit elsewhere or on a cheaper node. It runs only for nodes unchanged for <code>consolidateAfter</code>, launches replacements before draining, and respects PDBs and disruption budgets.</p>
+                <p>To reduce churn: raise <code>consolidateAfter</code>, use <code>Balanced</code> or <code>WhenEmpty</code>, add budgets (count limits and business-hours freezes for <code>Underutilized</code>), add PDBs, mark long jobs <code>karpenter.sh/do-not-disrupt</code>, and fix requests and HPA flapping that create the opportunity in the first place. Measure with <code>karpenter_nodeclaims_disrupted_total</code> by reason before and after.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: How does Karpenter handle Spot interruptions? What happens without the SQS queue?</div>
+            <div class="a">
+                <p>EventBridge rules forward Spot interruption warnings, AWS Health scheduled changes, instance state changes and capacity reservation interruptions to an SQS queue that Karpenter polls. On a Spot warning, which comes 2 minutes before reclaim, it taints and drains the node and launches a replacement in parallel. Rebalance recommendations only produce an event.</p>
+                <p>Without the queue, Karpenter only notices when the instance is gone. Pods are killed without a graceful drain and replacements start later. Instance status check failures are still detected through DescribeInstanceStatus, which does not need the queue.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: What is drift, and how does Karpenter use it for Kubernetes upgrades?</div>
+            <div class="a">
+                <p>Drift is when a node no longer matches its NodePool or EC2NodeClass: changed requirements, AMI, subnets or security groups. Drifted nodes are replaced gracefully, limited by budgets and PDBs. After a control plane upgrade, the AMI alias resolves to an AMI for the new Kubernetes version, every node drifts, and Karpenter rolls the fleet. Upgrade Karpenter to a compatible version first. Pin the AMI version in production so AMI releases do not trigger unplanned rollouts.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: How do disruption budgets work? Do they stop expiration?</div>
+            <div class="a">
+                <p>Budgets cap how many nodes of a pool may be voluntarily disrupted at once, as a count or a percentage (rounded up), optionally per reason (<code>Empty</code>, <code>Underutilized</code>, <code>Drifted</code>, <code>Unhealthy</code>) and optionally during a UTC cron window with a duration. The most restrictive active budget wins; the default is 10%. They do not stop expiration or interruption, which are forceful. Since 1.15 a <code>nodes: "0"</code> budget without reasons also stops node repair.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: Your Karpenter bill went up after moving from Cluster Autoscaler. Where do you look?</div>
+            <div class="a">
+                <p>Requests first. Karpenter sizes from requests, so over-requesting pods buy capacity directly. Then DaemonSet overhead per node, which pushes it toward larger instances. Then whether Spot is allowed and diverse enough, or pools fall back to On-Demand. Check consolidation: <code>WhenEmpty</code> or <code>consolidateAfter: Never</code> leaves half-empty nodes. Check blocking PDBs or <code>do-not-disrupt</code> annotations pinning nodes, missing <code>limits</code>, and weighted pools that ignore your Savings Plan families. eks-node-viewer shows requested vs allocatable per node with prices.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: How do you safely add Graviton to an existing cluster?</div>
+            <div class="a">
+                <p>Build multi-arch images and verify them in CI. Then allow <code>arm64</code> in the NodePool requirements alongside <code>amd64</code>. Karpenter chooses arm64 when it is the cheapest fit. Pods with amd64-only images need <code>nodeSelector: kubernetes.io/arch: amd64</code>, because the scheduler does not know an image's architecture and the pod would fail with <code>exec format error</code>. Roll out per team, and watch DaemonSets: every DaemonSet image must be multi-arch too.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: What does EKS Auto Mode give you, and when would you still run Karpenter yourself?</div>
+            <div class="a">
+                <p>Auto Mode runs Karpenter-based compute, EBS block storage, load balancing, pod networking, DNS and pod identity as managed parts of EKS. Nodes are EC2 managed instances on AWS-chosen Bottlerocket-based images, patched by AWS and replaced within 21 days. You still write NodePools, against the <code>eks.amazonaws.com</code> NodeClass. It costs a per-instance management fee that Spot and Savings Plans do not discount.</p>
+                <p>Run Karpenter yourself when you need custom AMIs, user data, kubelet tuning, SSH access, Windows nodes, or features ahead of Auto Mode, or when the management fee across many nodes costs more than operating the add-ons yourself.</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: How do you build a dedicated GPU node pool with Karpenter?</div>
+            <div class="a">
+                <p>Create a NodePool that requires GPU categories or <code>karpenter.k8s.aws/instance-gpu-manufacturer: nvidia</code>, taints its nodes (<code>nvidia.com/gpu:NoSchedule</code>), sets <code>limits</code> on <code>nvidia.com/gpu</code>, and uses <code>WhenEmpty</code> consolidation so running jobs are not moved. Point it at an EC2NodeClass with a GPU-ready AMI and a larger disk, and run the NVIDIA device plugin. Workloads request <code>nvidia.com/gpu</code>, tolerate the taint and select the pool's label. For scarce capacity, select Capacity Blocks or reservations (capacity type <code>reserved</code>).</p>
+            </div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: Why must the Karpenter controller not run on nodes it manages, and how do you arrange that?</div>
+            <div class="a">
+                <p>If the controller's node were consolidated, expired or interrupted, there could be no running controller to launch its replacement. The cluster could not recover capacity on its own. Run it on a small managed node group (2 nodes across zones) or a Fargate profile for its namespace, with 2 replicas, a PDB and the system-cluster-critical priority the chart sets.</p>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 12: Official Documentation -->
+        <!-- ============================================================ -->
+        <h2 id="official-documentation">12. Official Documentation</h2>
+
+        <ul>
+            <li><a href="https://karpenter.sh/docs/getting-started/getting-started-with-karpenter/">Getting Started with Karpenter</a>: installing on EKS with IAM, the interruption queue and the Helm chart</li>
+            <li><a href="https://karpenter.sh/docs/concepts/nodepools/">NodePools</a>: every NodePool field and the well-known labels</li>
+            <li><a href="https://karpenter.sh/docs/concepts/nodeclasses/">NodeClasses</a>: the EC2NodeClass reference, AMI aliases, IMDS and block devices</li>
+            <li><a href="https://karpenter.sh/docs/concepts/disruption/">Disruption</a>: consolidation, drift, expiration, interruption and budgets</li>
+            <li><a href="https://karpenter.sh/docs/reference/cloudformation/">CloudFormation reference</a>: the IAM policies, SQS queue and EventBridge rules explained</li>
+            <li><a href="https://karpenter.sh/docs/upgrading/upgrade-guide/">Upgrade Guide</a>: per-version breaking changes and CRD upgrades</li>
+            <li><a href="https://karpenter.sh/docs/reference/metrics/">Metrics</a>: every Karpenter metric and its labels</li>
+            <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/automode.html">EKS Auto Mode</a>: what AWS manages and the shared responsibility model</li>
+            <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/create-node-pool.html">Create a NodePool for EKS Auto Mode</a>: built-in pools and supported labels</li>
+            <li><a href="https://aws.amazon.com/eks/pricing/">Amazon EKS pricing</a>: control plane and Auto Mode management fees</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

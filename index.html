@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Complete Kubernetes, DevOps & SRE Reference</title>
+    <title>DevOps Handbook: Kubernetes, DevOps &amp; SRE Reference</title>
+    <meta name="description" content="A study and reference handbook for Kubernetes, DevOps and SRE: 49 topic pages with diagrams, YAML and command examples, scenarios and interview Q&amp;A.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="DevOps Handbook: Kubernetes, DevOps &amp; SRE Reference">
+    <meta property="og:description" content="A study and reference handbook for Kubernetes, DevOps and SRE: 49 topic pages with diagrams, YAML and command examples, scenarios and interview Q&amp;A.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="css/style.css">
     <script src="js/app.js"></script>
 </head>
@@ -20,20 +29,20 @@
             <p class="subtitle">Comprehensive study guide with diagrams, YAML examples, real-world scenarios & interview prep</p>
             <div class="stats">
                 <span>7 Categories</span> |
-                <span>38 Pages</span> |
-                <span>100+ YAML Examples</span> |
-                <span>80+ Interview Q&A</span>
+                <span>49 Pages</span> |
+                <span>350+ YAML Examples</span> |
+                <span>500+ Interview Q&amp;A</span>
             </div>
         </section>
 
         <!-- Table of Contents Grid -->
-        <h2>Study Categories</h2>
+        <h2 id="study-categories">Study Categories</h2>
 
         <div class="toc-grid">
 
             <!-- 1. Containers -->
             <a href="containers/index.html" class="toc-card">
-                <h3>Containers</h3>
+                <h3 id="containers">Containers</h3>
                 <p>Docker fundamentals, Dockerfiles, multi-stage builds, Compose, networking, volumes, security, and a complete Docker vs Kubernetes comparison.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Docker</span>
@@ -49,7 +58,7 @@
 
             <!-- 2. Kubernetes Core -->
             <a href="kubernetes-core/index.html" class="toc-card">
-                <h3>Kubernetes Core</h3>
+                <h3 id="kubernetes-core">Kubernetes Core</h3>
                 <p>Everything you need to understand K8s fundamentals — from cluster architecture to pod lifecycle, networking, storage, autoscaling, RBAC, and observability.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Architecture</span>
@@ -65,8 +74,8 @@
 
             <!-- 3. Kubernetes Advanced -->
             <a href="kubernetes-advanced/index.html" class="toc-card">
-                <h3>Kubernetes Advanced</h3>
-                <p>Production-grade topics — deployment strategies, Helm charts, Istio service mesh, ArgoCD GitOps, and a complete troubleshooting guide with debug flowcharts.</p>
+                <h3 id="kubernetes-advanced">Kubernetes Advanced</h3>
+                <p>Production-grade topics: deployment strategies and Helm, progressive delivery, Istio service mesh, ArgoCD GitOps, cluster upgrades, Karpenter, and a troubleshooting guide with debug flowcharts.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Helm</span>
                     <span class="tag tag-green">Service Mesh</span>
@@ -74,15 +83,15 @@
                     <span class="tag tag-purple">Troubleshooting</span>
                 </div>
                 <div class="page-count">
-                    <span>Strategies, Operators, CRDs, Multi-Tier, YAML Templates</span>
-                    <span class="count-badge">6 pages</span>
+                    <span>Canary, Upgrades, Karpenter, Multi-Tier, YAML Templates</span>
+                    <span class="count-badge">9 pages</span>
                 </div>
             </a>
 
             <!-- 4. DevOps -->
             <a href="devops/index.html" class="toc-card">
-                <h3>DevOps</h3>
-                <p>Developer workflows and operational practices — Git branching, CI/CD pipelines, SRE principles, observability, infrastructure as code, and configuration management.</p>
+                <h3 id="devops">DevOps</h3>
+                <p>Developer workflows and operational practices: Git, CI/CD and Jenkins, supply-chain security, secrets management, SRE, load testing, observability, infrastructure as code, and platform engineering.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Git</span>
                     <span class="tag tag-green">CI/CD</span>
@@ -90,15 +99,15 @@
                     <span class="tag tag-purple">Ansible</span>
                 </div>
                 <div class="page-count">
-                    <span>SRE, Error Budgets, DORA, GitOps</span>
-                    <span class="count-badge">6 pages</span>
+                    <span>SRE, SLSA, Vault, k6, Backstage</span>
+                    <span class="count-badge">11 pages</span>
                 </div>
             </a>
 
             <!-- 5. Infrastructure -->
             <a href="infrastructure/index.html" class="toc-card">
-                <h3>Infrastructure</h3>
-                <p>Platform engineering foundations — Linux internals, AWS services, TLS/certificates, databases, message queues, cost optimization, and disaster recovery.</p>
+                <h3 id="infrastructure">Infrastructure</h3>
+                <p>Infrastructure foundations: Linux internals and performance, AWS services and multi-account guardrails, TLS/certificates, databases, message queues, cost optimization, and disaster recovery.</p>
                 <div class="topics">
                     <span class="tag tag-blue">AWS</span>
                     <span class="tag tag-green">Linux</span>
@@ -106,15 +115,15 @@
                     <span class="tag tag-red">DR</span>
                 </div>
                 <div class="page-count">
-                    <span>EKS, VPC, Kafka, TLS, Velero, FinOps</span>
-                    <span class="count-badge">7 pages</span>
+                    <span>EKS, SCPs, eBPF, Kafka, TLS, FinOps</span>
+                    <span class="count-badge">9 pages</span>
                 </div>
             </a>
 
             <!-- 6. Application -->
             <a href="application/index.html" class="toc-card">
-                <h3>Application</h3>
-                <p>Software architecture and tooling — microservice patterns, REST/gRPC APIs, Bash/Python scripting, Prometheus monitoring, and centralized logging stacks.</p>
+                <h3 id="application">Application</h3>
+                <p>Software architecture and tooling: microservice patterns, REST/gRPC APIs, Bash/Python scripting, Prometheus monitoring, OpenTelemetry, and centralized logging stacks.</p>
                 <div class="topics">
                     <span class="tag tag-blue">Microservices</span>
                     <span class="tag tag-green">APIs</span>
@@ -122,14 +131,14 @@
                     <span class="tag tag-purple">Scripting</span>
                 </div>
                 <div class="page-count">
-                    <span>Saga, CQRS, PromQL, ELK, Loki</span>
-                    <span class="count-badge">5 pages</span>
+                    <span>Saga, CQRS, PromQL, OTel, Loki</span>
+                    <span class="count-badge">6 pages</span>
                 </div>
             </a>
 
             <!-- 7. Interview -->
             <a href="interview/index.html" class="toc-card">
-                <h3>Interview Preparation</h3>
+                <h3 id="interview-preparation">Interview Preparation</h3>
                 <p>Ready-to-use prep material — system design questions, real-world scenario walkthroughs, gotcha questions, AWS/Cloud deep-dives, behavioral STAR-format stories, plus company-specific prep for Kong, Okta, Salesforce and Databricks.</p>
                 <div class="topics">
                     <span class="tag tag-blue">System Design</span>

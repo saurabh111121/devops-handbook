@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Company Interviews - DevOps Handbook</title>
+    <title>Kong Senior TSE Interview Prep - DevOps/SRE Reference</title>
+    <meta name="description" content="Kong Senior TSE interview prep: Gateway hybrid mode, plugin order, 502/503 debugging, Konnect, Kong Mesh, AI Gateway, decK and scenarios.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/companies/kong.html">
+    <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Kong Senior TSE Interview Prep">
+    <meta property="og:description" content="Kong Senior TSE interview prep: Gateway hybrid mode, plugin order, 502/503 debugging, Konnect, Kong Mesh, AI Gateway, decK and scenarios.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/companies/kong.html">
+    <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../../css/style.css">
     <script src="../../js/app.js"></script>
 </head>
@@ -11,12 +20,11 @@
     <div id="topnav"></div>
 
     <div class="container">
-        <nav class="breadcrumb">
-            <a href="../../index.html">Home</a> &gt; <a href="../index.html">Interview</a> &gt; <span>Kong Inc — Senior TSE</span>
-        </nav>
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="../index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Company Interviews</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Kong</span></nav>
 
-        <h1>Company-Specific Interview Prep</h1>
-        <p class="subtitle">Targeted preparation for specific companies — process, expectations, technical topics, and scenarios.</p>
+        <h1>Kong Senior TSE Interview Prep</h1>
+        <p class="subtitle">Interview process, take-home format, Kong Gateway architecture and plugin order, Konnect, Kong Mesh and AI Gateway, troubleshooting scenarios and key commands for the Senior Technical Support Engineer role.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kong Gateway 3.16 · decK 1.71 · Kong Mesh 2.14</p>
 
         <!-- ============================================================ -->
         <!-- KONG INC -->
@@ -34,19 +42,19 @@
         <!-- JD Dropdown -->
         <details class="jd-dropdown">
             <summary class="jd-toggle">
-                <i class="fa-solid fa-file-lines"></i> View Full Job Description
-                <i class="fa-solid fa-chevron-down jd-arrow"></i>
+                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Full Job Description
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
             </summary>
             <div class="jd-content">
-                <h4>Are you ready to unlock intelligence?</h4>
+                <h3 id="are-you-ready-to-unlock-intelligence" class="heading-sm">Are you ready to unlock intelligence?</h3>
                 <p>If you don't think you meet all of the criteria below but are still interested in the job, please apply. Nobody checks every box - we're looking for candidates that are particularly strong in a few areas, and have some interest and capabilities in others.</p>
 
-                <h4>About the role:</h4>
+                <h3 id="about-the-role" class="heading-sm">About the role:</h3>
                 <p>You will be working at a hectic and fast paced Startup as an engineer in the Technical Support Engineering (TSE) team. This team is responsible for assisting Kong customers in resolving complex technical issues in production and pre-production environments.</p>
                 <p>You will have the opportunity to work with your teammates and our customers to support many new, leading-edge technologies that solve real challenges. You will work to provide robust feedback and guidance to our Product and Engineering teams while being a voice for our customers. You want to make our customers and partners successful while strengthening their relationship with Kong. You can make a huge impact and have real ownership for the work you do.</p>
                 <p><strong>This opportunity requires the candidates to be able to work 4 PM - 1 AM ( India Time) to support the EST shift.</strong></p>
 
-                <h4>What you'll be doing:</h4>
+                <h3 id="what-you-ll-be-doing" class="heading-sm">What you'll be doing:</h3>
                 <ul>
                     <li>Working with top developers from around the world; helping to implement Kong Products and Technologies including our API Gateway and ServiceMesh solutions.</li>
                     <li>Leading the investigation of complex technical puzzles and working collaboratively to understand and resolve customer issues via live troubleshooting calls and emails in an enterprise environment.</li>
@@ -57,7 +65,7 @@
                     <li>Provide technical mentorship to other team members and participate in any ad-hoc projects.</li>
                 </ul>
 
-                <h4>What you bring:</h4>
+                <h3 id="what-you-bring" class="heading-sm">What you bring:</h3>
                 <ul>
                     <li>You are a voracious learner who loves to dig into technical mysteries and has the creativity to solve complex technical problems.</li>
                     <li>You can build relationships with like-minded teammates, smart customers, and global partners.</li>
@@ -72,7 +80,7 @@
                     <li>5+ years of experience in a customer-facing technical role.</li>
                 </ul>
 
-                <h4>Bonus Points:</h4>
+                <h3 id="bonus-points" class="heading-sm">Bonus Points:</h3>
                 <ul>
                     <li>Familiarity with DNS, Linux/Unix-type systems and/or databases.</li>
                     <li>GoLang and/or Lua experience.</li>
@@ -81,13 +89,13 @@
 
                 <p><em>#LI-PC1</em></p>
 
-                <h4>About Kong:</h4>
+                <h3 id="about-kong" class="heading-sm">About Kong:</h3>
                 <p>Kong Inc., a leading developer of API and AI connectivity technologies, is building the infrastructure that powers the agentic era. Trusted by the Fortune 500 and startups alike, Kong's unified API and AI platform, Kong Konnect, enables organizations to secure, manage, accelerate, govern, and monetize the flow of intelligence across APIs and AI models. For more information, visit <a href="https://www.konghq.com" target="_blank">www.konghq.com</a>.</p>
             </div>
         </details>
 
         <!-- Interview Process -->
-        <h3>Interview Process (5-6 Rounds)</h3>
+        <h3 id="interview-process-5-6-rounds">Interview Process (5-6 Rounds)</h3>
         <div class="card">
             <div class="point">
                 <div class="point-num">1</div>
@@ -123,7 +131,7 @@
         <p><strong>Difficulty:</strong> Moderate. <strong>Timeline:</strong> 2-4 weeks typically.</p>
 
         <!-- Assignment -->
-        <h3>Take-Home Assignment (Expected Format)</h3>
+        <h3 id="take-home-assignment-expected-format">Take-Home Assignment (Expected Format)</h3>
         <div class="card">
             <p>Kong gives a take-home project. Most likely scenarios:</p>
             <ul>
@@ -136,7 +144,7 @@
         </div>
 
         <!-- Kong Architecture -->
-        <h3>Kong Architecture</h3>
+        <h3 id="kong-architecture">Kong Architecture</h3>
 
         <div class="diagram">
             <div class="diagram-label">Kong Gateway Stack</div>
@@ -170,15 +178,19 @@
             <tr><td><strong>Traditional</strong></td><td>PostgreSQL</td><td>All-in-one, simple</td><td>Full read/write</td></tr>
             <tr><td><strong>Hybrid</strong></td><td>CP with DB + stateless DP</td><td>Production (recommended)</td><td>CP only</td></tr>
             <tr><td><strong>DB-less</strong></td><td>None (declarative YAML)</td><td>CI/CD, GitOps</td><td>Read-only</td></tr>
+            <tr><td><strong>Konnect</strong></td><td>Kong-hosted CP (SaaS); DPs self-managed or Kong-managed</td><td>Most new enterprise deployments</td><td>Konnect UI / API / decK (no DP Admin API writes)</td></tr>
         </table>
+        <p><strong>Versions (as of December 2026):</strong> Kong Gateway Enterprise 3.16 (3.16.0.0 GA 2026-09-15, latest patch 3.16.0.5; image <code>kong/kong-gateway:3.16.0.5</code>). Open-source GitHub releases stop at 3.9.5 (<code>kong:3.9.5</code>), and the <code>kong</code> Helm chart still defaults to app 3.9, so ask which build a customer runs.</p>
 
         <h4>Hybrid Mode Key Points</h4>
         <div class="card">
             <ul>
-                <li>DP survives CP outage (cached config in LMDB)</li>
-                <li>mTLS communication on port 8005</li>
-                <li>Same major version required; DP minor &lt;= CP minor</li>
-                <li>OAuth2 and cluster-strategy rate limiting <strong>NOT supported</strong></li>
+                <li>DP survives CP outage (cached config in <code>dbless.lmdb</code> under the prefix; it can be encrypted)</li>
+                <li>CP listens on 8005 (<code>cluster_listen</code>, config) and 8006 (<code>cluster_telemetry_listen</code>, telemetry), both mTLS; Konnect uses 443 for both</li>
+                <li>Cert modes (<code>cluster_mtls</code>): <code>shared</code> (default: one cert/key on every node, made with <code>kong hybrid gen_cert</code>), <code>pki</code> (per-DP certs signed by <code>cluster_ca_cert</code>; <code>cluster_server_name</code> must match the CP cert) or <code>pki_check_cn</code> (also checks <code>cluster_allowed_common_names</code>)</li>
+                <li>If <code>cluster_cert</code>, <code>cluster_cert_key</code> or <code>cluster_ca_cert</code> is a vault reference that fails to resolve, the DP does not start at all</li>
+                <li>Same major version required; DP minor &lt;= CP minor (Kong-managed DPs in Konnect: exact version match)</li>
+                <li><code>cluster</code> policy <strong>NOT supported</strong> for Rate Limiting, Rate Limiting Advanced, Response Rate Limiting, AI Rate Limiting Advanced and Service Protection (use <code>local</code> or <code>redis</code>); GraphQL Rate Limiting Advanced must use <code>redis</code>; OAuth2 is not compatible</li>
                 <li>Incremental sync in v3.10+</li>
             </ul>
         </div>
@@ -190,7 +202,7 @@
                     │    Control Plane     │
                     │  (PostgreSQL + API)  │
                     └──────────┬──────────┘
-                               │ mTLS :8005
+                               │ mTLS :8005 config, :8006 telemetry
               ┌────────────────┼────────────────┐
               │                │                │
               ▼                ▼                ▼
@@ -206,7 +218,7 @@
         </div>
 
         <!-- Plugin Execution Order -->
-        <h3>Plugin Execution Order</h3>
+        <h3 id="plugin-execution-order">Plugin Execution Order</h3>
 
         <h4>Phases</h4>
         <div class="code-block">
@@ -238,27 +250,71 @@ certificate → rewrite (global only) → access → response OR (header_filter 
             <ol>
                 <li>Consumer + Route + Service</li>
                 <li>Consumer Group + Service + Route</li>
+                <li>Consumer + Route</li>
+                <li>Consumer + Service</li>
+                <li>Consumer Group + Route</li>
+                <li>Consumer Group + Service</li>
                 <li>Route + Service</li>
                 <li>Consumer</li>
+                <li>Consumer Group</li>
                 <li>Route</li>
                 <li>Service</li>
                 <li>Global</li>
             </ol>
+            <p>The more entities a plugin instance is scoped to, the higher it ranks; only one instance of a given plugin runs per request. If a consumer is in two consumer groups that both scope the same plugin, the group whose name sorts first alphabetically wins (Kong documents this rule as subject to change). Consumer-group scoping needs 3.4+ on both CP and DPs.</p>
+        </div>
+
+        <!-- Konnect, Mesh, AI Gateway -->
+        <h3 id="kong-konnect-kong-mesh-and-kong-ai-gateway">Kong Konnect, Kong Mesh and Kong AI Gateway</h3>
+        <p>The JD names Konnect as Kong's platform and lists "ServiceMesh solutions"; current Kong releases add mostly AI features. Expect questions on all three, and on how each differs from a self-managed Kong Gateway.</p>
+        <table>
+            <tr><th>Product</th><th>What it is</th><th>How the architecture differs from self-managed Gateway</th><th>What support typically debugs</th></tr>
+            <tr><td><strong>Kong Konnect</strong></td><td>Kong's SaaS platform. Kong hosts a multi-tenant control plane per geo (AU, EU, IN, SG, UK, US); you get the UI, Konnect API, analytics and Dev Portal.</td><td>No CP or PostgreSQL to run. Data planes dial out over 443 to <code>&lt;prefix&gt;.&lt;region&gt;.cp.konghq.com</code> (config) and <code>&lt;prefix&gt;.&lt;region&gt;.tp.konghq.com</code> (telemetry), heartbeat every 30 s. DPs are either self-managed (hybrid rules: DP minor &lt;= CP) or <strong>Dedicated Cloud Gateways</strong>: Kong-managed, single-tenant DPs on AWS, Azure or GCP that Konnect upgrades, with an exact version match.</td><td>DP not connecting (outbound 443 blocked, proxy needed, wrong region hostname, cert), version mismatch, config managed by decK (Konnect needs decK 1.40+), private networking for Dedicated Cloud Gateways (AWS Transit Gateway or VPC peering, Azure VNet peering, GCP VPC peering), custom plugins streamed from the CP.</td></tr>
+            <tr><td><strong>Kong Mesh</strong></td><td>Enterprise service mesh built on the open-source Kuma project: an Envoy sidecar next to every workload, for east-west (service-to-service) traffic. Newest release 2.14.6 (October 2026); Kong's docs already describe a 3.x line with the <code>kongctl</code> CLI.</td><td>Gateway is one north-south proxy tier; Mesh puts a proxy beside every service. A zone control plane per cluster or data center pushes Envoy config over xDS (port 5678); in multi-zone, a global control plane (can be hosted in Konnect) syncs zones over KDS (port 5685) and never talks to proxies. Zone ingress and egress carry cross-zone and external traffic. Works on Kubernetes and on VMs ("Universal").</td><td>Sidecar not injected (namespace label <code>kuma.io/sidecar-injection: enabled</code>), traffic denied once mTLS is on and no <code>MeshTrafficPermission</code> allows the caller's SPIFFE identity, cross-zone calls failing (zone ingress address, KDS link, trust between zones), timeouts and retries (<code>MeshTimeout</code>, <code>MeshRetry</code>, <code>MeshCircuitBreaker</code>).</td></tr>
+            <tr><td><strong>Kong AI Gateway</strong></td><td>AI connectivity on Kong Gateway: proxies and governs LLM traffic (OpenAI, Anthropic, Azure, Bedrock, Gemini and others), MCP tool servers and agent-to-agent (A2A) traffic.</td><td>Plugins read the request body (prompts, tokens), not only headers. Self-hosted Gateway uses AI plugins: <code>ai-proxy</code>, <code>ai-proxy-advanced</code> (3.8+, AI Gateway Enterprise; balancers round-robin, consistent-hashing, least-connections, lowest-latency, lowest-usage, semantic, priority), <code>ai-prompt-guard</code>, <code>ai-sanitizer</code>, <code>ai-semantic-cache</code>, <code>ai-rate-limiting-advanced</code> (token-based), <code>ai-mcp-proxy</code> (3.12+). AI Gateway 2.x in Konnect replaces plugin config with <strong>AI Model Provider</strong> and <strong>AI Model</strong> entities plus AI Policies.</td><td>Provider auth errors passed through, requests naming a different model than configured (400), failover not triggering (set <code>config.balancer.failover_criteria</code>, e.g. <code>http_429</code>, <code>http_502</code>, and <code>non_idempotent</code> for POST), token limits counting differently than expected, semantic features failing because the vector database (e.g. Redis) or embeddings model is unreachable.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">kong.conf for a self-managed DP connected to Konnect</span></div>
+<pre>
+role = data_plane
+database = off
+cluster_mtls = pki
+cluster_control_plane = &lt;prefix&gt;.us.cp.konghq.com:443
+cluster_server_name = &lt;prefix&gt;.us.cp.konghq.com
+cluster_telemetry_endpoint = &lt;prefix&gt;.us.tp.konghq.com:443
+cluster_telemetry_server_name = &lt;prefix&gt;.us.tp.konghq.com
+cluster_cert = /etc/kong/cluster.crt
+cluster_cert_key = /etc/kong/cluster.key
+lua_ssl_trusted_certificate = system
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Kong Mesh 2.x inspection (kumactl)</span></div>
+<pre>
+kumactl get meshes
+kumactl inspect dataplanes --mesh default
+kumactl inspect dataplane &lt;name&gt; --mesh default --type=config-dump
+# Control plane API and GUI: port 5681, GUI at /gui
+</pre>
         </div>
 
         <!-- Technical Questions -->
-        <h3>Top Technical Questions Expected</h3>
+        <h3 id="top-technical-questions-expected">Top Technical Questions Expected</h3>
 
         <div class="qa">
             <div class="q">1. Explain hybrid mode architecture and benefits</div>
-            <div class="a">Hybrid mode separates the Control Plane (CP) from Data Planes (DPs). CP handles config/admin with PostgreSQL, DPs are stateless and proxy traffic. Benefits: DPs survive CP outages (LMDB cache), horizontal DP scaling, security isolation (Admin API not exposed on DP), easier upgrades. Communication via mTLS on port 8005.</div>
+            <div class="a">Hybrid mode separates the Control Plane (CP) from Data Planes (DPs). CP handles config/admin with PostgreSQL, DPs are stateless and proxy traffic. Benefits: DPs survive CP outages (LMDB cache), horizontal DP scaling, security isolation (Admin API not exposed on DP), easier upgrades. Communication via mTLS: DPs connect to the CP on 8005 (config) and 8006 (telemetry); with Konnect, both go over 443.</div>
         </div>
 
         <div class="qa">
             <div class="q">2. Customer reports intermittent 502s — investigation walkthrough</div>
             <div class="a"><strong>Gather:</strong> When did it start? Specific routes or all? Any recent changes? Frequency?<br>
             <strong>Isolate:</strong> Check Kong error logs, upstream health (<code>curl localhost:8001/upstreams/&lt;name&gt;/health</code>), check if all targets are healthy.<br>
-            <strong>Diagnose:</strong> 502 means upstream returned error or connection failed. Check: upstream down, SSL mismatch to upstream, plugin error in response phase, buffer too small for headers, DNS resolution failures.<br>
+            <strong>First, whose 502 is it?</strong> Kong passes an upstream's own 5xx through unchanged. A Kong-generated 502 has Kong's body ("An invalid response was received from the upstream server") and a matching line in Kong's <code>error.log</code>; an upstream 502 shows up in the upstream's own access log.<br>
+            <strong>Diagnose:</strong> A Kong-generated 502 means Kong could not get a valid response: connection refused or reset, TLS handshake failure to the upstream, the upstream closed a reused keepalive connection, or response headers larger than <code>proxy_buffer_size</code> (raise it with <code>nginx_proxy_proxy_buffer_size</code>). Not 502: a DNS failure gives 503 ("name resolution failed"), and a Lua error in a plugin gives 500 ("An unexpected error occurred").<br>
+            <strong>Intermittent pattern:</strong> the classic case is upstream keepalive. Kong keeps idle upstream connections for <code>upstream_keepalive_idle_timeout</code> (default 60 s); if the upstream closes idle connections sooner (Node.js <code>server.keepAliveTimeout</code> defaults to 5 s), Kong sometimes reuses a dead socket and logs "upstream prematurely closed connection" or "connection reset by peer". Fix: make the upstream's idle timeout longer than Kong's, or lower Kong's below the upstream's.<br>
             <strong>Verify:</strong> <code>X-Kong-Upstream-Latency</code> header, <code>curl -v</code> directly to upstream bypassing Kong.</div>
         </div>
 
@@ -270,7 +326,7 @@ certificate → rewrite (global only) → access → response OR (header_filter 
 
         <div class="qa">
             <div class="q">4. Plugins that don't work in hybrid/DB-less mode</div>
-            <div class="a"><strong>Hybrid:</strong> OAuth2 (requires DB writes on DP), cluster-strategy rate limiting (needs shared DB state).<br>
+            <div class="a"><strong>Hybrid:</strong> OAuth2 (requires DB writes on DP); the <code>cluster</code> policy of Rate Limiting, Rate Limiting Advanced, Response Rate Limiting, AI Rate Limiting Advanced and Service Protection (use <code>local</code> or <code>redis</code>); GraphQL Rate Limiting Advanced only with <code>redis</code>.<br>
             <strong>DB-less:</strong> Any plugin that requires writes — OAuth2, session (DB store), response-ratelimiting (cluster).</div>
         </div>
 
@@ -282,7 +338,7 @@ certificate → rewrite (global only) → access → response OR (header_filter 
 
         <div class="qa">
             <div class="q">6. Plugin execution order conflicts</div>
-            <div class="a">Plugins execute by priority (higher number = earlier). If auth plugin (1250) runs before rate limiting (910), unauthenticated requests are rejected before consuming rate limit quota. If you need rate limiting BEFORE auth (to protect from DDoS), use pre-function (1M priority) with custom logic or adjust plugin order via <code>ordering</code> field (Enterprise only).</div>
+            <div class="a">Plugins execute by priority (higher number = earlier). If auth plugin (1250) runs before rate limiting (910), unauthenticated requests are rejected before consuming rate limit quota. If you need rate limiting BEFORE auth (to protect from DDoS), use pre-function (1M priority) with custom logic or adjust plugin order via the <code>ordering</code> field (<code>before</code>/<code>after</code>; dynamic ordering came with Kong Gateway Enterprise 3.0). Dynamic ordering changes only the <code>access</code> phase; <code>header_filter</code>, <code>body_filter</code>, <code>response</code> and <code>log</code> always run in static priority order. Caveat to check for the customer's version: older releases could not combine dynamic ordering with consumer-scoped plugins anywhere in the workspace, and those consumer plugins silently stopped working. From 3.16, <code>plugin_ordering_algorithm = priority_preserving</code> in <code>kong.conf</code> is an alternative to the default <code>legacy</code> algorithm.</div>
         </div>
 
         <div class="qa">
@@ -297,16 +353,21 @@ certificate → rewrite (global only) → access → response OR (header_filter 
 
         <div class="qa">
             <div class="q">9. gRPC proxying</div>
-            <div class="a">Requires HTTP/2 end-to-end. Set service protocol to <code>grpc</code> or <code>grpcs</code>. Route must have <code>protocols: ["grpc", "grpcs"]</code>. Client connects via HTTP/2 to Kong, Kong forwards gRPC to upstream. Use <code>grpc-gateway</code> plugin to transcode REST to gRPC.</div>
+            <div class="a">Requires HTTP/2 end-to-end. Set service protocol to <code>grpc</code> or <code>grpcs</code>. Route must have <code>protocols: ["grpc", "grpcs"]</code>. Client connects via HTTP/2 to Kong, Kong forwards gRPC to upstream. The listener must allow HTTP/2: the default TLS proxy listener <code>8443 http2 ssl</code> handles grpcs, but the default plaintext 8000 listener has no <code>http2</code> flag, so plaintext gRPC (h2c) needs one, e.g. <code>proxy_listen = 0.0.0.0:8000, 0.0.0.0:9080 http2, 0.0.0.0:8443 http2 ssl</code>. Use <code>grpc-gateway</code> plugin to transcode REST to gRPC.</div>
         </div>
 
         <div class="qa">
             <div class="q">10. How to troubleshoot a custom Lua plugin</div>
-            <div class="a"><strong>Steps:</strong> Check <code>/usr/local/share/lua/5.1/kong/plugins/&lt;name&gt;/</code> for handler.lua and schema.lua. Enable debug logging (<code>log_level = debug</code>). Use <code>kong.log.inspect()</code> in plugin code. Check error logs for stack traces. Validate schema with <code>kong config parse</code>. Test in DB-less mode with declarative config for faster iteration.</div>
+            <div class="a"><strong>Steps:</strong> First check the plugin is loaded: <code>plugins = bundled,&lt;name&gt;</code> in <code>kong.conf</code> (or <code>KONG_PLUGINS=bundled,&lt;name&gt;</code>); without it the Admin API rejects the plugin as not enabled. Check Lua can find it (<code>lua_package_path</code>, e.g. <code>/usr/local/share/lua/5.1/kong/plugins/&lt;name&gt;/</code> with handler.lua and schema.lua). In hybrid mode, install it on the CP and every DP with matching versions, or the CP stops pushing config to that DP ("CP and DP does not have same set of plugins installed"). Enable debug logging (<code>log_level = debug</code>). Use <code>kong.log.inspect()</code> in plugin code. Check error logs for stack traces. Validate a declarative file with <code>kong config parse kong.yml</code> (it can validate only plugins the node has loaded). Test in DB-less mode with declarative config for faster iteration.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">11. A customer's self-managed data plane shows as disconnected in Konnect</div>
+            <div class="a"><strong>Check in order:</strong> (1) DP logs for the connect error; (2) outbound 443 from the DP to the <code>cp</code> and <code>tp</code> hostnames of the right region (firewalls should allowlist the <code>ingressIPs</code> Kong publishes, or use a forward proxy); (3) the DP cert and key match what was registered in Konnect and are not expired; (4) <code>cluster_server_name</code> and <code>lua_ssl_trusted_certificate = system</code>; (5) the DP version is not newer than the control plane's. A disconnected DP keeps serving its cached config, so traffic often still flows while new config does not arrive.</div>
         </div>
 
         <!-- Troubleshooting Framework -->
-        <h3>Troubleshooting Framework</h3>
+        <h3 id="troubleshooting-framework">Troubleshooting Framework</h3>
         <div class="card card-info">
             <p><strong>Use this structure in EVERY troubleshooting answer:</strong></p>
             <div class="point">
@@ -336,7 +397,7 @@ certificate → rewrite (global only) → access → response OR (header_filter 
         </div>
 
         <!-- Common Scenarios -->
-        <h3>Common Troubleshooting Scenarios</h3>
+        <h3 id="common-troubleshooting-scenarios">Common Troubleshooting Scenarios</h3>
 
         <div class="scenario">
             <div class="scenario-header">
@@ -344,13 +405,14 @@ certificate → rewrite (global only) → access → response OR (header_filter 
             </div>
             <div class="scenario-body">
                 <p><strong>Causes:</strong></p>
+                <p>First tell a Kong-generated 502 (Kong's error body, an <code>error.log</code> entry) from an upstream's own 502, which Kong passes through unchanged.</p>
                 <ul>
-                    <li>Upstream service down or not reachable</li>
-                    <li>SSL/TLS mismatch to upstream (wrong cert, protocol version)</li>
-                    <li>Plugin error in response phase</li>
-                    <li>Connection refused (wrong port, firewall)</li>
-                    <li>Buffer too small for response headers (<code>proxy_buffer_size</code>)</li>
+                    <li>Connection refused or reset (wrong port, upstream down, firewall)</li>
+                    <li>TLS handshake failure to the upstream (wrong cert or CA, protocol or SNI mismatch)</li>
+                    <li>Upstream closed a reused keepalive connection: its idle timeout is shorter than <code>upstream_keepalive_idle_timeout</code> (default 60 s); logs show "upstream prematurely closed connection"</li>
+                    <li>Invalid or oversized response headers (<code>proxy_buffer_size</code>; raise with <code>nginx_proxy_proxy_buffer_size</code>)</li>
                 </ul>
+                <p><strong>Not 502:</strong> a Lua error in a plugin gives 500; a DNS failure or no healthy target gives 503 (next scenario).</p>
                 <p><strong>Debug:</strong> <code>curl localhost:8001/upstreams/&lt;name&gt;/health</code>, check error.log, try direct curl to upstream.</p>
             </div>
         </div>
@@ -362,10 +424,10 @@ certificate → rewrite (global only) → access → response OR (header_filter 
             <div class="scenario-body">
                 <p><strong>Causes:</strong></p>
                 <ul>
-                    <li>All targets unhealthy (health check threshold breached)</li>
-                    <li>DNS resolution failure for upstream</li>
-                    <li>Server overloaded</li>
-                    <li>Circuit breaker tripped (if configured)</li>
+                    <li>All targets unhealthy (health check threshold breached): "failure to get a peer from the ring-balancer"</li>
+                    <li>DNS resolution failure for upstream: "name resolution failed"</li>
+                    <li>Upstream itself returns 503 (overloaded); Kong passes it through</li>
+                    <li>Passive health checks ejected all targets, and no active checks are configured to restore them</li>
                 </ul>
                 <p><strong>Debug:</strong> Check target health status, DNS resolution, upstream resource usage.</p>
             </div>
@@ -380,7 +442,7 @@ certificate → rewrite (global only) → access → response OR (header_filter 
                 <ul>
                     <li>Using <code>local</code> strategy — not shared across nodes</li>
                     <li>Redis connection failure — plugin fail-opens (allows all traffic)</li>
-                    <li>Wrong identifier — IP behind load balancer (use <code>X-Forwarded-For</code>)</li>
+                    <li>Wrong identifier — behind a load balancer every request shows the LB's IP. Set <code>trusted_ips</code> to the LB ranges and <code>real_ip_header = X-Forwarded-For</code> (or <code>proxy_protocol</code>) so <code>limit_by=ip</code> sees the real client. Do not limit on a raw <code>X-Forwarded-For</code> header: clients can spoof it</li>
                     <li><code>limit_by=consumer</code> with no identified consumer falls back to client IP; with <code>config.anonymous</code>, all anonymous requests share one consumer bucket</li>
                 </ul>
                 <p><strong>Fix:</strong> Use <code>redis</code> strategy, verify Redis connectivity, check <code>X-RateLimit-*</code> response headers.</p>
@@ -413,17 +475,19 @@ certificate → rewrite (global only) → access → response OR (header_filter 
             <div class="scenario-body">
                 <p><strong>Causes:</strong></p>
                 <ul>
-                    <li>CP/DP version mismatch (DP minor must be &lt;= CP minor)</li>
-                    <li>mTLS certificate expired</li>
+                    <li>CP/DP version mismatch (DP minor must be &lt;= CP minor); CP logs "unable to send updated configuration to DP node ... reason: version mismatches"</li>
+                    <li>Custom or plugin version missing on a DP: "CP and DP does not have same set of plugins installed"</li>
+                    <li>mTLS certificate expired, wrong <code>cluster_mtls</code> mode, or <code>cluster_server_name</code> not matching the CP cert in <code>pki</code> mode</li>
+                    <li>Port 8005 or 8006 blocked between DP and CP (443 for Konnect)</li>
                     <li>Stale DP config (check <code>curl localhost:8001/clustering/data-planes</code>)</li>
-                    <li>Using unsupported plugins (OAuth2, cluster rate limiting)</li>
+                    <li>Using unsupported plugins (OAuth2, <code>cluster</code> rate-limiting policy)</li>
                 </ul>
-                <p><strong>Debug:</strong> Check DP logs for connection errors, verify cert expiry with <code>openssl</code>, compare versions.</p>
+                <p><strong>Debug:</strong> Check CP and DP logs for connection errors, verify cert expiry with <code>openssl</code>, compare versions.</p>
             </div>
         </div>
 
         <!-- Key Commands -->
-        <h3>Key Commands</h3>
+        <h3 id="key-commands">Key Commands</h3>
 
         <div class="code-block">
             <div class="code-header"><span class="filename">Kong Admin API & Debugging</span></div>
@@ -440,6 +504,12 @@ curl -w "DNS:%{time_namelookup} TLS:%{time_appconnect} TTFB:%{time_starttransfer
 # SSL certificate check
 openssl s_client -connect host:443 -servername host
 
+# decK (declarative config; add --konnect-control-plane-name &lt;cp&gt; to target Konnect)
+deck gateway ping
+deck gateway dump -o kong.yaml
+deck gateway diff kong.yaml
+deck gateway sync kong.yaml
+
 # Response headers to inspect
 # X-Kong-Proxy-Latency    — time spent in Kong (plugins, routing)
 # X-Kong-Upstream-Latency — time upstream took to respond
@@ -449,7 +519,7 @@ openssl s_client -connect host:443 -servername host
         </div>
 
         <!-- Skills -->
-        <h3>Skills to Demonstrate</h3>
+        <h3 id="skills-to-demonstrate">Skills to Demonstrate</h3>
 
         <div class="grid-2">
             <div class="card">

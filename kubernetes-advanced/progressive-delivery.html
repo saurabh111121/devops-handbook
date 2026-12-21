@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Progressive Delivery - DevOps/SRE Reference</title>
+    <meta name="description" content="Canary and blue/green releases on Kubernetes with Argo Rollouts, Flagger and Gateway API, metric-gated rollback, feature flags and safe schema changes.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/progressive-delivery.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Progressive Delivery">
+    <meta property="og:description" content="Canary and blue/green releases on Kubernetes with Argo Rollouts, Flagger and Gateway API, metric-gated rollback, feature flags and safe schema changes.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/progressive-delivery.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Progressive Delivery</span></nav>
+
+        <h1>Progressive Delivery</h1>
+        <p class="subtitle">Ship a new version to a small, measured slice of real traffic first, let metrics decide whether it goes further, and roll back automatically before most users ever see a bad release.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Argo Rollouts 1.11 · Flagger 1.45 · Gateway API 1.7</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 1: What it is -->
+        <!-- ============================================================ -->
+        <h2 id="what-it-is">1. What it is</h2>
+
+        <div class="card card-info">
+            <h3 id="deploy-is-not-release" class="heading-sm">Deploy is not release</h3>
+            <p><strong>Deploy</strong> means the new code is running in production. <strong>Release</strong> means users get it. Progressive delivery separates the two: you deploy version N+1 next to version N, then release it step by step (1% of requests, then 10%, then 50%) while an automated check compares its error rate and latency with the old version. If the check fails, traffic goes back to version N without a human in the loop.</p>
+            <p>The goal is a small <strong>blast radius</strong>: the share of users, requests or regions a bad release can hurt before it is stopped. A rolling update that replaces every pod in 3 minutes has a blast radius of 100% for as long as it takes someone to notice. A canary that holds at 5% for 10 minutes and aborts on a failed check has a blast radius of 5% for 10 minutes.</p>
+        </div>
+
+        <h3 id="the-techniques">The techniques</h3>
+        <table>
+            <thead>
+                <tr><th>Technique</th><th>How traffic moves</th><th>Good for</th><th>Cost</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Canary</strong></td><td>A growing percentage of requests goes to the new version (5% &rarr; 25% &rarr; 50% &rarr; 100%)</td><td>Stateless HTTP and gRPC services with enough traffic to measure</td><td>Needs weighted routing (mesh, ingress or Gateway API) for exact percentages</td></tr>
+                <tr><td><strong>Blue/green</strong></td><td>The new version (green) runs at full size beside the old one (blue); traffic switches all at once</td><td>Fast, all-or-nothing cutover with instant switch-back</td><td>Twice the capacity during the switch; every user moves at once</td></tr>
+                <tr><td><strong>A/B testing</strong></td><td>Requests are routed by a header, cookie or user attribute, not by a random percentage</td><td>Internal testers first, beta cohorts, product experiments</td><td>Needs L7 routing on headers or cookies</td></tr>
+                <tr><td><strong>Traffic mirroring</strong> (shadowing)</td><td>A copy of live requests goes to the new version; its responses are thrown away</td><td>Testing performance and errors on real traffic with zero user impact</td><td>Side effects: a mirrored POST still writes to the database unless the new version is read-only or isolated</td></tr>
+                <tr><td><strong>Feature flags</strong></td><td>Both code paths ship in the same build; a runtime flag picks one per request or user</td><td>Releasing features independently of deployments; kill switches</td><td>Flag debt and more code paths to test</td></tr>
+            </tbody>
+        </table>
+
+        <div class="diagram">
+            <div class="diagram-label">A canary with automated analysis and rollback</div>
+<pre>
+  Git commit: image v2
+        |
+        v
+  +--------------------+     creates      +------------------------------+
+  | Rollout controller |----------------->| canary ReplicaSet (v2)       |
+  | (Argo Rollouts or  |                  | stable ReplicaSet (v1)       |
+  |  Flagger)          |                  +------------------------------+
+  +---------+----------+
+            | sets weights
+            v
+  +---------------------+     95%    +-------------+
+  | Router              |----------->| stable (v1) |
+  | Gateway API / mesh /|            +-------------+
+  | ingress             |     5%     +-------------+
+  |                     |----------->| canary (v2) |
+  +---------------------+            +------+------+
+                                            | metrics
+                                            v
+                                     +-------------+
+                                     | Prometheus  |
+                                     +------+------+
+                                            | query every interval
+                                            v
+                        +-------------------------------------------+
+                        | Analysis: success rate &gt;= 99%?            |
+                        |           p99 latency &lt;= 500 ms?          |
+                        +----------+-------------------+------------+
+                                   | pass              | fail (limit reached)
+                                   v                   v
+                       next step: 25%, 50%,     abort: weight back to 0,
+                       100%, then v2 = stable   v1 keeps 100% of traffic
+</pre>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 2: Kubernetes building blocks -->
+        <!-- ============================================================ -->
+        <h2 id="kubernetes-building-blocks">2. Kubernetes building blocks</h2>
+
+        <h3 id="why-a-deployment-rolling-update-is-not-a-canary">Why a Deployment rolling update is not a canary</h3>
+        <p>A Deployment's <code>RollingUpdate</code> strategy replaces pods in batches. <code>maxSurge</code> is how many extra pods may exist above <code>replicas</code>, and <code>maxUnavailable</code> is how many may be missing; both default to 25%. With the values below, Kubernetes adds one v2 pod, waits for it to pass its readiness probe, removes one v1 pod, and repeats until all 10 pods run v2.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">deployment-rolling.yaml</span>
+                <span class="tag tag-blue">Kubernetes</span>
+            </div>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  replicas: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # at most 11 pods during the update
+      maxUnavailable: 0    # never fewer than 10 ready pods
+  minReadySeconds: 30      # a pod must stay ready 30s before it counts as available
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+        - name: checkout
+          image: registry.example.com/checkout:2.4.0
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 5
+</pre>
+        </div>
+
+        <div class="card card-warning">
+            <h4>What a rolling update cannot do</h4>
+            <ul>
+                <li><strong>No traffic control.</strong> The Service sends traffic to every ready pod, so the v2 share is the v2 pod share: 1 of 10 pods is roughly 10%, and you cannot ask for 1% without 100 pods.</li>
+                <li><strong>No pause on metrics.</strong> The only gate is the readiness probe. A version that returns HTTP 500 on checkout but 200 on <code>/healthz/ready</code> rolls out to 100%.</li>
+                <li><strong>No automatic rollback.</strong> <code>progressDeadlineSeconds</code> only marks the Deployment as failed; it does not revert. You run <code>kubectl rollout undo deployment/checkout</code> yourself.</li>
+                <li><strong>It keeps moving.</strong> There is no "hold at 10% for 15 minutes" step, only <code>kubectl rollout pause</code> by hand.</li>
+            </ul>
+        </div>
+
+        <h3 id="blue-green-with-a-service-selector-switch">Blue/green with a Service selector switch</h3>
+        <p>Without any extra controller, you can run two Deployments (<code>checkout-blue</code> with label <code>version: blue</code> and <code>checkout-green</code> with <code>version: green</code>) and point one Service at one of them. Switching is a single change to the selector; switching back is the same change in reverse, as long as the blue pods are still running.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">service-bluegreen.yaml</span>
+                <span class="tag tag-blue">Kubernetes</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  selector:
+    app: checkout
+    version: blue        # change to green to cut over
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">cut over and back</span>
+                <span class="tag tag-green">kubectl</span>
+            </div>
+<pre>
+# Cut over: every new connection now goes to green pods
+kubectl -n shop patch service checkout \
+  -p '{"spec":{"selector":{"app":"checkout","version":"green"}}}'
+
+# Check that the endpoints now list only green pod IPs
+kubectl -n shop get endpointslices -l kubernetes.io/service-name=checkout -o wide
+
+# Switch back (blue Deployment must still be scaled up)
+kubectl -n shop patch service checkout \
+  -p '{"spec":{"selector":{"app":"checkout","version":"blue"}}}'
+</pre>
+        </div>
+        <p>The selector change updates the EndpointSlices, and kube-proxy or the CNI reprograms each node within seconds. It does <strong>not</strong> close connections that are already open to blue pods; see scenario 3.</p>
+
+        <h3 id="gateway-api-weighted-backends-and-header-matches">Gateway API: weighted backends and header matches</h3>
+        <p>Gateway API is the Kubernetes routing API that replaces most uses of Ingress. Its CRDs are installed separately from Kubernetes: <code>kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml</code>. An <code>HTTPRoute</code> (<code>gateway.networking.k8s.io/v1</code>) attaches to a <code>Gateway</code> and lists <code>backendRefs</code>, each a Service with an optional <code>weight</code>. Weights are proportional, not percentages: the sum of weights in one rule is the denominator, the default weight is 1, and a rule with a single backend sends all its traffic there. Any conformant implementation (Envoy Gateway, Istio, Cilium, NGINX Gateway Fabric, cloud load balancers and others) honours them.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">httproute-canary.yaml</span>
+                <span class="tag tag-purple">Gateway API</span>
+            </div>
+<pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  parentRefs:
+    - name: public-gateway
+      namespace: gateway-system
+  hostnames:
+    - shop.example.com
+  rules:
+    # Rule 1: internal testers who send "x-canary: always" always get v2
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /checkout
+          headers:
+            - name: x-canary
+              value: always
+      backendRefs:
+        - name: checkout-v2
+          port: 80
+    # Rule 2: everyone else is split 95/5
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /checkout
+      backendRefs:
+        - name: checkout-v1
+          port: 80
+          weight: 95
+        - name: checkout-v2
+          port: 80
+          weight: 5
+</pre>
+        </div>
+        <p>When several rules match, Gateway API picks the most specific one, and a match with more header conditions wins over one with fewer; that is why testers with the header land in rule 1. Editing these weights by hand works, but nothing watches error rates for you. Argo Rollouts and Flagger edit the same weights for you and add the analysis.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 3: Argo Rollouts -->
+        <!-- ============================================================ -->
+        <h2 id="argo-rollouts">3. Argo Rollouts (v1.11.0)</h2>
+        <p>Argo Rollouts is a Kubernetes controller and a set of CRDs that replace a Deployment with a <code>Rollout</code> object. A Rollout has the same pod template as a Deployment plus a <code>canary</code> or <code>blueGreen</code> strategy. The controller creates the ReplicaSets, changes Service selectors and router weights at each step, and runs <code>AnalysisRuns</code> that query a metrics provider and abort the update on failure.</p>
+
+        <h3 id="install-the-controller-and-the-kubectl-plugin">Install the controller and the kubectl plugin</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">install</span>
+                <span class="tag tag-green">kubectl</span>
+            </div>
+<pre>
+# Controller and CRDs, pinned to v1.11.0
+kubectl create namespace argo-rollouts
+kubectl apply -n argo-rollouts \
+  -f https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/install.yaml
+
+# kubectl plugin (macOS with Homebrew)
+brew install argoproj/tap/kubectl-argo-rollouts
+
+# kubectl plugin (Linux, pinned)
+curl -LO https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/kubectl-argo-rollouts-linux-amd64
+chmod +x ./kubectl-argo-rollouts-linux-amd64
+sudo mv ./kubectl-argo-rollouts-linux-amd64 /usr/local/bin/kubectl-argo-rollouts
+
+kubectl argo rollouts version
+</pre>
+        </div>
+
+        <h3 id="traffic-routing-with-the-gateway-api-plugin">Traffic routing with the Gateway API plugin</h3>
+        <p>Gateway API support in Argo Rollouts is a <strong>plugin</strong>, not part of the core controller. The project is moving new traffic routers to plugins and keeps only fixes for the built-in ones. You register the plugin in the <code>argo-rollouts-config</code> ConfigMap (that exact name, in the <code>argo-rollouts</code> namespace), restart the controller so it downloads the binary, and give the controller's service account RBAC to patch HTTPRoutes.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">argo-rollouts-config.yaml</span>
+                <span class="tag tag-blue">Kubernetes</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argo-rollouts-config     # the controller reads this exact name
+  namespace: argo-rollouts
+data:
+  trafficRouterPlugins: |-
+    - name: "argoproj-labs/gatewayAPI"
+      location: "https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64"
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">gatewayapi-plugin-rbac.yaml</span>
+                <span class="tag tag-red">RBAC</span>
+            </div>
+<pre>
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-rollouts-gateway-api-plugin
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes", "grpcroutes"]
+    verbs: ["get", "list", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-rollouts-gateway-api-plugin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-rollouts-gateway-api-plugin
+subjects:
+  - kind: ServiceAccount
+    name: argo-rollouts
+    namespace: argo-rollouts
+</pre>
+        </div>
+
+        <p>The Rollout needs two Services (stable and canary, both selecting <code>app: checkout</code>; the controller adds a <code>rollouts-pod-template-hash</code> to each selector) and an HTTPRoute that lists both. The plugin rewrites the two weights at every <code>setWeight</code> step.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">checkout-services-route.yaml</span>
+                <span class="tag tag-purple">Gateway API</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-stable
+  namespace: shop
+spec:
+  selector:
+    app: checkout
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-canary
+  namespace: shop
+spec:
+  selector:
+    app: checkout
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  parentRefs:
+    - name: public-gateway
+      namespace: gateway-system
+  hostnames:
+    - shop.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: checkout-stable
+          kind: Service
+          port: 80
+          weight: 100
+        - name: checkout-canary
+          kind: Service
+          port: 80
+          weight: 0
+</pre>
+        </div>
+
+        <h3 id="a-canary-rollout">A canary Rollout</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">checkout-rollout-canary.yaml</span>
+                <span class="tag tag-orange">Argo Rollouts</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  replicas: 10
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels:
+      app: checkout
+  template:                       # same pod template as a Deployment
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+        - name: checkout
+          image: registry.example.com/checkout:2.4.0
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http
+  strategy:
+    canary:
+      canaryService: checkout-canary
+      stableService: checkout-stable
+      scaleDownDelaySeconds: 30   # keep old pods while routers re-target
+      abortScaleDownDelaySeconds: 30
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: checkout
+            namespace: shop
+      # Background analysis: runs alongside the steps until the end
+      analysis:
+        templates:
+          - templateName: checkout-health
+        startingStep: 2           # index into steps: start at setWeight: 25
+        args:
+          - name: service
+            value: checkout
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      steps:
+        - setWeight: 5
+        - pause: {duration: 5m}
+        - setWeight: 25
+        - pause: {duration: 10m}
+        # Inline analysis: blocks here until the run finishes
+        - analysis:
+            templates:
+              - templateName: checkout-health
+            args:
+              - name: service
+                value: checkout
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 50
+        - pause: {}               # wait for a human: kubectl argo rollouts promote
+        - setWeight: 100
+</pre>
+        </div>
+        <ul>
+            <li><code>setWeight</code> sets the canary's share of traffic through the router. Without <code>trafficRouting</code>, Argo Rollouts falls back to approximating the weight with pod counts, like a Deployment.</li>
+            <li><code>pause: {duration: 10m}</code> waits, then continues; <code>pause: {}</code> waits until someone promotes.</li>
+            <li>Background <code>analysis</code> under <code>canary</code> runs alongside the steps, starting at the zero-based step index in <code>startingStep</code> (here the 25% step, so the 5% step is not judged on almost no data); a failure aborts at any point. An <code>analysis</code> step runs once at that position and blocks until it finishes.</li>
+            <li><code>podTemplateHashValue: Latest</code> passes the canary ReplicaSet's hash, so the query can select only canary pods.</li>
+        </ul>
+
+        <h3 id="other-traffic-routers">Other traffic routers</h3>
+        <p>Built-in routers in the core controller are AWS ALB, Ambassador, Apache APISIX, Google Cloud, Istio, Kong, NGINX Ingress, SMI and Traefik; Gateway API and newer integrations are plugins. Two common ones replace the <code>plugins</code> block under <code>trafficRouting</code>:</p>
+        <table>
+            <thead><tr><th>Router</th><th>Fields under <code>trafficRouting</code></th><th>What the controller changes</th></tr></thead>
+            <tbody>
+                <tr><td>Istio</td><td><code>istio.virtualService.name</code> and <code>istio.virtualService.routes</code> (route names inside the VirtualService; optional when it has one route), or a list under <code>istio.virtualServices</code></td><td>The weights of the stable and canary destinations in the named HTTP routes. Istio also supports <code>setHeaderRoute</code> and <code>setMirrorRoute</code> steps, which need the route names in <code>trafficRouting.managedRoutes</code>.</td></tr>
+                <tr><td>AWS ALB (AWS Load Balancer Controller)</td><td><code>alb.ingress</code> (the Ingress name) and <code>alb.servicePort</code>, both required</td><td>The action annotation on the Ingress that holds the weighted target groups for the stable and canary Services.</td></tr>
+                <tr><td>NGINX Ingress</td><td><code>nginx.stableIngress</code></td><td>Creates a second canary Ingress with NGINX's canary-weight annotations.</td></tr>
+            </tbody>
+        </table>
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p></div>
+
+        <h3 id="blue-green-rollout">Blue/green Rollout</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">payments-rollout-bluegreen.yaml</span>
+                <span class="tag tag-orange">Argo Rollouts</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payments
+  namespace: shop
+spec:
+  replicas: 6
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: payments
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      containers:
+        - name: payments
+          image: registry.example.com/payments:7.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+  strategy:
+    blueGreen:
+      activeService: payments          # production traffic
+      previewService: payments-preview # smoke tests hit the new version here
+      previewReplicaCount: 2           # run 2 green pods until promotion
+      autoPromotionEnabled: false      # wait for promote after analysis passes
+      prePromotionAnalysis:            # must pass before the switch
+        templates:
+          - templateName: checkout-health
+        args:
+          - name: service
+            value: payments      # the app's metric label; the hash selects green pods
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      scaleDownDelaySeconds: 120       # keep blue pods 2 minutes after the switch
+</pre>
+        </div>
+        <p>The controller points <code>payments-preview</code> at the new ReplicaSet, runs the pre-promotion analysis, and after promotion switches the <code>payments</code> selector to the new pod-template hash. Blue pods stay for <code>scaleDownDelaySeconds</code> (default 30 seconds; the docs recommend at least 30 for iptables propagation across nodes). If you apply the old manifest again inside that window, the controller does a <strong>fast rollback</strong>: it switches the selector straight back to the blue ReplicaSet without the normal rollout steps.</p>
+
+        <h3 id="analysistemplate-querying-prometheus">AnalysisTemplate querying Prometheus</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">analysistemplate-checkout-health.yaml</span>
+                <span class="tag tag-orange">Argo Rollouts</span>
+            </div>
+<pre>
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: checkout-health
+  namespace: shop
+spec:
+  args:
+    - name: service
+    - name: canary-hash
+  metrics:
+    # Guard: do not judge a canary that saw almost no requests
+    - name: request-volume
+      interval: 1m
+      count: 5
+      successCondition: result[0] >= 200
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          timeout: 30
+          query: |
+            sum(increase(http_requests_total{service="{{args.service}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[5m]))
+
+    - name: success-rate
+      interval: 1m
+      count: 5                    # 5 measurements, 1 minute apart
+      initialDelay: 1m            # let the canary warm up first
+      successCondition: result[0] >= 0.99
+      failureLimit: 1             # a 2nd failed measurement fails the run
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          timeout: 30
+          query: |
+            sum(rate(http_requests_total{service="{{args.service}}",rollouts_pod_template_hash="{{args.canary-hash}}",code!~"5.."}[2m]))
+            /
+            sum(rate(http_requests_total{service="{{args.service}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+
+    - name: latency-p99
+      interval: 1m
+      count: 5
+      initialDelay: 1m
+      successCondition: result[0] &lt;= 0.5   # seconds
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          timeout: 30
+          query: |
+            histogram_quantile(0.99,
+              sum by (le) (rate(http_request_duration_seconds_bucket{service="{{args.service}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m])))
+</pre>
+        </div>
+        <p>This template assumes Prometheus copies the pod label <code>rollouts-pod-template-hash</code> into a <code>rollouts_pod_template_hash</code> series label (a relabel rule in the scrape config or PodMonitor); without it, the query mixes canary and stable pods and the analysis measures the wrong thing. How the fields work:</p>
+        <ul>
+            <li><code>interval</code>: time between measurements. <code>count</code>: how many measurements before the metric completes. In an inline step with no <code>interval</code>, the metric is measured once. A <code>count</code> of 0 in background analysis means "until the rollout ends", but inside a step it means the analysis never runs.</li>
+            <li><code>successCondition</code> (and optional <code>failureCondition</code>): expressions over <code>result</code>; Prometheus returns a vector, so <code>result[0]</code> is the value. If neither condition decides a measurement, the run becomes <strong>Inconclusive</strong>, which pauses the rollout for a human.</li>
+            <li><code>failureLimit</code>: how many failed measurements are tolerated. The default is 0 (no failures tolerated); <code>-1</code> disables it. The run fails once failures exceed the limit.</li>
+            <li><code>initialDelay</code>: wait before the first measurement so the metrics window holds canary data.</li>
+            <li>The AnalysisRun ends <strong>Successful</strong> (rollout continues), <strong>Failed</strong> (rollout aborts, canary weight back to 0, rollout marked Degraded) or <strong>Inconclusive</strong> (rollout pauses).</li>
+        </ul>
+
+        <h3 id="day-to-day-commands">Day-to-day commands</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">kubectl argo rollouts</span>
+                <span class="tag tag-green">kubectl</span>
+            </div>
+<pre>
+# Live tree: ReplicaSets, pods, current step, weights, AnalysisRuns
+kubectl argo rollouts get rollout checkout -n shop --watch
+# In CI: wait for the result, fail after 15 minutes
+kubectl argo rollouts get rollout checkout -n shop --watch --timeout-seconds 900
+
+# Continue past a pause or a blue/green pre-promotion wait
+kubectl argo rollouts promote checkout -n shop
+# Skip all remaining steps, pauses and analysis (emergency only)
+kubectl argo rollouts promote checkout -n shop --full
+
+# Stop the update, send all traffic back to the stable ReplicaSet
+kubectl argo rollouts abort checkout -n shop
+
+# Roll back to the previous revision (or a given one)
+kubectl argo rollouts undo checkout -n shop
+kubectl argo rollouts undo checkout -n shop --to-revision=3
+
+# Start a new image (in GitOps, change Git instead)
+kubectl argo rollouts set image checkout checkout=registry.example.com/checkout:2.4.1 -n shop
+</pre>
+        </div>
+        <div class="card card-warning">
+            <h4>abort does not change the spec</h4>
+            <p>After <code>abort</code>, the stable version serves all traffic, but <code>spec.template</code> still holds the new image. If the Rollout leaves the aborted state (someone runs <code>retry</code>, or a sync re-applies it), it tries the new version again. To finish a rollback, change the image back (in Git, if Argo CD manages it) or roll forward with a fixed version.</p>
+        </div>
+
+        <h3 id="argo-cd-integration">Argo CD integration</h3>
+        <p>Argo CD deploys the Rollout from Git like any other resource; Argo Rollouts then runs the strategy in the cluster. See <a href="argocd-gitops.html">ArgoCD &amp; GitOps</a> for the Git side.</p>
+        <ul>
+            <li><strong>Health.</strong> Argo CD ships a Lua health check for Rollouts that reports Progressing, Suspended (paused), Degraded (aborted) or Healthy, so an application shows Degraded after an automatic rollback.</li>
+            <li><strong>Actions.</strong> From the Argo CD UI or <code>argocd app actions run &lt;app&gt; abort --kind Rollout --resource-name checkout</code>, you can run <code>resume</code>, <code>promote-full</code>, <code>abort</code>, <code>retry</code>, <code>pause</code>, <code>restart</code> and <code>skip-current-step</code>.</li>
+            <li><strong>Rollback and Git.</strong> Argo Rollouts never writes to Git. After an abort, the cluster runs version N, Git and the live Rollout both still say N+1, so Argo CD sees no drift and does nothing. You fix forward by committing N+2 or revert the commit. You normally do not use <code>argocd app rollback</code> with Rollouts.</li>
+            <li><strong>Weights are not drift.</strong> The plugin edits HTTPRoute weights during a canary. If Argo CD also manages that HTTPRoute, add <code>ignoreDifferences</code> for the group <code>gateway.networking.k8s.io</code>, kind <code>HTTPRoute</code>, with <code>jqPathExpressions: [".spec.rules[].backendRefs[].weight"]</code>, or self-heal will reset the weights mid-rollout.</li>
+        </ul>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 4: Flagger -->
+        <!-- ============================================================ -->
+        <h2 id="flagger">4. Flagger (v1.45.0)</h2>
+        <p>Flagger is a progressive delivery operator from the Flux project. It takes a different approach from Argo Rollouts: you keep your normal <code>Deployment</code> and add a <code>Canary</code> object that points at it. Flagger then creates a <code>&lt;name&gt;-primary</code> Deployment (the stable copy that serves traffic) and scales your original Deployment to zero. When you change the original Deployment's pod spec, Flagger scales it up as the canary, shifts traffic step by step, runs metric checks and webhooks, and on success copies the new spec into the primary.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">checkout-canary.yaml</span>
+                <span class="tag tag-orange">Flagger</span>
+            </div>
+<pre>
+apiVersion: flagger.app/v1beta1
+kind: Canary
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  provider: istio                 # overrides the global mesh provider for this canary
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: checkout
+  progressDeadlineSeconds: 600
+  autoscalerRef:
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    name: checkout
+  service:
+    port: 80
+    targetPort: 8080
+  analysis:
+    interval: 1m        # one check iteration per minute
+    threshold: 5        # 5 failed checks in total: roll back
+    maxWeight: 50       # stop increasing at 50%, then promote
+    stepWeight: 10      # +10% per successful iteration
+    metrics:
+      - name: request-success-rate   # built-in: % of non-5xx responses
+        thresholdRange:
+          min: 99
+        interval: 1m
+      - name: request-duration       # built-in: P99 latency in milliseconds
+        thresholdRange:
+          max: 500
+        interval: 1m
+    webhooks:
+      - name: acceptance-test
+        type: pre-rollout            # before any user traffic reaches the canary
+        url: http://flagger-loadtester.test/
+        timeout: 2m
+        metadata:
+          type: bash
+          cmd: "curl -sf http://checkout-canary.shop/healthz/ready"
+      - name: load-test
+        type: rollout                # every iteration, before the metric checks
+        url: http://flagger-loadtester.test/
+        timeout: 5s
+        metadata:
+          type: cmd
+          cmd: "hey -z 1m -q 10 -c 2 http://checkout-canary.shop/"
+</pre>
+        </div>
+        <p>From <code>service</code>, Flagger generates three ClusterIP Services: <code>checkout</code> and <code>checkout-primary</code> (both select the primary pods) and <code>checkout-canary</code> (selects the canary pods, useful for load and acceptance tests). With these values, traffic goes 10%, 20%, 30%, 40%, 50%, then promotion, so a clean run takes about 6 minutes plus promotion. Other webhook types are <code>confirm-rollout</code> (manual gate before scaling up), <code>confirm-traffic-increase</code>, <code>confirm-promotion</code>, <code>post-rollout</code>, <code>rollback</code> (lets an external system force a rollback) and <code>event</code>.</p>
+
+        <h3 id="supported-providers">Supported providers</h3>
+        <table>
+            <thead><tr><th>Kind</th><th>Providers</th><th>Notes</th></tr></thead>
+            <tbody>
+                <tr><td>Service mesh</td><td>Istio, Linkerd, Kuma, Knative</td><td>Only Istio supports A/B (header or cookie) routing and traffic mirroring</td></tr>
+                <tr><td>Ingress</td><td>Contour, Gloo, NGINX, Skipper, Traefik, Apache APISIX</td><td>NGINX has no built-in success-rate or duration checks; use a custom MetricTemplate</td></tr>
+                <tr><td>Networking APIs</td><td>Gateway API (<code>provider: gatewayapi:v1</code>), SMI</td><td>No built-in L7 metrics: write Prometheus MetricTemplates for success rate and duration</td></tr>
+                <tr><td>None</td><td><code>provider: kubernetes</code></td><td>Blue/green by switching ClusterIP Services, no weighted canary</td></tr>
+            </tbody>
+        </table>
+        <p>Release 1.45.0 added an Azure Monitor Workspace metrics provider; 1.44.0 added the Gateway API <code>spec.service.backendTimeout</code> field and Kubernetes 1.36 libraries.</p>
+
+        <h3 id="flux-integration">Flux integration</h3>
+        <p>Flux applies your Git repository to the cluster; Flagger reacts to what Flux applies. A typical flow: Flux image automation (or a CI commit) changes the image tag in Git, Flux applies the changed Deployment, Flagger sees a new pod spec and starts the canary. Flux never needs to know about the canary, and a failed analysis leaves the primary on the old version while Git holds the new one, the same "fix forward" model as Argo Rollouts. Flux installs Flagger itself from its signed OCI Helm chart:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">flagger-flux.yaml</span>
+                <span class="tag tag-blue">Flux</span>
+            </div>
+<pre>
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: flagger
+  namespace: flagger-system
+spec:
+  interval: 1h
+  url: oci://ghcr.io/fluxcd/charts/flagger
+  layerSelector:
+    mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+    operation: copy
+  ref:
+    semver: "1.x"          # as in the Flagger docs; pin tighter once tested
+  verify:                  # reject charts not signed by Flagger's release workflow
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/fluxcd/flagger/\.github/workflows/release\.yml@refs/tags/v\d+\.\d+\.\d+$
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: flagger
+  namespace: flagger-system
+spec:
+  interval: 12h
+  releaseName: flagger
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  chartRef:
+    kind: OCIRepository
+    name: flagger
+  values:
+    meshProvider: istio
+    metricsServer: http://prometheus.monitoring.svc:9090
+</pre>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 5: Choosing analysis metrics -->
+        <!-- ============================================================ -->
+        <h2 id="analysis-metrics">5. Choosing analysis metrics</h2>
+        <p>Automated rollback is only as good as the metrics behind it. A gate that never fails is decoration; a gate that fails on noise trains people to use <code>promote --full</code>. See <a href="../devops/sre.html">SRE</a> for SLOs and error budgets and <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a> for writing the queries.</p>
+
+        <div class="grid-2">
+            <div class="card card-success">
+                <h3 id="good-gates" class="heading-sm">Good gates</h3>
+                <ul>
+                    <li><strong>SLO-based:</strong> if the SLO is 99.9% success and p99 under 300 ms, gate the canary on the same numbers, measured on canary pods only.</li>
+                    <li><strong>Error rate:</strong> 5xx share (and gRPC non-OK codes). Exclude 4xx unless a spike in 4xx means a broken client contract.</li>
+                    <li><strong>Latency percentiles:</strong> p99 or p95 from histograms. Averages hide the tail that users feel.</li>
+                    <li><strong>Saturation:</strong> CPU throttling, memory growth, queue depth, connection-pool waits. A leak shows here before it shows in errors.</li>
+                    <li><strong>Business metrics:</strong> orders per minute, payment authorisations, sign-ups. A release can return 200 and still break checkout.</li>
+                </ul>
+            </div>
+            <div class="card card-danger">
+                <h3 id="traps" class="heading-sm">Traps</h3>
+                <ul>
+                    <li>Querying the whole service, so 95% stable traffic hides a failing 5% canary.</li>
+                    <li>Short windows on spiky metrics, so one slow request fails the run.</li>
+                    <li>A query that returns nothing when there is no traffic: an empty or NaN result fails or passes depending on how you wrote the condition. Decide which you want.</li>
+                    <li>Gating only on infrastructure health (pods ready) when the bug is in behaviour.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="canary-versus-baseline">Canary versus baseline</h3>
+        <p>Comparing the canary with the stable fleet is biased: stable pods have warm caches, long-lived connections and hours of JIT warm-up. A fairer comparison runs a <strong>baseline</strong>: a fresh deployment of the current version, the same size as the canary, started at the same time and given the same traffic share. Argo Rollouts supports this with an <code>experiment</code> step that starts baseline and canary ReplicaSets side by side, and an AnalysisTemplate compares the two (for example the ratio of canary to baseline error rate, with both selected by pod-template hash).</p>
+
+        <h3 id="minimum-traffic-and-duration">Minimum traffic and duration</h3>
+        <ul>
+            <li><strong>Count requests, not minutes.</strong> To tell a 0.1% error rate from a 1% error rate with confidence you need on the order of a thousand requests to the canary. At 5% weight, a service doing 20 requests per second sends the canary 1 per second, so 1,000 requests takes about 17 minutes.</li>
+            <li><strong>Guard on volume.</strong> Add a metric like <code>request-volume</code> in the template above so a canary that saw 12 requests cannot pass.</li>
+            <li><strong>Cover the daily cycle when it matters.</strong> Batch jobs, cache expiry at the top of the hour and traffic from another time zone appear only over longer windows. For high-risk services, hold the last step for an hour or longer.</li>
+        </ul>
+
+        <h3 id="avoiding-flapping">Avoiding flapping</h3>
+        <ul>
+            <li>Use rate windows of at least 2 to 5 minutes, and an <code>initialDelay</code> so the first window is not mostly empty.</li>
+            <li>Allow one or two failed measurements (<code>failureLimit</code> in Argo Rollouts, <code>threshold</code> in Flagger) rather than aborting on the first.</li>
+            <li>Use an Inconclusive band (success and failure conditions that leave a gap) to send borderline cases to a human instead of auto-aborting.</li>
+            <li>Run new metrics in <code>dryRun</code> mode first: Argo Rollouts records the results without letting them affect the rollout.</li>
+        </ul>
+
+        <h3 id="low-traffic-services">Low-traffic services</h3>
+        <p>If a service gets 50 requests an hour, percentage canaries cannot measure anything useful. Options, in order of preference: generate synthetic traffic against the canary Service during analysis (Flagger's load tester, a k6 job); use header routing so internal users and synthetic checks exercise the new version; use blue/green with a strong pre-promotion test suite; or move the risk into a feature flag and release to named users first. See <a href="../devops/load-testing.html">Load Testing &amp; Capacity Planning</a> for writing the synthetic traffic.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 6: Feature flags -->
+        <!-- ============================================================ -->
+        <h2 id="feature-flags">6. Feature flags</h2>
+        <p>Traffic-based canaries decide which <em>version</em> a request reaches. Feature flags decide which <em>code path</em> runs inside one version. They let you deploy dark (code shipped, flag off), release to 1% of users by user ID, and turn a feature off in seconds without a deployment.</p>
+
+        <h3 id="openfeature-the-vendor-neutral-api">OpenFeature: the vendor-neutral API</h3>
+        <p><strong>OpenFeature</strong> is a CNCF project that defines one flag-evaluation API with SDKs for many languages. Your code calls the OpenFeature client; a <strong>provider</strong> plugs in the actual flag backend. Providers exist for <strong>flagd</strong> (the open-source OpenFeature reference daemon that reads flag definitions from files, Kubernetes CRDs or HTTP), LaunchDarkly, Unleash, Flagsmith and many others. Switching vendors means swapping the provider, not rewriting every <code>if</code>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">checkout.ts (Node.js, @openfeature/server-sdk)</span>
+                <span class="tag tag-blue">OpenFeature</span>
+            </div>
+<pre>
+// npm install @openfeature/server-sdk @openfeature/flagd-provider
+import { OpenFeature } from '@openfeature/server-sdk';
+import { FlagdProvider } from '@openfeature/flagd-provider';
+
+// Connect to flagd (default: gRPC on localhost:8013, e.g. a sidecar)
+await OpenFeature.setProviderAndWait(new FlagdProvider());
+const flags = OpenFeature.getClient();
+
+export async function checkout(req, res) {
+  // targetingKey is what percentage rollouts hash on: same user, same answer
+  const useNewPricing = await flags.getBooleanValue('new-pricing-engine', false, {
+    targetingKey: req.user.id,
+    plan: req.user.plan,
+  });
+
+  return useNewPricing ? newPricing(req, res) : legacyPricing(req, res);
+}
+</pre>
+        </div>
+        <p>The second argument is the default the SDK returns if the provider is down or the flag is missing, so it must be the safe value. A flagd definition that releases the flag to 10% of users:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">flags.json (flagd)</span>
+                <span class="tag tag-blue">flagd</span>
+            </div>
+<pre>
+{
+  "$schema": "https://flagd.dev/schema/v0/flags.json",
+  "flags": {
+    "new-pricing-engine": {
+      "state": "ENABLED",
+      "variants": { "on": true, "off": false },
+      "defaultVariant": "off",
+      "targeting": {
+        "fractional": [
+          ["on", 10],
+          ["off", 90]
+        ]
+      }
+    }
+  }
+}
+</pre>
+        </div>
+        <p>With no bucketing expression, flagd buckets on <code>[flagKey, targetingKey]</code>, so a user stays in the same bucket on every request. Weights are relative (they need not sum to 100), and changing them, or adding, removing or reordering variants, moves users between variants.</p>
+
+        <h3 id="flag-types">Flag types</h3>
+        <table>
+            <thead><tr><th>Type</th><th>Purpose</th><th>Lifetime</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Release</strong></td><td>Hide unfinished or risky code; roll out by percentage</td><td>Days to weeks. Delete once at 100%.</td></tr>
+                <tr><td><strong>Kill switch (ops)</strong></td><td>Turn off an expensive or failing feature under load or during an incident</td><td>Long-lived, by design. Test that "off" works.</td></tr>
+                <tr><td><strong>Experiment</strong></td><td>A/B test variants and measure a business metric</td><td>Until the experiment reaches significance</td></tr>
+                <tr><td><strong>Permission</strong></td><td>Entitlements: premium plan, beta programme, internal staff</td><td>Long-lived; really product configuration</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="percentage-rollouts-targeting-and-flag-debt">Percentage rollouts, targeting and flag debt</h3>
+        <ul>
+            <li><strong>Targeting</strong> rules use evaluation context: user ID, tenant, region, plan, app version. Release to staff, then one region, then 5% of everyone.</li>
+            <li><strong>Hash on a stable key.</strong> Bucketing on a request ID instead of a user ID gives each user a different experience on every click.</li>
+            <li><strong>Flag debt</strong> is the cost of flags nobody removed: dead branches, combinations nobody tested, and the risk that someone flips a stale flag years later. Give every release flag an owner and an expiry date, alert on flags at 100% for more than 30 days, and delete the flag and the old branch in the same change.</li>
+            <li>Flags do not replace canaries. A flag protects the code behind it; a canary protects everything else in the release (dependency upgrades, config, the runtime image).</li>
+        </ul>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 7: Databases and state -->
+        <!-- ============================================================ -->
+        <h2 id="databases-and-state">7. Databases and state</h2>
+        <p>During any progressive rollout, two versions run at the same time against the same database, queue and cache. Both must work with whatever schema and message format exist at that moment, and a rollback must land on a version that can still read the data the new version wrote.</p>
+
+        <h3 id="expand-contract-parallel-change">Expand/contract (parallel change)</h3>
+        <p>Example: rename <code>orders.addr</code> to <code>orders.shipping_address</code>.</p>
+        <ol>
+            <li><strong>Expand:</strong> a migration adds <code>shipping_address</code> as nullable. Old code ignores it. Safe to roll back.</li>
+            <li><strong>Dual write:</strong> release v2, which writes both columns and reads <code>shipping_address</code> with a fallback to <code>addr</code>. Canary it normally; v1 still works because <code>addr</code> stays current.</li>
+            <li><strong>Backfill:</strong> a batch job copies old rows into <code>shipping_address</code>, in small batches to avoid long locks.</li>
+            <li><strong>Switch reads:</strong> v3 reads only <code>shipping_address</code> but still writes both. Rolling back to v2 is still safe.</li>
+            <li><strong>Contract:</strong> once no running or rollback-target version uses <code>addr</code>, v4 stops writing it and a later migration drops it. Only this step is one-way, and it happens days later, after the rollout is long finished.</li>
+        </ol>
+
+        <h3 id="backward-compatible-apis-and-messages">Backward-compatible APIs and messages</h3>
+        <ul>
+            <li>Add fields; do not rename or remove them in the same release. Readers ignore unknown fields (Protobuf and Avro do this by design; make your JSON parsers do it too).</li>
+            <li>During a canary, v1 may consume a message v2 produced, and the other way round. Producers and consumers must both handle old and new formats for at least one release.</li>
+            <li>Cache keys and serialized session objects count as schema: version them, or v1 pods will fail on entries v2 wrote.</li>
+        </ul>
+
+        <div class="card card-danger">
+            <h4>Why rollbacks fail after a schema change</h4>
+            <p>Argo Rollouts and Flagger roll back pods and traffic, not data. If v2's startup ran a migration that dropped or renamed a column, v1 pods come back and fail on every query. If v2 wrote rows in a new format (a new enum value, a JSON field v1 cannot parse), v1 crashes on reading them. The automatic rollback "succeeds" and the service is still down. Keep migrations out of application startup, run the expand step as its own deployment stage before the canary (see <a href="../devops/cicd.html">CI/CD</a>), and make every migration in a canary window additive.</p>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 8: Comparison table -->
+        <!-- ============================================================ -->
+        <h2 id="comparison">8. Comparison</h2>
+        <table>
+            <thead>
+                <tr><th></th><th>Plain Deployment</th><th>Argo Rollouts</th><th>Flagger</th><th>Feature flags</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>Traffic control</strong></td><td>None: share follows pod count</td><td>Exact weights, header routes, mirroring (router dependent); blue/green</td><td>Exact weights, A/B by header or cookie (Istio, some ingresses), blue/green, mirroring (Istio)</td><td>Per user or request inside the app, any percentage, any attribute</td></tr>
+                <tr><td><strong>Analysis</strong></td><td>Readiness probes only</td><td>AnalysisTemplates: Prometheus, Datadog, Web (any HTTP API), Kubernetes Jobs and other providers; background and inline; experiments with baselines</td><td>Built-in success rate and duration for most meshes; MetricTemplates for Prometheus and other providers (Azure Monitor Workspace added in 1.45); webhooks</td><td>None built in; the flag platform or experiment tool measures</td></tr>
+                <tr><td><strong>GitOps fit</strong></td><td>Native</td><td>Strong with Argo CD (health checks, actions, UI extension); you replace Deployments with Rollouts</td><td>Strong with Flux; keeps your Deployment, so Helm charts stay unchanged</td><td>Flags often live outside Git (vendor UI); flagd can read flags from Git or CRDs</td></tr>
+                <tr><td><strong>Mesh or ingress needed</strong></td><td>No</td><td>For weighted canary: a supported router or plugin (Gateway API, Istio, ALB, NGINX, Traefik and others). Without one, replica-weighted only.</td><td>Yes, a provider for weighted canary; <code>kubernetes</code> provider for blue/green only</td><td>No</td></tr>
+                <tr><td><strong>Complexity</strong></td><td>Low</td><td>Medium: new CRD, controller, plugin, analysis templates</td><td>Medium: generated primary objects can confuse people at first</td><td>Low to start, grows with flag debt</td></tr>
+            </tbody>
+        </table>
+        <p>They combine well: a common setup is Argo Rollouts or Flagger for every deployment (catching crashes, latency and dependency regressions) plus feature flags for risky product changes. A service mesh is not required if your Gateway API implementation already handles north-south traffic; for east-west canaries between services, see <a href="service-mesh.html">Service Mesh</a>.</p>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 9: Scenarios -->
+        <!-- ============================================================ -->
+        <h2 id="scenarios">9. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">1.</span>
+                <span class="title">A canary auto-aborts on p99 latency</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> the checkout Rollout shows <code>Degraded</code> in Argo CD; traffic is back on the stable version. The team wants to know why and whether the abort was real.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>See where it stopped: <code>kubectl argo rollouts get rollout checkout -n shop</code>. The tree shows the step it reached, the canary weight now 0, and the failed AnalysisRun marked with a cross.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>Find the run: <code>kubectl get analysisrun -n shop --sort-by=.metadata.creationTimestamp</code>. Run names start with the Rollout name and the ReplicaSet hash.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Read it: <code>kubectl describe analysisrun &lt;name&gt; -n shop</code> (or <code>-o yaml</code>). Under <code>status.metricResults</code>, each metric has a phase, counts of successful and failed measurements, and every <code>measurements[].value</code> with its timestamp. Here <code>latency-p99</code> is Failed with values like <code>[0.82]</code>, <code>[0.91]</code>, <code>[0.88]</code> against a condition of <code>result[0] &lt;= 0.5</code>, and the run message says failures exceeded <code>failureLimit</code>.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Check the measurement is real: paste the query from the AnalysisTemplate, with the canary hash filled in, into Prometheus. Compare with the same query for the stable hash. If stable is at 0.2 s and canary at 0.85 s, the regression is in v2. If both are high, the abort caught a platform incident, not a bad release.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Find the cause: traces for slow canary requests usually point to a new downstream call, an N+1 query, a missing index, or a smaller connection pool in the new config.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">6.</span>
+                    <span>Recover: the cluster is safe on v1, but Git still says v2. Commit a fixed v2.1 (roll forward) or revert the commit. Do not run <code>retry</code> on the same image; it will fail the same way.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">2.</span>
+                <span class="title">Analysis passes a bad release: 1% of very low traffic</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> an internal admin service canaried at 1% for 10 minutes, analysis passed, the release went to 100%, and every bulk-export request then failed.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Count what the canary saw: <code>sum(increase(http_requests_total{service="admin",rollouts_pod_template_hash="&lt;hash&gt;"}[10m]))</code>. At 3 requests per minute overall, 1% is about 0.3 requests in 10 minutes: the canary served nothing.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span>Check how the condition treated no data. A success-rate query divides 0 by 0 and returns NaN or an empty vector. Depending on how the condition is written, that counts as a pass, so the gate had nothing to fail on.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span>Check the coverage: bulk export is one request a day. Even 100% of traffic for 10 minutes would not have hit it.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span>Fix the gate: add a request-volume metric that fails below a minimum (for example 200 requests), make the success condition fail explicitly on no data, and use larger steps (25%, 50%) with longer pauses for this service.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span>Fix the coverage: run a load or acceptance webhook (or an Argo Rollouts Job metric) that calls every important endpoint, bulk export included, against the canary Service; or release this kind of change behind a feature flag to internal users first.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">3.</span>
+                <span class="title">After a blue/green switch, old pods still get traffic</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptom:</strong> the payments Rollout promoted green, but blue pods keep logging requests for minutes. When blue scaled down after <code>scaleDownDelaySeconds</code>, clients saw connection resets and 502s.</p>
+                <div class="scenario-step">
+                    <span class="step-num">1.</span>
+                    <span>Confirm the switch happened: <code>kubectl -n shop get service payments -o jsonpath='{.spec.selector}'</code> shows the green <code>rollouts-pod-template-hash</code>, and <code>kubectl -n shop get endpointslices -l kubernetes.io/service-name=payments -o wide</code> lists only green IPs. If so, Kubernetes routing is correct and the traffic comes from connections and caches upstream of it.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">2.</span>
+                    <span><strong>Long-lived connections:</strong> a selector change affects only new connections. HTTP/1.1 keep-alive and HTTP/2 or gRPC connections opened before the switch stay pinned to blue pods until they close. Check blue access logs for a small set of client IPs reusing connections.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">3.</span>
+                    <span><strong>Load balancer targets:</strong> a cloud load balancer that targets pod IPs (for example the AWS Load Balancer Controller in IP mode) keeps sending to deregistering targets until its deregistration delay ends (300 seconds by default on AWS target groups) and until its health checks mark them unhealthy.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">4.</span>
+                    <span><strong>DNS caches:</strong> if the cutover also changed DNS (a new load balancer or a weighted record), clients and resolvers keep the old answer for the TTL, and some runtimes cache longer than the TTL. In-cluster clients that resolved a headless Service hold pod IPs directly.</span>
+                </div>
+                <div class="scenario-step">
+                    <span class="step-num">5.</span>
+                    <span><strong>Fix:</strong> set <code>scaleDownDelaySeconds</code> longer than the longest of these (for example 360 seconds behind an AWS target group with default settings, or lower the deregistration delay); give pods a <code>preStop</code> hook (the built-in <code>sleep</code> action, for example 15 seconds) and a <code>terminationGracePeriodSeconds</code> longer than it, so they keep serving while endpoints update; on shutdown, send <code>Connection: close</code> or an HTTP/2 GOAWAY; set a maximum connection age on gRPC servers so clients reconnect regularly; lower DNS TTLs a day before a DNS-based cutover.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 10: Interview Questions -->
+        <!-- ============================================================ -->
+        <h2 id="interview-questions">10. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: What is the difference between deploying and releasing, and why does progressive delivery care?</div>
+            <div class="a"><p>Deploying puts new code on production infrastructure; releasing exposes it to users. Progressive delivery keeps them apart so you can deploy v2 with zero or tiny exposure, measure it on real traffic, and widen exposure only while metrics stay healthy. Traffic shifting (canary, blue/green) separates them at the request level; feature flags separate them inside the code. The payoff is a bounded blast radius and rollback in seconds without a new build.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Why is a Kubernetes rolling update not a canary?</div>
+            <div class="a"><p>A rolling update replaces pods in batches controlled by <code>maxSurge</code> and <code>maxUnavailable</code>, and the Service spreads traffic over all ready pods, so the new version's share equals its pod share and keeps growing. Its only gate is the readiness probe, it never pauses on business or latency metrics, and it never rolls back by itself (<code>progressDeadlineSeconds</code> only marks failure). A canary holds a chosen traffic share, independent of pod count, evaluates metrics, and reverts automatically.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: Canary or blue/green: how do you choose?</div>
+            <div class="a"><p>Canary when the service has enough traffic to measure and you want gradual exposure; it needs weighted routing and costs little extra capacity. Blue/green when you need an all-at-once switch (for example a version that cannot run mixed with the old one at the request level, or a client that must see one version), when you want to run a full test suite against the preview before any user traffic, or when traffic is too low for a statistical canary. Blue/green costs double capacity during the switch and exposes everyone at once, so its pre-promotion tests matter more.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: Walk through how Argo Rollouts runs a canary with Gateway API.</div>
+            <div class="a"><p>You register the <code>argoproj-labs/gatewayAPI</code> plugin in the <code>argo-rollouts-config</code> ConfigMap and grant the controller RBAC on HTTPRoutes. The Rollout names a <code>canaryService</code>, a <code>stableService</code> and the HTTPRoute that lists both. When the pod template changes, the controller creates a canary ReplicaSet, adds pod-template-hash selectors to the two Services, and at each <code>setWeight</code> step patches the HTTPRoute backend weights. <code>pause</code> steps wait; <code>analysis</code> steps and background analysis create AnalysisRuns. A failed run aborts: weight back to 0, Rollout Degraded. After the last step, the stable Service selector moves to the new hash and the old ReplicaSet scales down after <code>scaleDownDelaySeconds</code>.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: Explain interval, count, failureLimit and Inconclusive in an Argo Rollouts AnalysisTemplate.</div>
+            <div class="a"><p><code>interval</code> is the time between measurements, <code>count</code> the number of measurements. <code>failureLimit</code> is how many failed measurements are tolerated (default 0; the run fails when failures exceed it). If a measurement meets neither <code>successCondition</code> nor <code>failureCondition</code>, or no conditions exist, the run can end <strong>Inconclusive</strong>, which pauses the rollout for a human decision. Successful continues the rollout, Failed aborts it. <code>count: 0</code> means "run until the rollout ends" in background analysis but makes an inline step never run.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: How do Argo Rollouts and Flagger differ in design?</div>
+            <div class="a"><p>Argo Rollouts replaces the Deployment with its own <code>Rollout</code> CRD that owns the ReplicaSets, and uses AnalysisTemplates and step lists you write explicitly; it fits naturally with Argo CD. Flagger leaves your Deployment in place, adds a <code>Canary</code> object, generates a <code>-primary</code> Deployment and Services, and runs a loop of fixed-size weight steps with built-in success-rate and latency checks for most meshes; it comes from the Flux project. Argo gives finer step control (pauses, experiments, header and mirror routes); Flagger needs less YAML and no change to Helm charts. Both need a router for weighted traffic.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: A Rollout managed by Argo CD auto-aborts. What state are the cluster and Git in, and what do you do?</div>
+            <div class="a"><p>The cluster serves the old stable version. The Rollout object still holds the new image, and so does Git, so Argo CD sees no drift and shows the app as Degraded. Argo Rollouts never writes to Git. You either commit a fix (roll forward) or revert the commit; Argo CD syncs and Argo Rollouts runs the strategy again. Running <code>retry</code> on the same spec just repeats the failure, and <code>argocd app rollback</code> is normally not needed.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: Which metrics would you gate a canary on, and how do you stop the gate from flapping?</div>
+            <div class="a"><p>Gate on the service's SLIs measured for canary pods only: 5xx rate, p99 or p95 latency from histograms, and one saturation signal (throttling, memory, queue depth); add a business metric for critical flows. Compare against a same-age baseline when the stable fleet is biased by warm-up. To avoid flapping: rate windows of a few minutes, an initial delay, a tolerance of one or two failed measurements, an inconclusive band for borderline values, a minimum request-volume check, and new metrics in dry-run first.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: How do you canary a service with very little traffic?</div>
+            <div class="a"><p>Percentage canaries cannot measure it: 1% of 50 requests an hour is nothing. Add synthetic load against the canary Service during analysis (Flagger load-test webhooks, an Argo Job metric running k6), route internal users and synthetic checks by header, use larger steps with longer holds and a minimum-request guard, or prefer blue/green with a thorough pre-promotion suite. For risky logic, put it behind a feature flag and release to named users.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: How do you make database changes safe with canaries and rollbacks?</div>
+            <div class="a"><p>Use expand/contract: add new columns or tables in a migration that old code ignores, deploy code that writes both old and new and reads with a fallback, backfill, switch reads, and only after no running or rollback-target version uses the old structure, drop it. Keep migrations out of app startup and run the additive step before the canary. Rollout controllers revert pods and traffic, not data, so a destructive migration makes automatic rollback useless.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: What is OpenFeature, and what problems do feature flags bring?</div>
+            <div class="a"><p>OpenFeature is the CNCF vendor-neutral flag-evaluation API: code calls one client API (for example <code>getBooleanValue(key, default, context)</code>), and a provider connects it to flagd, LaunchDarkly, Unleash, Flagsmith or another backend, so changing vendors does not touch call sites. Problems: flag debt (stale flags and dead branches), combinations nobody tested, defaults that are unsafe when the provider is unreachable, bucketing on unstable keys, and the false belief that flags replace canaries. Mitigate with owners, expiry dates, safe defaults and deleting flags once at 100%.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: After a blue/green cutover, the old version still receives requests. Why?</div>
+            <div class="a"><p>Changing a Service selector affects new connections only. Keep-alive HTTP/1.1, HTTP/2 and gRPC connections stay on old pods until they close; cloud load balancers that target pod IPs keep sending during their deregistration delay; DNS-based cutovers wait out client and resolver caches. Fix with a <code>scaleDownDelaySeconds</code> longer than the longest of these, a <code>preStop</code> sleep plus graceful shutdown that closes connections (Connection: close, GOAWAY), a maximum connection age on gRPC servers, and lower TTLs or deregistration delays.</p></div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 11: Official Documentation -->
+        <!-- ============================================================ -->
+        <h2 id="official-documentation">11. Official Documentation</h2>
+        <ul>
+            <li><a href="https://argo-rollouts.readthedocs.io/en/stable/features/specification/">Argo Rollouts: Rollout Spec</a>: every Rollout field for canary, blue/green and traffic routing, with defaults</li>
+            <li><a href="https://argo-rollouts.readthedocs.io/en/stable/features/analysis/">Argo Rollouts: Analysis</a>: AnalysisTemplate and AnalysisRun, background and inline analysis, failureLimit, Inconclusive runs, dry-run</li>
+            <li><a href="https://argo-rollouts.readthedocs.io/en/stable/analysis/prometheus/">Argo Rollouts: Prometheus provider</a>: query, timeout, headers, range queries and authentication</li>
+            <li><a href="https://argo-rollouts.readthedocs.io/en/stable/FAQ/">Argo Rollouts: FAQ</a>: rollbacks, Argo CD interaction and how a Rollout differs from a Deployment</li>
+            <li><a href="https://rollouts-plugin-trafficrouter-gatewayapi.readthedocs.io/en/latest/installation/">Argo Rollouts Gateway API plugin: Installation</a>: plugin ConfigMap, RBAC and Helm init-container install</li>
+            <li><a href="https://docs.flagger.app/usage/how-it-works">Flagger: How it works</a>: Canary spec, generated primary and canary objects, analysis fields</li>
+            <li><a href="https://docs.flagger.app/usage/webhooks">Flagger: Webhooks</a>: every webhook type and the load tester</li>
+            <li><a href="https://gateway-api.sigs.k8s.io/guides/traffic-splitting/">Gateway API: HTTP traffic splitting</a>: weighted backendRefs and header-based canary routes</li>
+            <li><a href="https://github.com/open-feature/js-sdk/tree/main/packages/server">OpenFeature Node.js server SDK</a>: providers, evaluation context and the flag evaluation API</li>
+            <li><a href="https://flagd.dev/reference/custom-operations/fractional-operation/">flagd: Fractional operation</a>: percentage rollouts, bucketing keys and relative weights</li>
+        </ul>
+        <p>Related handbook pages: <a href="argocd-gitops.html">ArgoCD &amp; GitOps</a>, <a href="service-mesh.html">Service Mesh</a>, <a href="../devops/cicd.html">CI/CD</a>, <a href="../devops/sre.html">SRE</a>, <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a>.</p>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>
