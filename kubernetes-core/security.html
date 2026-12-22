@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kubernetes Security - DevOps/SRE Reference</title>
-    <meta name="description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, Secrets encryption, with interview Q&amp;A.">
+    <meta name="description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, CIS benchmark and node hardening.">
     <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-core/security.html">
     <link rel="icon" href="../favicon.svg" type="image/svg+xml">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="DevOps Handbook">
     <meta property="og:title" content="Kubernetes Security">
-    <meta property="og:description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, Secrets encryption, with interview Q&amp;A.">
+    <meta property="og:description" content="Kubernetes security: RBAC, service accounts, Pod Security Standards, securityContext, Kyverno and admission policies, CIS benchmark and node hardening.">
     <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-core/security.html">
     <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
@@ -25,7 +25,7 @@
 
     <h1>Kubernetes Security</h1>
     <p class="subtitle">RBAC, Service Accounts, Pod Security Standards, SecurityContext, and advanced policy engines -- everything you need to secure a Kubernetes cluster from namespace to node level.</p>
-    <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Kyverno 1.20 · Falco 0.45</p>
+    <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Kubernetes 1.37 · Helm 4.3 · Kyverno 1.20 · Falco 0.45 · kube-bench 0.17</p>
 
     <!-- ============================================================ -->
     <!-- RBAC -->
@@ -198,6 +198,8 @@ roleRef:
             <tr><td><code>impersonate</code></td><td>--</td><td>Act as another user/group/SA</td></tr>
         </tbody>
     </table>
+
+    <p>For a read-only role for on-call tooling and AI assistants (no secrets, <code>exec</code> or port-forward), see <a href="../devops/sre.html#ai-readonly-identities">Read-Only Identities in Practice</a> on the SRE page.</p>
 
     <h3 id="kubectl-auth-can-i-commands">kubectl auth can-i Commands</h3>
 
@@ -795,7 +797,7 @@ resources:
     <h3 id="audit-logging-and-runtime-detection">Audit Logging and Runtime Detection</h3>
 
     <div class="card card-info">
-        <p>RBAC and admission decide what is allowed; you still need a record of what happened. <strong>API audit logs</strong> record every request to the API server (who, what, when, result). <strong>Runtime detection</strong> tools such as <strong>Falco</strong> or <strong>Tetragon</strong> watch system calls on each node through eBPF and alert on suspicious behaviour inside containers (a shell spawned in a container, writes under <code>/etc</code>, reading a service-account token, unexpected outbound connections). Managed clusters expose audit logs through the provider (EKS control-plane logging to CloudWatch, GKE Cloud Audit Logs); on kubeadm you write the policy yourself.</p>
+        <p>RBAC and admission decide what is allowed; you still need a record of what happened. <strong>API audit logs</strong> record every request to the API server (who, what, when, result). <strong>Runtime detection</strong> tools such as <strong>Falco</strong> or <strong>Tetragon</strong> watch system calls on each node through eBPF and alert on suspicious behaviour inside containers (a shell spawned in a container, writes under <code>/etc</code>, reading a service-account token, unexpected outbound connections). Managed clusters expose audit logs through the provider (EKS control-plane logging to CloudWatch, GKE Cloud Audit Logs); on kubeadm you write the policy yourself. To check these API server settings against the CIS Benchmark, see <a href="#cis-benchmark">CIS Benchmark and Node Hardening</a>.</p>
     </div>
 
     <pre><code># /etc/kubernetes/audit-policy.yaml -- rules are matched in order, first match wins
@@ -831,10 +833,352 @@ rules:
     <div class="cmd">helm install falco falco --repo https://falcosecurity.github.io/charts --version 9.2.2 --namespace falco --create-namespace</div>
 
     <!-- ============================================================ -->
+    <!-- CIS BENCHMARK AND NODE HARDENING -->
+    <!-- ============================================================ -->
+
+    <h2 id="cis-benchmark">6. CIS Benchmark and Node Hardening</h2>
+
+    <p>RBAC, Pod Security and admission policies protect the cluster from its workloads. The <strong>CIS Kubernetes Benchmark</strong> checks the layer underneath: how the API server, etcd and the kubelet are configured, and who can read their files. It is the checklist most security audits use, and the CKS exam expects you to run a scan and fix what it finds.</p>
+
+    <h3 id="cis-what-it-is">What the CIS Kubernetes Benchmark Is</h3>
+
+    <p>The Center for Internet Security (CIS) publishes it, written by a community consensus process, as a free PDF. Each recommendation has a rationale, an <em>audit</em> (the command or file to check) and a <em>remediation</em>. The numbering below is from CIS Kubernetes Benchmark 2.0, as encoded in kube-bench:</p>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Section</th>
+                <th>What it checks</th>
+                <th>On a managed cluster (EKS, GKE, AKS)</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>1. Control Plane Security Configuration</td>
+                <td>Static pod manifest, kubeconfig and PKI file permissions (1.1); API server (1.2), controller manager (1.3) and scheduler (1.4) flags</td>
+                <td>Provider's job: you cannot see these files or flags</td>
+            </tr>
+            <tr>
+                <td>2. Etcd Node Configuration</td>
+                <td>Client and peer TLS, client certificate auth, a separate CA</td>
+                <td>Provider's job</td>
+            </tr>
+            <tr>
+                <td>3. Control Plane Configuration</td>
+                <td>Authentication methods (3.1) and audit logging (3.2)</td>
+                <td>Partly yours: for example, turning on control-plane audit logs</td>
+            </tr>
+            <tr>
+                <td>4. Worker Node Security Configuration</td>
+                <td>Kubelet file permissions (4.1), kubelet settings (4.2), kube-proxy (4.3)</td>
+                <td>Yours: you choose the node image and its kubelet config</td>
+            </tr>
+            <tr>
+                <td>5. Kubernetes Policies</td>
+                <td>RBAC and service accounts, Pod Security Standards, network policies, Secrets, general policies</td>
+                <td>Yours</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <ul>
+        <li><strong>Level 1 vs Level 2:</strong> Level 1 recommendations are meant to be safe to apply on almost any cluster. Level 2 adds defence in depth for higher-risk environments and can break workloads or cost performance, so test each one first.</li>
+        <li><strong>Automated vs Manual:</strong> an Automated recommendation can be checked by a script. A Manual one needs a person to judge (for example "strong cryptographic ciphers" or "a limit on pod PIDs"). kube-bench reports Manual checks as WARN, never PASS.</li>
+        <li><strong>Managed variants:</strong> CIS publishes separate benchmarks for EKS, EKS Auto Mode, GKE, GKE Autopilot, AKS, AKS Automatic, OKE and OpenShift. Their numbering differs (in the EKS benchmark, worker node checks are section 3 and policies section 4) and they add a managed-services section (registry scanning, KMS for Secrets, a private API endpoint). Use the variant that matches your platform.</li>
+    </ul>
+
+    <div class="card card-info">
+        <p><strong>Versions as of December 2026:</strong> cisecurity.org lists CIS Kubernetes Benchmark <strong>2.1.0</strong> as the latest, with EKS, GKE and AKS benchmarks also at 2.1.0. kube-bench <strong>v0.17.0</strong> (the latest release) does not include 2.1.0 yet: its newest generic profile is <code>cis-2.0</code>, which its docs map to Kubernetes 1.34 and 1.35, and its newest managed profiles are <code>eks-1.8.0</code>, <code>gke-1.9.0</code> and <code>aks-1.8</code>. On a 1.37 cluster kube-bench falls back to <code>cis-2.0</code>. Say which benchmark version a report used, and never compare scores across versions.</p>
+    </div>
+
+    <h3 id="running-kube-bench">Running kube-bench</h3>
+
+    <p><strong>kube-bench</strong> (open source, from Aqua Security) runs the benchmark's audits on a node. It reads component flags from the process list and config files from the host, so the pod needs <code>hostPID: true</code> and read-only <code>hostPath</code> mounts. That is a pod the Baseline Pod Security Standard rejects, so give it its own namespace labelled <code>privileged</code>, collect the report, and delete the namespace. Take the manifest from a release tag (<code>job.yaml</code>, <code>job-master.yaml</code>, <code>job-node.yaml</code>, <code>job-eks.yaml</code>, <code>job-gke.yaml</code>, <code>job-aks.yaml</code> at <code>v0.17.0</code>), not from <code>main</code>, and check its image tag: at <code>v0.17.0</code>, <code>job-eks.yaml</code> still uses <code>:latest</code> and <code>--benchmark eks-1.5.0</code>.</p>
+
+    <pre><code># kube-bench-node.yaml -- worker-node checks on one node (adapted from job.yaml at v0.17.0)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-bench
+  labels:
+    pod-security.kubernetes.io/enforce: privileged   # hostPID and hostPath need it
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kube-bench
+  namespace: kube-bench
+spec:
+  backoffLimit: 0                 # one run; a retry would only repeat the same report
+  ttlSecondsAfterFinished: 86400  # safety net if nobody deletes it
+  template:
+    metadata:
+      labels:
+        app: kube-bench
+    spec:
+      hostPID: true               # to read the kubelet's flags from the host process list
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: worker-1   # the node to check
+      containers:
+      - name: kube-bench
+        image: docker.io/aquasec/kube-bench:v0.17.0
+        # On EKS nodes use: --benchmark eks-1.8.0. Add "--json" for machine-readable output.
+        command: ["kube-bench", "run", "--targets", "node", "--benchmark", "cis-2.0"]
+        volumeMounts:
+        - {name: var-lib-kubelet, mountPath: /var/lib/kubelet, readOnly: true}
+        - {name: etc-systemd, mountPath: /etc/systemd, readOnly: true}
+        - {name: lib-systemd, mountPath: /lib/systemd, readOnly: true}
+        - {name: etc-kubernetes, mountPath: /etc/kubernetes, readOnly: true}
+        - {name: usr-bin, mountPath: /usr/local/mount-from-host/bin, readOnly: true}
+      volumes:
+      - {name: var-lib-kubelet, hostPath: {path: /var/lib/kubelet}}
+      - {name: etc-systemd, hostPath: {path: /etc/systemd}}
+      - {name: lib-systemd, hostPath: {path: /lib/systemd}}
+      - {name: etc-kubernetes, hostPath: {path: /etc/kubernetes}}
+      - {name: usr-bin, hostPath: {path: /usr/bin}}</code></pre>
+
+    <pre><code>kubectl apply -f kube-bench-node.yaml
+kubectl wait --for=condition=complete job/kube-bench -n kube-bench --timeout=300s
+kubectl logs job/kube-bench -n kube-bench &gt; kube-bench-worker-1.txt
+kubectl delete namespace kube-bench      # do not leave a hostPID pod's namespace behind</code></pre>
+
+    <p>The report lists every check with its state, then the remediation for each FAIL and WARN, then a summary per target (abridged):</p>
+
+    <pre><code>kube-bench report for one worker node (output of kubectl logs, abridged):
+[INFO] 4 Worker Node Security Configuration
+[INFO] 4.1 Worker Node Configuration Files
+[PASS] 4.1.1 Ensure that the kubelet service file permissions are set to 600 or more restrictive (Automated)
+[FAIL] 4.1.9 If the kubelet config.yaml configuration file is being used validate permissions set to 600 or more restrictive (Automated)
+[INFO] 4.2 Kubelet
+[PASS] 4.2.1 Ensure that the --anonymous-auth argument is set to false (Automated)
+[WARN] 4.2.4 Verify that if defined, the --read-only-port argument is set to 0 (Manual)
+
+== Remediations node ==
+4.1.9 Run the following command (using the config file location identified in the Audit step)
+chmod 600 /var/lib/kubelet/config.yaml
+
+== Summary node ==
+(one line each with the number of checks that PASS, FAIL, WARN and are INFO)</code></pre>
+
+    <table>
+        <thead>
+            <tr>
+                <th>State</th>
+                <th>Meaning</th>
+                <th>What to do</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>PASS</td><td>The audit found the expected value</td><td>Nothing</td></tr>
+            <tr><td>FAIL</td><td>The audit ran and found a non-compliant value</td><td>Fix it, or record an exception with a reason</td></tr>
+            <tr><td>WARN</td><td>A Manual check, or the audit could not run</td><td>Review by hand; an "audit test did not run" line means kube-bench could not see the file or process</td></tr>
+            <tr><td>INFO</td><td>Headings and checks marked to skip</td><td>Nothing</td></tr>
+        </tbody>
+    </table>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Flag</th>
+                <th>Effect</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>--benchmark cis-2.0</code></td><td>Pick the benchmark profile instead of auto-detecting it (<code>--version 1.35</code> picks by Kubernetes version; do not set both)</td></tr>
+            <tr><td><code>run --targets node,policies</code></td><td>Run only these targets: <code>master</code> (kube-bench's name for the control-plane node checks), <code>etcd</code>, <code>controlplane</code>, <code>node</code>, <code>policies</code>, plus <code>managedservices</code> for EKS, GKE and AKS</td></tr>
+            <tr><td><code>--check 4.2.1,4.2.4</code> / <code>--skip 4.1,4.2.7</code></td><td>Run or skip single checks or whole groups</td></tr>
+            <tr><td><code>--json</code>, <code>--junit</code>, <code>--outputfile</code></td><td>Machine-readable output, optionally to a file</td></tr>
+            <tr><td><code>--exit-code 1</code></td><td>Exit with this code when any check FAILs (the default is 0)</td></tr>
+            <tr><td><code>--include-test-output</code></td><td>Print the audit's actual output under each FAIL</td></tr>
+        </tbody>
+    </table>
+
+    <p>With <code>--json</code> the report is one JSON line with <code>Controls[].tests[].results[]</code> (fields <code>test_number</code>, <code>test_desc</code>, <code>status</code>, <code>actual_value</code>, <code>remediation</code>) and <code>Totals</code>. In CI, boot a test node from each new node image, run the Job with <code>--json</code> pinned to it, and fail the pipeline on any FAIL that is not a documented exception:</p>
+
+    <pre><code>#!/usr/bin/env bash
+# Gate a node image on kube-bench. cis-exceptions.txt holds accepted check ids, one per line.
+set -euo pipefail
+# Fail closed: without the exceptions file, grep below would error and every FAIL would pass
+test -r cis-exceptions.txt || { echo "cis-exceptions.txt not found" &gt;&amp;2; exit 1; }
+# Remove the privileged namespace even when a step below fails
+trap 'kubectl delete namespace kube-bench --wait=false --ignore-not-found' EXIT
+kubectl apply -f kube-bench-node.yaml        # the Job above, with "--json" added to its command
+kubectl wait --for=condition=complete job/kube-bench -n kube-bench --timeout=300s
+kubectl logs job/kube-bench -n kube-bench &gt; kube-bench.log
+
+# Fail closed: a log with no JSON report (for example "--json" missing) is an error, not a pass
+jq -R -e 'fromjson? | .Controls' kube-bench.log &gt; /dev/null \
+  || { echo "no kube-bench JSON report in kube-bench.log" &gt;&amp;2; exit 1; }
+
+# fromjson? skips any non-JSON log line
+fails=$(jq -R -r 'fromjson? | .Controls[].tests[].results[] | select(.status == "FAIL") | .test_number' kube-bench.log \
+  | grep -v -x -F -f cis-exceptions.txt || true)
+if [ -n "$fails" ]; then
+  echo "New CIS FAILs:"; echo "$fails"
+  exit 1
+fi</code></pre>
+
+    <h3 id="cis-scanner-alternatives">Alternatives: Trivy and Kubescape</h3>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Tool</th>
+                <th>CIS command</th>
+                <th>Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Trivy 0.77</td>
+                <td><code>trivy k8s --compliance=k8s-cis-1.23 --report summary</code></td>
+                <td>Built-in specs: <code>k8s-cis-1.23</code>, <code>eks-cis-1.4</code>, <code>rke2-cis-1.24</code>, <code>k8s-nsa-1.0</code>, <code>k8s-pss-baseline-0.1</code>, <code>k8s-pss-restricted-0.1</code>. They encode older benchmark versions, and Trivy marks Kubernetes scanning experimental. <code>--report all</code> shows each failing resource.</td>
+            </tr>
+            <tr>
+                <td>Kubescape v4.0.23</td>
+                <td><code>kubescape scan framework &lt;framework&gt;</code></td>
+                <td>Run <code>kubescape list frameworks</code> for the names your install downloads. As of December 2026 its control library includes <code>cis-v1.12.0</code>, <code>cis-eks-t1.8.0</code>, <code>cis-aks-t1.8.0</code> and <code>cis-gke-v1.9.0</code>. <code>--compliance-threshold 80</code> fails a CI run below that score.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>Both scan from outside the nodes through the API, which suits policy checks. File permissions and kubelet flags need something on the node, which is why kube-bench is still the usual tool for sections 1, 2 and 4.</p>
+
+    <h3 id="cis-key-remediations">Key Remediations</h3>
+
+    <p>Most worker-node FAILs are fixed in the kubelet config file. The comments give the CIS 2.0 check numbers. The defaults quoted are those of the config file type in the KubeletConfiguration reference; distributions and command-line flags can differ, so set the values you rely on explicitly.</p>
+
+    <pre><code># /var/lib/kubelet/config.yaml (the kubeadm path; EKS node images use /etc/kubernetes/kubelet/)
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication:
+  anonymous:
+    enabled: false                 # 4.2.1  (default false)
+  webhook:
+    enabled: true                  # bearer tokens checked with the API server (default true)
+  x509:
+    clientCAFile: /etc/kubernetes/pki/ca.crt   # 4.2.3
+authorization:
+  mode: Webhook                    # 4.2.2  never AlwaysAllow (default Webhook)
+readOnlyPort: 0                    # 4.2.4  no unauthenticated port 10255 (default 0)
+makeIPTablesUtilChains: true       # 4.2.6
+rotateCertificates: true           # 4.2.10 client certificate rotation (default false)
+serverTLSBootstrap: true           # 4.2.11 serving cert from the API, not self-signed; its CSRs need approval
+tlsMinVersion: VersionTLS12
+tlsCipherSuites:                   # 4.2.12 (TLS 1.3 suites are not configurable)
+- TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+- TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+- TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+- TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+- TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+- TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+podPidsLimit: 4096                 # 4.2.13 a fork bomb in one pod cannot exhaust the node (default -1)
+seccompDefault: true               # 4.2.14 RuntimeDefault for pods that set no profile (default false)
+protectKernelDefaults: true        # older benchmarks; the kubelet refuses to start if kernel sysctls differ</code></pre>
+
+    <ul>
+        <li><strong><code>protectKernelDefaults</code></strong> makes the kubelet fail at start instead of changing kernel settings it disagrees with. Set the sysctls in the node image first, or the node never becomes Ready. CIS 2.0 no longer lists it (older versions did).</li>
+        <li><strong>4.2.5</strong> asks that <code>streamingConnectionIdleTimeout</code> is not 0. The KubeletConfiguration reference now marks that field deprecated with no effect, so record 4.2.5 as an exception rather than changing anything.</li>
+        <li><strong><code>serverTLSBootstrap</code></strong> creates CSRs for the kubelet's serving certificate that the built-in controllers do not approve. Approve them with a controller or by hand (<code>kubectl certificate approve</code>), or <code>kubectl logs</code> and <code>exec</code> to that node fail.</li>
+    </ul>
+
+    <p><strong>File ownership and permissions</strong> (kubeadm paths, run on each node):</p>
+
+    <pre><code># Worker nodes: 4.1.5/4.1.6 and 4.1.9/4.1.10
+chmod 600 /etc/kubernetes/kubelet.conf /var/lib/kubelet/config.yaml
+chown root:root /etc/kubernetes/kubelet.conf /var/lib/kubelet/config.yaml
+# Control plane: 1.1.1-1.1.8 static pod manifests, 1.1.13/1.1.14 admin.conf
+chmod 600 /etc/kubernetes/manifests/*.yaml /etc/kubernetes/admin.conf
+# 1.1.19-1.1.21 PKI: root-owned, certificates 644, private keys 600
+chown -R root:root /etc/kubernetes/pki
+find /etc/kubernetes/pki -name '*.crt' -exec chmod 644 {} +
+find /etc/kubernetes/pki -name '*.key' -exec chmod 600 {} +
+# 1.1.11 etcd data directory 700 (1.1.12 also wants etcd:etcd, which assumes an etcd user exists)
+chmod 700 /var/lib/etcd</code></pre>
+
+    <p><strong>API server</strong> flags live in <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code> on kubeadm:</p>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Setting</th>
+                <th>CIS 2.0</th>
+                <th>Why</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>--anonymous-auth=false</code>, or an <code>anonymous</code> block in the authentication config (below)</td><td>1.2.1 (Manual)</td><td>Unauthenticated requests become <code>system:anonymous</code>; one bad RBAC binding then exposes the API</td></tr>
+            <tr><td><code>--authorization-mode=Node,RBAC</code></td><td>1.2.6 to 1.2.8</td><td>Never <code>AlwaysAllow</code>; the Node authorizer limits each kubelet to its own pods' objects</td></tr>
+            <tr><td><code>--enable-admission-plugins=NodeRestriction</code>, without <code>AlwaysAdmit</code></td><td>1.2.14, 1.2.10</td><td>Stops a compromised kubelet from relabelling other nodes or editing their pods</td></tr>
+            <tr><td><code>--profiling=false</code> (also on controller manager and scheduler)</td><td>1.2.15, 1.3.2, 1.4.1</td><td>The profiling endpoint exposes program internals that help an attacker</td></tr>
+            <tr><td><code>--audit-log-path</code>, <code>-maxage=30</code>, <code>-maxbackup=10</code>, <code>-maxsize=100</code></td><td>1.2.16 to 1.2.19</td><td>The policy and flags are in <a href="#audit-logging-and-runtime-detection">Audit Logging</a></td></tr>
+            <tr><td><code>--encryption-provider-config</code></td><td>1.2.27, 1.2.28 (Manual)</td><td>Secrets in etcd are plain otherwise; see <a href="#secrets-encryption-at-rest">Secrets Encryption at Rest</a></td></tr>
+        </tbody>
+    </table>
+
+    <p>Health checks often need anonymous access. Instead of turning it on for the whole API, the authentication config file can allow it for named paths only (stable since 1.34; you then must not set <code>--anonymous-auth</code>). kube-bench's 1.2.1 audit looks only for the flag, so it reports this as a WARN to review:</p>
+
+    <pre><code># /etc/kubernetes/authn-config.yaml, passed with --authentication-config
+# (on kubeadm, also mount the file into the kube-apiserver static pod)
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+anonymous:
+  enabled: true
+  conditions:            # only these paths answer anonymous requests
+  - path: /livez
+  - path: /readyz
+  - path: /healthz</code></pre>
+
+    <p><strong>etcd</strong> (2.1 to 2.7): serve clients over TLS (<code>--cert-file</code>, <code>--key-file</code>) and require client certificates (<code>--client-cert-auth=true</code>); do the same between members (<code>--peer-cert-file</code>, <code>--peer-key-file</code>, <code>--peer-client-cert-auth=true</code>); never use the self-signed <code>--auto-tls</code> or <code>--peer-auto-tls</code>; and sign etcd certificates with a CA of its own, so a certificate from the cluster CA cannot read etcd. kubeadm sets all of these and creates <code>/etc/kubernetes/pki/etcd/ca.crt</code> for it.</p>
+
+    <h3 id="node-hardening">Node Hardening Beyond the Benchmark</h3>
+
+    <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">A minimal, immutable node OS</div>Bottlerocket, Talos Linux, Flatcar Container Linux and Container-Optimized OS ship little more than the kubelet and a container runtime, keep the system files read-only and update by swapping the whole OS image. There are fewer packages to patch and less for an attacker to use. Talos has no shell or SSH at all; it is managed through its API.</div></div>
+
+    <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">No SSH</div>Close port 22 and remove keys. For debugging use your cloud's session manager (AWS Systems Manager Session Manager on EC2) or a debug pod, which the API server logs in the audit log. Delete the debug pod afterwards: it runs with the node's privileges.</div></div>
+
+    <div class="cmd">kubectl debug node/worker-1 -it --image=busybox:1.38 --profile=sysadmin    # host filesystem at /host</div>
+
+    <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Replace nodes, do not patch them in place</div>Bake the kubelet config, file permissions and OS patches into a new node image, scan it, then roll it out by draining and replacing nodes. A hand-fixed node drifts back on the next replacement. See <a href="../kubernetes-advanced/cluster-lifecycle.html#draining-safely">Draining Nodes Safely</a>.</div></div>
+
+    <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">Kernel confinement for every pod</div><code>seccompDefault: true</code> in the kubelet gives every pod that sets no profile the runtime's <code>RuntimeDefault</code> seccomp profile. Keep AppArmor or SELinux enforcing on the host, and set profiles per pod in its <a href="#securitycontext">SecurityContext</a> (<code>appArmorProfile</code>, <code>seLinuxOptions</code>).</div></div>
+
+    <div class="point"><div class="point-num">5</div><div class="point-content"><div class="point-title">User namespaces</div><code>hostUsers: false</code> in the pod spec (GA in 1.36) maps the container's root to an unprivileged user on the host, so a container breakout does not land as host root. It needs a runtime and kernel that support it.</div></div>
+
+    <div class="point"><div class="point-num">6</div><div class="point-content"><div class="point-title">Protect the instance metadata service</div>On EC2 the metadata service hands out the node role's credentials. Require IMDSv2 (an AMI with <code>ImdsSupport: v2.0</code>, the account default per Region with <code>aws ec2 modify-instance-metadata-defaults --http-tokens required</code>, or <code>HttpTokensEnforced</code>; declarative policies in AWS Organizations can enforce it; defaults do not change existing instances, and new accounts are not IMDSv2-only by themselves). AMIs with <code>ImdsSupport: v2.0</code> launch with hop limit 2, which lets pods reach it; set the hop limit to 1 to keep pods out, and give pods their own credentials with EKS Pod Identity. See <a href="../infrastructure/aws-cloud.html#imdsv2-and-containers">IMDSv2 and Containers</a>.</div></div>
+
+    <div class="point"><div class="point-num">7</div><div class="point-content"><div class="point-title">The OS has its own CIS benchmark</div>The Kubernetes benchmark does not cover the host OS. CIS publishes benchmarks for node operating systems (Amazon Linux 2023, Ubuntu, Bottlerocket and others); scan the node image against the one for your OS as well.</div></div>
+
+    <h3 id="cis-program">Fitting It into a Security Program</h3>
+
+    <ol>
+        <li><strong>Scan in two places:</strong> every new node image in CI (the script above), and every cluster on a schedule, for example weekly, to catch drift and new workloads.</li>
+        <li><strong>A FAIL becomes a ticket with an owner:</strong> the node-image team for section 4, the platform team for policies, the application team for its own namespaces.</li>
+        <li><strong>Exceptions are written down:</strong> the check id, why it does not apply (a managed control plane, a deprecated field, a system DaemonSet that needs host access), who accepted it and when to review it. The CI gate reads the same list.</li>
+        <li><strong>Level 2 only where it does not break workloads:</strong> roll it out per node pool or namespace, with Pod Security <code>warn</code> and <code>audit</code> modes first.</li>
+        <li><strong>Pin the benchmark version</strong> in the scan, and change it on purpose, so a score change means the cluster changed.</li>
+    </ol>
+
+    <div class="card card-info">
+        <p><strong>CKS:</strong> the CNCF curriculum puts "Use CIS benchmark to review the security configuration of Kubernetes components (etcd, kubelet, kubedns, kubeapi)" under Cluster Setup (15% of the exam), next to "Protect node metadata and endpoints". System Hardening (10%) covers minimising the host OS footprint and kernel hardening tools such as AppArmor and seccomp. In the exam you typically read kube-bench output and fix the API server manifest or the kubelet config.</p>
+    </div>
+
+    <div class="card card-warning">
+        <p><strong>Pitfalls:</strong></p>
+        <ul>
+            <li><strong>Chasing 100%.</strong> Some checks do not fit your platform (an <code>etcd:etcd</code> owner on kubeadm, a deprecated kubelet field). A documented exception is a better outcome than a change that breaks the cluster.</li>
+            <li><strong>The wrong benchmark for a managed cluster.</strong> The generic profile on an EKS node checks files and flags laid out for kubeadm, and has no managed-service checks. Pass <code>--benchmark eks-1.8.0</code> (or the GKE or AKS profile).</li>
+            <li><strong>A privileged scanner left running.</strong> A forgotten kube-bench Job or debug pod keeps a hostPID, host-mounted pod and a <code>privileged</code> namespace in the cluster. Delete the namespace after collecting the report.</li>
+            <li><strong>Editing a static pod manifest without a backup.</strong> The kubelet restarts the API server from <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code> as soon as you save it; one bad flag and the API is down with no <code>kubectl</code> to fix it. Copy the file <em>outside</em> that directory first (the kubelet runs every manifest in it), then watch <code>crictl ps</code> and the kubelet log.</li>
+        </ul>
+    </div>
+
+    <!-- ============================================================ -->
     <!-- INTERVIEW Q&A -->
     <!-- ============================================================ -->
 
-    <h2 id="interview-q-a">6. Interview Q&A</h2>
+    <h2 id="interview-q-a">7. Interview Q&A</h2>
 
     <div class="qa">
         <div class="q">Q1: Explain RBAC with a concrete example. How would you give a developer read-only access to pods in a specific namespace?</div>
@@ -876,11 +1220,26 @@ rules:
         <div class="a"><p>(1) Enable encryption at rest in etcd, preferably KMS v2 envelope encryption (default on EKS 1.28+), and rewrite existing Secrets after enabling it. (2) Use external secret stores (AWS Secrets Manager, HashiCorp Vault) with External Secrets Operator or the Secrets Store CSI driver. (3) Restrict Secret access via RBAC -- most developers should not be able to read secrets directly; remember that anyone who can create pods in a namespace can mount its Secrets. (4) Mount Secrets as files rather than env vars (env vars leak into crash dumps, child processes and logs), and mark static ones <code>immutable: true</code>. Base64 is encoding, not encryption. (5) Never commit secrets to Git -- use Sealed Secrets, SOPS or external references. (6) Rotate secrets regularly and use short-lived credentials where possible. See <a href="../devops/secrets-management.html">Secrets Management</a>.</p></div>
     </div>
 
+    <div class="qa">
+        <div class="q">Q9: What is the CIS Kubernetes Benchmark, and how do you check a cluster against it?</div>
+        <div class="a"><p>A consensus checklist from the Center for Internet Security for control-plane files and flags, etcd, control-plane configuration, worker nodes and policies. Each recommendation is Level 1 (safe almost everywhere) or Level 2 (defence in depth, may break things), and Automated or Manual. You run <strong>kube-bench</strong> as a Job on each node type (hostPID plus read-only host mounts), pin the benchmark with <code>--benchmark</code>, fix FAILs in the node image or the static pod manifests, review WARNs (Manual checks) by hand, and record exceptions. Trivy and Kubescape cover the policy checks from the API.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q10: Which kubelet settings matter most for node security?</div>
+        <div class="a"><p><code>authentication.anonymous.enabled: false</code> and <code>authorization.mode: Webhook</code> (otherwise anyone who reaches port 10250 can exec into pods), <code>readOnlyPort: 0</code> (no unauthenticated read-only port), <code>rotateCertificates: true</code> and <code>serverTLSBootstrap: true</code> (short-lived, CA-signed certificates), <code>seccompDefault: true</code> (RuntimeDefault for every pod) and a <code>podPidsLimit</code>. Bake them into the node image's KubeletConfiguration and keep the file at 600, owned by root.</p></div>
+    </div>
+
+    <div class="qa">
+        <div class="q">Q11: On EKS, what in the CIS benchmark is your responsibility?</div>
+        <div class="a"><p>AWS runs the control plane and etcd, so you cannot inspect their files or flags; the CIS EKS benchmark leaves them out. You own the worker nodes (node image, kubelet config, IMDSv2 and its hop limit), the policies (RBAC, Pod Security, network policies, Secrets) and the managed-service settings (control-plane audit logging, a private endpoint, KMS for Secrets, registry scanning). Scan with <code>--benchmark eks-1.8.0</code>, not the generic profile.</p></div>
+    </div>
+
     <!-- ============================================================ -->
     <!-- SCENARIOS -->
     <!-- ============================================================ -->
 
-    <h2 id="scenarios">7. Scenarios</h2>
+    <h2 id="scenarios">8. Scenarios</h2>
 
     <h3 id="scenario-1-user-getting-forbidden-errors">Scenario 1: User Getting "Forbidden" Errors</h3>
 
@@ -1025,6 +1384,50 @@ spec:
       cpu: "100m"
       memory: "128Mi"
     type: Container</code></pre>
+
+    <h3 id="scenario-4-kube-bench-fails-on-eks-nodes">Scenario 4: kube-bench Reports 14 FAILs on New EKS Worker Nodes</h3>
+
+    <div class="card card-danger">
+        <p><strong>Problem:</strong> A new EKS 1.37 node image is ready to roll out. kube-bench on one of its nodes reports 14 FAILs, and the security team wants to know which are real before the rollout.</p>
+    </div>
+
+    <pre><code># Step 1: Check which benchmark ran. EKS node checks are numbered 3.x ("[INFO] 3 Worker Nodes");
+# 4.x node checks mean the generic kubeadm profile ran. kube-bench v0.17.0 auto-selects
+# eks-1.8.0 only for EKS 1.32-1.34 and falls back to the older eks-1.5.0 above that,
+# so pin it in the Job's command and run it again:
+#   command: ["kube-bench", "run", "--targets", "node,policies,managedservices",
+#             "--benchmark", "eks-1.8.0", "--json"]
+# The policies checks call kubectl from inside the pod, so the Job's ServiceAccount
+# needs read access (get, list) to pods, namespaces and RBAC objects.
+
+# Step 2: List the FAILs with what the audit actually saw
+kubectl logs job/kube-bench -n kube-bench \
+  | jq -R -r 'fromjson? | .Controls[].tests[].results[]
+      | select(.status == "FAIL") | "\(.test_number) \(.test_desc) [\(.actual_value)]"'
+
+# Step 3: Sort them into three groups
+# a) 3.x node checks (file permissions, kubelet settings): real, and owned by the node image.
+#    Fix them in the image build or the launch template's kubelet configuration, never by
+#    hand on running nodes.
+# b) 4.x policy checks are cluster-wide. 4.2.1 to 4.2.4 FAIL if ANY pod in the cluster is
+#    privileged or uses hostPID, hostIPC or hostNetwork. Node agents in kube-system such
+#    as aws-node and kube-proxy use hostNetwork, and kube-bench itself uses hostPID.
+#    Find out which namespaces are involved:
+kubectl get pods -A -o json | jq -r '.items[]
+  | select(.spec.hostNetwork == true or .spec.hostPID == true)
+  | .metadata.namespace' | sort | uniq -c
+#    System namespaces: a documented exception. Application namespaces: a real finding;
+#    enforce Pod Security there.
+kubectl label --overwrite ns team-alpha pod-security.kubernetes.io/enforce=restricted
+# c) A FAIL with an empty actual_value means the audit command printed nothing (a file
+#    at another path, a missing tool, or the Job's ServiceAccount cannot list the objects).
+#    Re-run that check with --include-test-output before you count it.
+
+# Step 4: Bake the node fixes into the next image, scan it in CI, then replace the nodes
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+#    Write every accepted check id, its reason and an owner into cis-exceptions.txt,
+#    and delete the kube-bench namespace when you are done.
+kubectl delete namespace kube-bench</code></pre>
 
 </div>
 

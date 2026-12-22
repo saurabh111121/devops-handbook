@@ -335,6 +335,8 @@ aws eks update-nodegroup-version --region "$REGION" --cluster-name "$CLUSTER" \
 
         <p>Every node upgrade or replacement ends in a <strong>drain</strong>: the node is cordoned (marked unschedulable) and its pods are evicted so their controllers recreate them elsewhere. Whether users notice depends on PodDisruptionBudgets, graceful shutdown, spread and spare capacity.</p>
 
+        <p>Before a replacement rollout, scan the new node image against the CIS Benchmark; see <a href="../kubernetes-core/security.html#cis-benchmark">CIS Benchmark and Node Hardening</a>.</p>
+
         <h3 id="eviction-vs-delete">Eviction vs delete</h3>
         <p><code>kubectl drain</code> uses the <strong>Eviction API</strong>: each eviction is a request the API server refuses (HTTP 429) if it would break a PodDisruptionBudget, and drain retries until the budget allows it or <code>--timeout</code> runs out. A plain <code>kubectl delete pod</code>, or <code>drain --disable-eviction</code>, ignores PDBs entirely. Both paths still give the pod its normal graceful termination. PDBs only protect against these <em>voluntary</em> disruptions; a node crash ignores them.</p>
         <div class="cmd">kubectl drain worker-3 --ignore-daemonsets --delete-emptydir-data --timeout=15m</div>

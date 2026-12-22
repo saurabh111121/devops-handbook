@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CI/CD &amp; GitOps - DevOps/SRE Reference</title>
-    <meta name="description" content="CI/CD and GitOps for 2026: GitHub Actions pipelines with SHA-pinned actions and OIDC, Argo CD, Flux, Helm 4, artifact policies and canary rollouts.">
+    <meta name="description" content="CI/CD and GitOps: GitHub Actions and GitLab CI with OIDC, security gates (SAST, DAST, IaC), Argo CD, Flux, Helm 4, artifact policies and canaries.">
     <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/cicd.html">
     <link rel="icon" href="../favicon.svg" type="image/svg+xml">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="DevOps Handbook">
     <meta property="og:title" content="CI/CD &amp; GitOps">
-    <meta property="og:description" content="CI/CD and GitOps for 2026: GitHub Actions pipelines with SHA-pinned actions and OIDC, Argo CD, Flux, Helm 4, artifact policies and canary rollouts.">
+    <meta property="og:description" content="CI/CD and GitOps: GitHub Actions and GitLab CI with OIDC, security gates (SAST, DAST, IaC), Argo CD, Flux, Helm 4, artifact policies and canaries.">
     <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/cicd.html">
     <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
@@ -27,7 +27,7 @@
 
         <h1>CI/CD & GitOps</h1>
         <p class="subtitle">Continuous Integration, Continuous Delivery, and GitOps workflows for modern software delivery</p>
-        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Argo CD 3.6 · Argo Rollouts 1.11 · Helm 4.3 · Flux 2.10 · GitHub Actions on node24 runners</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Argo CD 3.6 · Argo Rollouts 1.11 · Helm 4.3 · Flux 2.10 · GitHub Actions on node24 runners · GitLab 19.7</p>
 
         <!-- ============================================ -->
         <!-- 1. Pipeline Design -->
@@ -116,6 +116,8 @@ FAIL-FAST PRINCIPLE:
             <h3 id="what-is-gitops" class="heading-sm">What is GitOps?</h3>
             <p>GitOps is a paradigm where <strong>Git is the single source of truth</strong> for declarative infrastructure and applications. All changes are made through Git commits, and an operator ensures the live state matches the desired state in Git.</p>
         </div>
+
+        <p>Because every change is a reviewed commit, GitOps already gives you the peer review and audit trail that change management asks for; see <a href="sre.html#change-management">Change Management</a> on the SRE page.</p>
 
         <h3 id="push-vs-pull-model">Push vs Pull Model</h3>
 
@@ -456,7 +458,7 @@ env:
             </pre>
         </div>
 
-        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p><p>The <code>className: nginx</code> above and the Rollouts <code>trafficRouting.nginx</code> example in section 6 assume an NGINX-based Ingress controller. Argo Rollouts drives Gateway API routes through its Gateway API traffic-router plugin instead.</p></div>
+        <div class="card card-warning"><p><strong>Ingress NGINX is retired.</strong> The community controller (kubernetes/ingress-nginx) stopped receiving releases and security fixes in March 2026. For new clusters use a Gateway API implementation (Envoy Gateway, Istio, Cilium or NGINX Gateway Fabric). F5's NGINX Ingress Controller is a separate product that is still maintained.</p><p>The <code>className: nginx</code> above and the Rollouts <code>trafficRouting.nginx</code> example in section 8 assume an NGINX-based Ingress controller. Argo Rollouts drives Gateway API routes through its Gateway API traffic-router plugin instead.</p></div>
 
         <h3 id="template-syntax">Template Syntax</h3>
 
@@ -833,9 +835,315 @@ jobs:
         <p><strong>Reusable workflow vs composite action:</strong> use a reusable workflow to standardise a whole pipeline across many repositories (the platform team owns it, callers pass inputs); use a composite action to share a few steps inside jobs you still own.</p>
 
         <!-- ============================================ -->
-        <!-- 5. Artifact Management -->
+        <!-- 5. GitLab CI -->
         <!-- ============================================ -->
-        <h2 id="artifact-management">5. Artifact Management</h2>
+        <h2 id="gitlab-ci">5. GitLab CI</h2>
+
+        <p>GitLab CI/CD is built into GitLab: one <code>.gitlab-ci.yml</code> at the root of the project (plus the files it includes) defines the pipeline, and GitLab Runner executes the jobs. The ideas match GitHub Actions closely, but several defaults differ, and most GitLab incidents come from those differences. For the platform-level comparison with Jenkins and a migration checklist, see <a href="jenkins.html#jenkins-vs-actions-gitlab">Jenkins vs GitHub Actions vs GitLab CI</a>. Examples assume GitLab 19.7 (released December 2026).</p>
+
+        <h3 id="gitlab-concepts-vs-actions">Concept map: GitHub Actions to GitLab CI</h3>
+
+        <table>
+            <thead>
+                <tr><th>GitHub Actions</th><th>GitLab CI</th><th>What differs</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Workflow files in <code>.github/workflows/</code>, each with its own <code>on:</code></td><td>One <strong>pipeline</strong> per event, built from <code>.gitlab-ci.yml</code> and its <code>include:</code> files; child pipelines with <code>trigger: include:</code></td><td>GitLab merges everything into one pipeline; GitHub starts every workflow whose trigger matches</td></tr>
+                <tr><td>Job with <code>steps:</code></td><td><strong>Job</strong> with a <code>script:</code> list; <strong>stages</strong> group jobs and run in order</td><td>No steps or marketplace actions inside a job: a job is a container image plus shell commands</td></tr>
+                <tr><td><code>on:</code> triggers and job-level <code>if:</code></td><td><code>workflow:rules</code> (is a pipeline created at all?) and job <code>rules:</code> with <code>if:</code>, <code>changes:</code>, <code>when:</code></td><td>Rules are evaluated in order; the first match wins</td></tr>
+                <tr><td><code>needs:</code></td><td><code>needs:</code> (a DAG: a job starts as soon as the listed jobs finish, ignoring stage order); <code>needs: []</code> starts at once</td><td>A job with <code>needs</code> downloads artifacts only from the jobs it lists</td></tr>
+                <tr><td><code>runs-on:</code> with runner labels</td><td><strong>Runner</strong> chosen by <code>tags:</code>; GitLab-hosted or self-managed GitLab Runner</td><td>Untagged jobs go to any runner that accepts untagged jobs</td></tr>
+                <tr><td><code>actions/upload-artifact</code>, <code>download-artifact</code></td><td><code>artifacts:</code> (passed to later jobs automatically); <code>artifacts:reports:</code> for JUnit, coverage and security reports</td><td>Built in, no extra step</td></tr>
+                <tr><td><code>actions/cache</code></td><td><code>cache:</code> with <code>key: files: [package-lock.json]</code></td><td>Cache is best-effort; never pass build output through it</td></tr>
+                <tr><td><code>environment:</code> with required reviewers</td><td><code>environment:</code> with <code>name</code>, <code>url</code>, <code>deployment_tier</code>; protected environments and deployment approvals</td><td>Protected environments and approvals need Premium or Ultimate</td></tr>
+                <tr><td>Branch protection, rulesets, environment secrets</td><td>Protected branches and tags; <strong>protected</strong> CI/CD variables reach only pipelines on protected refs</td><td>Protection is set on each variable (and can be scoped to an environment)</td></tr>
+                <tr><td>Secrets and variables</td><td>CI/CD variables: <strong>masked</strong> (value hidden in job logs; at least 8 characters, one line), masked and hidden, protected, environment-scoped, file type</td><td>Masking hides log output; it does not stop a job script from reading or sending the value</td></tr>
+                <tr><td><code>concurrency:</code> group</td><td><code>resource_group:</code> (one job at a time per group, across pipelines)</td><td>Applies to jobs, not whole pipelines</td></tr>
+                <tr><td><code>cancel-in-progress: true</code></td><td><code>workflow:auto_cancel:on_new_commit</code> plus <code>interruptible: true</code> on jobs that are safe to cancel</td><td><code>interruptible</code> defaults to <code>false</code></td></tr>
+                <tr><td>Reusable workflows, composite actions, marketplace actions</td><td><code>include:</code> (<code>local</code>, <code>project</code>, <code>remote</code>, <code>template</code>) and <strong>CI/CD components</strong> from the CI/CD Catalog</td><td>Components take typed <code>spec: inputs:</code> and are versioned with releases</td></tr>
+                <tr><td><code>permissions: id-token: write</code> plus <code>configure-aws-credentials</code></td><td><code>id_tokens:</code> with an <code>aud</code>, then the AWS CLI's web identity support</td><td>No action needed; the token arrives as a variable</td></tr>
+            </tbody>
+        </table>
+
+        <h3 id="gitlab-ci-pipeline-example">A complete pipeline: build, test, scan, deploy</h3>
+
+        <p>This pipeline builds a static web app, tests it, scans dependencies and infrastructure code, deploys to staging automatically and to production by hand. Every part answers a specific failure: <code>workflow:rules</code> stop the second pipeline per push, <code>resource_group</code> stops overlapping deploys, <code>interruptible: false</code> stops a new push from cancelling a deploy halfway, and the AWS credentials come from an ID token instead of stored keys.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.gitlab-ci.yml</span>
+                <span class="tag tag-orange">GitLab CI</span>
+            </div>
+<pre>
+workflow:
+  rules:
+    # A push to a branch that has an open merge request: run ONLY the MR pipeline
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH &amp;&amp; $CI_OPEN_MERGE_REQUESTS
+      when: never
+    # Every other branch push (including the default branch) gets a branch pipeline
+    - if: $CI_COMMIT_BRANCH
+  auto_cancel:
+    on_new_commit: interruptible   # a newer push cancels older pipelines' interruptible jobs
+
+stages: [build, test, scan, deploy]
+
+default:
+  interruptible: true              # safe to cancel; the deploy jobs override this
+
+variables:
+  AWS_DEFAULT_REGION: eu-west-1
+
+.node:
+  image: node:26.15.1-alpine
+  cache:
+    key:
+      files:
+        - package-lock.json        # a new cache only when the lock file changes
+    paths:
+      - .npm/
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+build:
+  extends: .node
+  stage: build
+  script:
+    - npm run build
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 7 days
+
+unit-test:
+  extends: .node
+  stage: test
+  needs: []                        # needs no artifacts: starts at once, beside build
+  script:
+    - npm test                     # the test script writes reports/junit.xml
+  artifacts:
+    reports:
+      junit: reports/junit.xml     # uploaded even when tests fail; shown in the MR
+
+dependency-scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]               # the image's entrypoint is trivy; GitLab needs a shell
+  needs: []
+  script:
+    - trivy fs --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed .
+
+iac-scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:                     # in an MR: only when infrastructure code changed
+        - infra/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH   # always on the default branch
+  script:
+    - trivy config --exit-code 1 --severity CRITICAL,HIGH infra/
+
+.deploy:
+  stage: deploy
+  image:
+    name: amazon/aws-cli:2.44.5
+    entrypoint: [""]
+  interruptible: false             # never cancel a deploy halfway
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com       # must match the audience of the IAM OIDC provider
+  variables:
+    AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/web-identity-token
+    AWS_ROLE_SESSION_NAME: gitlab-$CI_PROJECT_ID-$CI_PIPELINE_ID
+  before_script:
+    # With AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE set, the CLI calls
+    # AssumeRoleWithWebIdentity itself: no access keys are stored anywhere
+    - printf '%s' "$AWS_ID_TOKEN" &gt; "$AWS_WEB_IDENTITY_TOKEN_FILE"
+    - aws sts get-caller-identity
+
+deploy-staging:
+  extends: .deploy
+  needs: [build, unit-test, dependency-scan, iac-scan]
+  variables:
+    AWS_ROLE_ARN: arn:aws:iam::111122223333:role/gitlab-deploy-staging
+  script:
+    - aws s3 sync dist/ s3://example-app-staging/ --delete
+  environment:
+    name: staging
+    url: https://staging.example.com
+    deployment_tier: staging
+  resource_group: staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy-production:
+  extends: .deploy
+  needs: [build, deploy-staging]
+  variables:
+    AWS_ROLE_ARN: arn:aws:iam::444455556666:role/gitlab-deploy-production
+  script:
+    - aws s3 sync dist/ s3://example-app-production/ --delete
+  environment:
+    name: production
+    url: https://www.example.com
+    deployment_tier: production
+  resource_group: production       # one production deploy at a time, across pipelines
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual                 # inside rules, allow_failure defaults to false:
+                                   # the pipeline shows "blocked" until someone runs it
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Workflow rules:</strong> without them, a job whose rules match both push and merge request events runs twice for every push to an MR branch: once in a branch pipeline, once in a merge request pipeline. The three rules above are GitLab's documented pattern: MR pipelines when an MR is open, branch pipelines otherwise.</li>
+            <li><strong><code>changes:</code></strong> in a merge request pipeline compares with the MR's target branch. In a branch pipeline it compares with the previous push, and it is always true for the first push of a new branch and for scheduled pipelines, which is why <code>iac-scan</code> uses it only in MR pipelines and always runs on the default branch.</li>
+            <li><strong><code>needs</code> and missing jobs:</strong> <code>deploy-staging</code> needs <code>iac-scan</code>, which exists on the default branch because of its second rule. If a needed job can be excluded by its rules, GitLab refuses to create the pipeline ("<code>... does not exist in the pipeline</code>") unless you write <code>needs: [{job: iac-scan, optional: true}]</code>.</li>
+            <li><strong>Artifacts vs cache:</strong> <code>dist/</code> travels as an artifact (guaranteed for the jobs that need it); <code>.npm/</code> is a cache (a speed-up that may be missing). Reports under <code>artifacts:reports</code> are uploaded whatever the job's result.</li>
+        </ul>
+
+        <h3 id="gitlab-oidc-aws">OIDC sign-in to AWS without stored keys</h3>
+
+        <p>GitLab signs an ID token (a JWT) for each job that declares <code>id_tokens:</code>, with the <code>aud</code> (audience) you choose. AWS STS accepts it if an IAM OIDC identity provider for your GitLab instance exists and the role's trust policy matches the token's claims. The token is valid for the job's timeout (5 minutes if none is set). The old <code>CI_JOB_JWT</code> and <code>CI_JOB_JWT_V2</code> variables are deprecated: use <code>id_tokens</code>.</p>
+
+        <ol>
+            <li><strong>Create the identity provider once per AWS account</strong>, with the issuer URL <code>https://gitlab.com</code> (or your instance URL, which must be reachable from the internet) and the audience your jobs request. The thumbprint is optional: IAM verifies the certificate through its own trusted root CAs.</li>
+        </ol>
+        <div class="cmd">aws iam create-open-id-connect-provider --url https://gitlab.com --client-id-list sts.amazonaws.com</div>
+        <ol start="2">
+            <li><strong>Create one role per environment</strong> with a trust policy that pins the project, ref type and branch. The <code>sub</code> claim defaults to <code>project_path:{group}/{project}:ref_type:{type}:ref:{branch_name}</code>.</li>
+        </ol>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">trust-policy-gitlab-deploy-production.json</span>
+                <span class="tag tag-green">AWS IAM</span>
+            </div>
+<pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::444455556666:oidc-provider/gitlab.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "gitlab.com:aud": "sts.amazonaws.com",
+          "gitlab.com:sub": "project_path:example-group/example-app:ref_type:branch:ref:main",
+          "gitlab.com:project_id": "12345678"
+        }
+      }
+    }
+  ]
+}
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Why <code>project_id</code> as well as <code>sub</code>:</strong> <code>sub</code> is built from paths, and a path can be renamed and later reused by someone else. The numeric project ID never changes, so the policy keeps matching the right project. Since June 2026 GitLab refuses to issue ID tokens for some reused paths (the error "ID token issuance is disabled"); the fix GitLab documents is to put an ID component first in the <code>sub</code> claim, set per project with the projects API (<code>ci_id_token_sub_claim_components</code>, for example <code>["project_id", "ref_type", "ref"]</code>, giving <code>project_id:&lt;id&gt;:ref_type:&lt;type&gt;:ref:&lt;ref&gt;</code>). If you change the components, change the <code>gitlab.com:sub</code> value to match.</li>
+            <li><strong>Which claims AWS can check:</strong> for the <code>gitlab.com</code> provider, AWS supports <code>aud</code>, <code>sub</code>, <code>namespace_id</code>, <code>project_id</code>, <code>user_id</code>, <code>user_login</code>, <code>user_email</code>, <code>user_access_level</code>, <code>ref_protected</code>, <code>pipeline_source</code> and <code>runner_environment</code> as condition keys. For GitLab Self-Managed and Dedicated, only <code>sub</code> and <code>aud</code> work, so scope those policies with <code>sub</code>.</li>
+            <li><strong>The pipeline above</strong> writes the token to a file and sets <code>AWS_ROLE_ARN</code> and <code>AWS_WEB_IDENTITY_TOKEN_FILE</code>; the AWS CLI and SDKs then call <code>AssumeRoleWithWebIdentity</code> and refresh credentials themselves. GitLab's guide does the same explicitly with <code>aws sts assume-role-with-web-identity --role-arn ... --web-identity-token "$GITLAB_OIDC_TOKEN"</code> and exports the three returned values. Remove any old <code>AWS_ACCESS_KEY_ID</code> variables: environment keys take precedence over web identity in the CLI's credential chain.</li>
+            <li><strong>A feature branch cannot deploy to production</strong>, because its token's <code>sub</code> ends in <code>ref:feature-x</code> and the production role trusts only <code>ref:main</code>. In a merge request pipeline, <code>ref</code> is the source branch and <code>project_id</code> is the source project, so an MR from a fork carries the fork's project ID and path and cannot match. Compare the GitHub version in <a href="supply-chain-security.html#oidc-federation-no-long-lived-cloud-keys">Supply-Chain Security</a>.</li>
+        </ul>
+
+        <h3 id="gitlab-protected-environments">Protected environments and deployment approvals</h3>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>Premium and Ultimate</h4>
+                <ul>
+                    <li><strong>Protected environments</strong> (Settings &gt; CI/CD &gt; Protected environments) restrict who may run deploy jobs for an environment such as <code>production</code>, by role, group or user, whatever their access to the code.</li>
+                    <li><strong>Deployment approvals</strong> add required approvers for a protected environment. The job waits for approval. Approving does not start it: someone with deploy access then runs it.</li>
+                    <li>Both features need the Premium or Ultimate tier.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>On the Free tier</h4>
+                <ul>
+                    <li>Protect the default branch so only maintainers merge, and make the production variables <strong>protected</strong> so only pipelines on protected refs see them.</li>
+                    <li>Use <code>when: manual</code> for production and restrict the production IAM role to <code>ref:main</code>, as above.</li>
+                    <li>This stops other branches from deploying, but anyone who can run the manual job on <code>main</code> can deploy.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="gitlab-ci-components">CI/CD components and the CI/CD Catalog</h3>
+
+        <p>A CI/CD component is a reusable piece of pipeline configuration with typed inputs, kept in its own project under <code>templates/</code> and published to the CI/CD Catalog (once the project is set as a catalog project) by creating a release with a semantic version tag. Components, inputs and the CI/CD Catalog became generally available in GitLab 17.0 and work on every tier. They play the role reusable workflows and actions play on GitHub.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">templates/trivy-fs.yml (in the project example-group/ci-components)</span>
+                <span class="tag tag-orange">GitLab CI</span>
+            </div>
+<pre>
+spec:
+  inputs:
+    stage:
+      default: test
+    severity:
+      default: CRITICAL,HIGH
+    trivy_version:
+      default: "0.77.0"
+---
+trivy-fs:
+  stage: $[[ inputs.stage ]]
+  image:
+    name: aquasec/trivy:$[[ inputs.trivy_version ]]
+    entrypoint: [""]
+  script:
+    - trivy fs --exit-code 1 --severity "$[[ inputs.severity ]]" --ignore-unfixed .
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.gitlab-ci.yml (caller)</span>
+                <span class="tag tag-orange">GitLab CI</span>
+            </div>
+<pre>
+include:
+  - component: $CI_SERVER_FQDN/example-group/ci-components/trivy-fs@1.2.0
+    inputs:
+      stage: scan
+</pre>
+        </div>
+
+        <p>The part after <code>@</code> can be a commit SHA, a tag, a branch, <code>~latest</code> or a partial version such as <code>1</code> or <code>1.2</code> (the newest matching release). Pin a full version for components you own, and a commit SHA for components from other groups, for the same reason Actions are pinned (<a href="#pin-actions-to-a-commit-sha-not-a-tag-or-branch">Pin Actions to a commit SHA</a>): a tag can be moved.</p>
+
+        <h3 id="gitlab-runners">Runners in brief</h3>
+
+        <ul>
+            <li><strong>GitLab-hosted runners</strong> (GitLab.com and GitLab Dedicated) are operated by GitLab; on GitLab.com they consume compute minutes. GitLab Self-Managed has no hosted runners: you run your own.</li>
+            <li><strong>Self-managed GitLab Runner</strong> is an agent you install on a VM or in Kubernetes; its executor decides where jobs run (shell, Docker, Kubernetes and others). Use self-managed runners for private network access, special hardware or cost control.</li>
+            <li><strong>Kubernetes executor:</strong> the runner creates one pod per job, with a <code>build</code> container (your <code>image:</code>), a <code>helper</code> container that clones the repository and moves cache and artifacts, and one container per service. Install it with the GitLab Runner Helm chart.</li>
+            <li><strong>Runner authentication tokens</strong> (prefix <code>glrt-</code>) are the current way to register: create the runner in the UI or API, then run <code>gitlab-runner register --token glrt-...</code> (in Kubernetes, store it in the secret key <code>runner-token</code>). The old runner registration tokens are legacy: since GitLab 17.0 administrators and group owners can turn them off, after which old-style registration fails with <code>410 Gone</code>.</li>
+            <li><strong>Protected runners</strong> only run jobs on protected branches and tags. Give deploy jobs protected runners, so a merge request from an untrusted branch never shares a machine with production credentials.</li>
+        </ul>
+
+        <div class="card card-warning">
+            <h3 id="gitlab-ci-pitfalls" class="heading-sm">GitLab CI pitfalls</h3>
+            <ul>
+                <li><strong>Duplicate pipelines:</strong> without <code>workflow:rules</code>, a job whose rules match both push and merge request events runs in two pipelines per push. Add the three workflow rules above.</li>
+                <li><strong>Legacy <code>only</code>/<code>except</code>:</strong> these keywords are deprecated in favour of <code>rules</code>. Jobs without <code>rules</code> behave as <code>except: merge_requests</code>, so mixing old and new jobs gives a branch pipeline with some jobs and an MR pipeline with the others. Convert all jobs.</li>
+                <li><strong>Protected variables and fork merge requests:</strong> an MR from a fork runs in the fork, with the fork's variables and runners, and cannot see your protected variables or protected runners. A parent-project member can run the pipeline in the parent project instead, but then the fork's code runs with the parent's variables: review the changes first.</li>
+                <li><strong><code>needs</code> and artifacts:</strong> a job with <code>needs</code> downloads artifacts only from the jobs it lists (<code>needs: []</code> downloads none), and needing a job that rules can exclude breaks pipeline creation unless it is <code>optional: true</code>. Artifacts also expire (<code>expire_in</code>), so re-running a deploy weeks later can fail.</li>
+                <li><strong>Concurrent deploys without a resource group:</strong> two pipelines deploy at once and the slower, older one finishes last, rolling production back. <code>resource_group</code> serialises them (Scenario 4).</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 6. Artifact Management -->
+        <!-- ============================================ -->
+        <h2 id="artifact-management">6. Artifact Management</h2>
 
         <div class="grid-2">
             <div class="card card-info">
@@ -870,6 +1178,7 @@ jobs:
                 <li><strong>Registry:</strong> Continuous scanning of stored images</li>
                 <li><strong>Runtime:</strong> Falco, Sysdig for runtime behavior</li>
             </ul>
+            <p>See also: <a href="#security-gates">Security Gates in CI</a> for SAST, DAST and IaC scanning, and for which findings should block a merge.</p>
         </div>
 
         <div class="card">
@@ -920,9 +1229,280 @@ jobs:
         </div>
 
         <!-- ============================================ -->
-        <!-- 6. Deployment Strategies in CI/CD -->
+        <!-- 7. Security Gates in CI -->
         <!-- ============================================ -->
-        <h2 id="deployment-strategies-in-ci-cd">6. Deployment Strategies in CI/CD</h2>
+        <h2 id="security-gates">7. Security Gates in CI</h2>
+
+        <p>A security gate is a pipeline check that can stop a merge. Scanners are cheap to add; the hard part is deciding which findings block, which only warn, and how someone gets an exception at 2 a.m. without switching the scanner off. A gate that blocks too much gets bypassed; a gate that only warns gets ignored.</p>
+
+        <h3 id="scanner-types">Scanner types: what each finds and misses</h3>
+
+        <table>
+            <thead>
+                <tr><th>Type</th><th>Typical tools</th><th>Finds</th><th>Misses</th><th>When it runs</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><strong>SAST</strong> (static analysis of your code)</td><td>Semgrep (pattern rules, fast), CodeQL (data-flow queries)</td><td>Injection, unsafe APIs, untrusted input reaching a dangerous call</td><td>Runtime configuration, authorization and business logic, flaws in dependencies; produces false positives</td><td>Every pull request (new findings only), main, nightly</td></tr>
+                <tr><td><strong>Dependency scanning / SCA</strong></td><td>Dependabot or Renovate (update PRs), <code>dependency-review-action</code> (PR gate), OSV-Scanner, Trivy filesystem mode (<code>trivy fs</code>)</td><td>Known CVEs in packages declared in manifests and lock files; licences of new packages</td><td>Unknown (zero-day) flaws, code copied in without a manifest; most tools do not check whether the vulnerable function is reachable</td><td>Pull request (packages it adds), main, and nightly: new CVEs appear for packages nobody changed</td></tr>
+                <tr><td><strong>Secret scanning</strong></td><td>Gitleaks (the job in <a href="#github-actions">section 4</a>), GitHub secret scanning and push protection (<a href="secrets-management.html#scanning">Secrets Management</a>)</td><td>Keys and tokens in code and Git history</td><td>Secrets in build logs, images or chat; encoded or split values</td><td>Before the push (push protection), every pull request, full history on main</td></tr>
+                <tr><td><strong>IaC scanning</strong></td><td>Trivy config mode (<code>trivy config</code>; tfsec is now part of Trivy), Checkov, KICS</td><td>Public storage, <code>0.0.0.0/0</code> ingress, missing encryption, privileged pods</td><td>Values only known at apply time, drift in the live account</td><td>Pull requests that touch infrastructure code, main</td></tr>
+                <tr><td><strong>Container images</strong></td><td>Trivy, Grype (see <a href="#vulnerability-scanning">Vulnerability Scanning</a>)</td><td>CVEs in OS packages and libraries inside the image</td><td>Your own code's flaws; images already running in clusters unless the registry rescans</td><td>After the image build, and continuously in the registry</td></tr>
+                <tr><td><strong>DAST</strong> (testing the running app)</td><td>ZAP: baseline scan (spider plus passive checks, no attacks) or full scan (active attacks)</td><td>Missing security headers, insecure cookies, exposed errors; the full scan also finds injection and XSS at runtime</td><td>Pages the spider never reaches, pages behind login unless configured, logic flaws</td><td>Baseline on each pull request against its preview environment; full scan nightly against staging. <strong>Never against production.</strong></td></tr>
+                <tr><td><strong>Licence checks</strong></td><td><code>dependency-review-action</code> (<code>allow-licenses</code>), Trivy (<code>--scanners license</code>)</td><td>New dependencies under licences your policy does not allow</td><td>Licences of copied code; the legal judgement itself</td><td>Pull request</td></tr>
+            </tbody>
+        </table>
+
+        <p>ZAP (formerly OWASP ZAP) has been "ZAP by Checkmarx" since September 2024 and remains open source under the Apache 2.0 licence, at <a href="https://www.zaproxy.org/">zaproxy.org</a>. Its Docker images are <code>zaproxy/zap-stable</code> on Docker Hub and <code>ghcr.io/zaproxy/zaproxy</code>. Version 2.17.1 is current as of December 2026.</p>
+
+        <h3 id="merge-blocking-policy">Which findings block a merge</h3>
+
+        <table>
+            <thead>
+                <tr><th>Finding</th><th>On the pull request</th><th>Why</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>New critical or high finding that has a fix (SAST, dependency, image)</td><td><span class="tag tag-red">Block</span></td><td>The author can fix it now, in the change that introduced it</td></tr>
+                <tr><td>Any verified secret</td><td><span class="tag tag-red">Block</span>, and rotate it</td><td>Once pushed it is exposed: deleting the line does not help</td></tr>
+                <tr><td>IaC that opens admin ports (SSH 22, RDP 3389) to <code>0.0.0.0/0</code> or makes storage public</td><td><span class="tag tag-red">Block</span></td><td>One apply exposes the service to the whole internet; an exception needs a named owner</td></tr>
+                <tr><td>DAST baseline rules you marked as FAIL</td><td><span class="tag tag-red">Block</span></td><td>Only rules you chose, so the gate stays predictable</td></tr>
+                <tr><td>New medium or low finding</td><td><span class="tag tag-yellow">Warn</span> (annotation)</td><td>Visible to the reviewer without stopping delivery</td></tr>
+                <tr><td>Finding with no fix available</td><td><span class="tag tag-yellow">Warn</span>, track with an expiry</td><td>Blocking cannot make a fix appear; re-check when one ships</td></tr>
+                <tr><td>Pre-existing findings on main</td><td><span class="tag tag-green">Never block</span>: baseline and track</td><td>Blocking on history stalls every team on day one; burn it down with SLAs</td></tr>
+            </tbody>
+        </table>
+
+        <ul>
+            <li><strong>Diff-aware scanning:</strong> gate on what the pull request adds. GitHub code scanning annotates a PR only with new alerts on the lines it changes; <code>dependency-review-action</code> looks only at dependencies the PR adds or changes; Semgrep has <code>--baseline-commit</code>. Full scans of main still run, to feed the backlog.</li>
+            <li><strong>SARIF upload:</strong> SARIF is the standard JSON format for static-analysis results. Uploading it to GitHub code scanning (<code>github/codeql-action/upload-sarif</code>) gives one alert list for every tool, de-duplicated across runs by fingerprints, with dismiss, comment and assign. Give each tool its own <code>category</code>, or uploads overwrite each other. Code scanning is free for public repositories; private ones need GitHub Code Security.</li>
+            <li><strong>Make it block:</strong> a branch ruleset with <em>Require code scanning results</em> lists the tools and thresholds (for example <em>Security alerts: High or higher</em>, <em>Alerts: Errors</em>). Mark the other gate jobs (dependency review, ZAP baseline) as required status checks.</li>
+            <li><strong>Time budget:</strong> keep pull-request checks within about 10 minutes (set <code>timeout-minutes</code>), or people stop waiting for them. Move slow work (the ZAP full scan, full-history secret scans) to a nightly run.</li>
+        </ul>
+
+        <h3 id="exceptions-and-slas">Exceptions and fix SLAs</h3>
+
+        <p>Every exception records an <strong>owner</strong>, a <strong>reason</strong> and an <strong>expiry date</strong>, in the repository where review sees it. Without an expiry, "temporary" exceptions become permanent.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.trivyignore</span>
+                <span class="tag tag-blue">Trivy</span>
+            </div>
+<pre>
+# Owner: @payments-team. Reason: no fixed version upstream; the vulnerable
+# parser is not reachable from our code. Ticket: SEC-412.
+CVE-2026-12345 exp:2027-01-31
+
+# Owner: @platform. Reason: base image runs as root until the migration
+# in PLAT-88 ships.
+AVD-DS-0002 exp:2027-02-28
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Trivy:</strong> after the <code>exp:</code> date the ignore line stops applying and the finding comes back by itself. (The CVE ID above is a placeholder.) The structured <code>.trivyignore.yaml</code> format with <code>expired_at</code> and <code>statement</code> fields is experimental and needs <code>--ignorefile</code>.</li>
+            <li><strong>Semgrep:</strong> <code>// nosemgrep: rule-id</code> on the finding's line or the line before. Always name the rule ID (a bare <code>nosemgrep</code> silences every rule on that line) and put owner, reason and ticket in a comment beside it. Semgrep has no expiry field, so track the date in the ticket.</li>
+            <li><strong>Checkov:</strong> a comment inside the resource, <code>#checkov:skip=CKV_AWS_20:Public website bucket by design, owner web-team, review 2027-03-31</code>. The reason after the second colon is optional to Checkov; make it mandatory in review.</li>
+            <li><strong>Code scanning alerts:</strong> dismiss as false positive or won't fix with a comment; the comment stays on the alert's timeline for audits.</li>
+        </ul>
+
+        <p>Fix SLAs set how long a finding on main may stay open. An example policy: critical 7 days, high 30 days, medium 90 days, low at the next planned upgrade. Measure findings past their SLA per team, and treat an expired exception like a new finding.</p>
+
+        <h3 id="security-gates-workflow">A complete security workflow (GitHub Actions)</h3>
+
+        <p>CodeQL, Semgrep and a Trivy IaC scan upload SARIF and let the code scanning ruleset decide what blocks; dependency review and the ZAP baseline fail their own jobs. The workflow starts with no token permissions, and only the three jobs that upload SARIF get <code>security-events: write</code>.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.github/workflows/security.yaml</span>
+                <span class="tag tag-blue">GitHub Actions</span>
+            </div>
+<pre>
+name: security-gates
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]          # keeps main's alerts current
+  schedule:
+    - cron: '17 2 * * *'      # nightly: full DAST, and rescans that pick up new rules
+
+permissions: {}               # no token scopes unless a job asks for them
+
+jobs:
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write  # upload results to code scanning
+      actions: read           # needed only in private repositories
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: codeql
+
+  semgrep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep:1.190.0   # official image, pinned version
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Semgrep scan (registry rules, no Semgrep account needed)
+        run: semgrep scan --config p/ci --metrics=off --sarif-output=semgrep.sarif
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always()
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  trivy-iac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Trivy IaC scan (Terraform, Kubernetes manifests, Dockerfiles)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0      # pin the Trivy binary too
+          scan-type: config
+          scan-ref: .
+          format: sarif
+          output: trivy-iac.sarif
+          exit-code: '0'        # the code scanning ruleset decides what blocks
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always()
+        with:
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high            # only dependencies this PR adds or changes
+          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC
+
+  zap-baseline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # The preview deploy (another workflow) serves each PR here. Never production.
+      TARGET_URL: https://pr-${{ github.event.pull_request.number }}.preview.example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ZAP baseline (spider plus passive checks, no attacks)
+        run: |
+          mkdir -p zap
+          cp .zap/rules.tsv zap/     # rule ID, then FAIL, WARN, INFO or IGNORE
+          chmod 0777 zap             # the image runs as user zap, not the runner's user
+          docker run --rm -v "${PWD}/zap:/zap/wrk/:rw" zaproxy/zap-stable:2.17.1 \
+            zap-baseline.py -t "${TARGET_URL}" -c rules.tsv -m 2 -I \
+            -r zap-baseline.html -J zap-baseline.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-baseline
+          path: zap/
+
+  zap-full:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: ZAP full scan against staging (active attacks)
+        run: |
+          mkdir -p zap && chmod 0777 zap
+          docker run --rm -v "${PWD}/zap:/zap/wrk/:rw" zaproxy/zap-stable:2.17.1 \
+            zap-full-scan.py -t https://staging.example.com \
+            -r zap-full.html -J zap-full.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-full
+          path: zap/
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Semgrep</strong> runs inside its official image, as a job container. <code>p/ci</code> is a registry ruleset; <code>--metrics=off</code> stops usage metrics being sent. With a Semgrep AppSec Platform token, <code>semgrep ci</code> adds diff-aware scanning and central triage. Harden-Runner is left out of this job because it does not support job containers.</li>
+            <li><strong>ZAP</strong> writes HTML and JSON reports, not SARIF, so its results go to a workflow artifact. Exit codes: 0 means no issues, 1 means at least one FAIL rule, 2 means warnings only (ignored here by <code>-I</code>), 3 means another failure, such as an unreachable target. Keep most rules at WARN and set only the few you want to block to FAIL.</li>
+            <li><strong>Fork pull requests</strong> get a read-only token on the <code>pull_request</code> event, and that is the point: this workflow never needs secrets or write access to scan untrusted code.</li>
+        </ul>
+
+        <h3 id="gitlab-security-templates">The GitLab equivalent</h3>
+
+        <p>GitLab ships the scanners as CI templates (and as CI/CD components). Basic SAST and secret detection run on every tier and produce downloadable JSON reports; new findings in the merge request, the vulnerability report and blocking approval policies need Ultimate. Dependency scanning (the SBOM-based <code>v2</code> template) and DAST are Ultimate only.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">.gitlab-ci.yml (security excerpt)</span>
+                <span class="tag tag-orange">GitLab CI</span>
+            </div>
+<pre>
+include:
+  - template: Jobs/SAST.gitlab-ci.yml                    # Free and up
+  - template: Jobs/Secret-Detection.gitlab-ci.yml        # Free and up
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml  # Ultimate
+  - template: Security/DAST.gitlab-ci.yml                # Ultimate
+
+stages: [build, test, deploy, dast]   # SAST needs a test stage; DAST runs after deploy
+
+dast:
+  variables:
+    DAST_TARGET_URL: https://staging.example.com   # a review app or staging, never production
+</pre>
+        </div>
+
+        <p>On Ultimate, a <strong>merge request approval policy</strong> with a <code>scan_finding</code> rule requires approval when scans find, for example, newly detected critical or high vulnerabilities, and blocks the merge until it is given; pre-existing findings can be left out through the policy's vulnerability states. On Free and Premium, make a scanner job fail instead (for example <code>trivy fs --exit-code 1</code>, as in <a href="#gitlab-ci-pipeline-example">the pipeline above</a>) and turn on <em>Pipelines must succeed</em> for merge requests.</p>
+
+        <div class="card card-warning">
+            <h3 id="security-gates-pitfalls" class="heading-sm">Security gate pitfalls</h3>
+            <ul>
+                <li><strong>Warn-only scanners get ignored.</strong> A scanner nobody is required to act on becomes noise within weeks. Block on a small, high-confidence set and warn on the rest.</li>
+                <li><strong>Blocking on every historical finding stalls teams.</strong> Turning on a gate in a repository with, say, 2,000 old findings stops every merge. Baseline main, gate only new findings, and work the backlog with SLAs.</li>
+                <li><strong>DAST against production.</strong> A full scan submits attack payloads to every form it finds: it can create junk records, send emails and trip alarms. Scan a preview or staging environment with test data.</li>
+                <li><strong>Write-scoped tokens given to scanners.</strong> Scanners parse untrusted code and download rules and databases. Give them <code>contents: read</code>, add <code>security-events: write</code> only to jobs that upload, and never pass deploy credentials to a scan job.</li>
+                <li><strong><code>pull_request_target</code> with untrusted code.</strong> Running a scanner on a fork's code under <code>pull_request_target</code> gives that code your secrets and a write token. Scan forks on <code>pull_request</code> (see <a href="#github-actions-security">GitHub Actions Security</a> and <a href="supply-chain-security.html#pull-request-target-and-script-injection">Supply-Chain Security</a>).</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 8. Deployment Strategies in CI/CD -->
+        <!-- ============================================ -->
+        <h2 id="deployment-strategies-in-ci-cd">8. Deployment Strategies in CI/CD</h2>
 
         <h3 id="canary-with-argocd-rollouts">Canary with ArgoCD Rollouts</h3>
 
@@ -1087,9 +1667,9 @@ spec:
         </div>
 
         <!-- ============================================ -->
-        <!-- 7. Interview Q&A -->
+        <!-- 9. Interview Q&A -->
         <!-- ============================================ -->
-        <h2 id="interview-q-a">7. Interview Q&A</h2>
+        <h2 id="interview-q-a">9. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: How would you design a CI/CD pipeline for a microservices architecture?</div>
@@ -1131,10 +1711,30 @@ spec:
             <div class="a"><p>Identify where time is spent: (1) Build speed - use multi-stage Docker builds, layer caching, BuildKit. (2) Test speed - parallelize tests, use test splitting, skip unchanged service tests. (3) Queue time - add more runners, use self-hosted runners with auto-scaling. (4) Deploy speed - use parallel deployments for independent services. (5) Approval bottlenecks - auto-approve for staging, require approval only for production. Metrics to track: DORA's five metrics (as of December 2026): change lead time, deployment frequency and failed deployment recovery time (throughput), plus change fail rate and deployment rework rate (instability).</p></div>
         </div>
 
+        <div class="qa">
+            <div class="q">Q9: Every push to a GitLab merge request branch runs two pipelines. Why, and how do you fix it?</div>
+            <div class="a"><p>GitLab can create a <strong>branch pipeline</strong> (for the push) and a <strong>merge request pipeline</strong> (for the MR) from the same push. Jobs whose <code>rules</code> match both events appear in both, which doubles runner use and can deploy twice. Fix it once at the top with <code>workflow:rules</code>: create an MR pipeline when <code>$CI_PIPELINE_SOURCE == "merge_request_event"</code>, skip the branch pipeline with <code>when: never</code> when <code>$CI_COMMIT_BRANCH &amp;&amp; $CI_OPEN_MERGE_REQUESTS</code>, and otherwise create a branch pipeline. Also replace legacy <code>only</code>/<code>except</code> jobs, which never run in MR pipelines (<a href="#gitlab-ci-pipeline-example">example</a>).</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: How does a GitLab job get AWS credentials without stored keys, and what stops a feature branch from deploying to production?</div>
+            <div class="a"><p>The job declares <code>id_tokens:</code> with <code>aud: sts.amazonaws.com</code>; GitLab signs a short-lived JWT, and the AWS CLI exchanges it through <code>AssumeRoleWithWebIdentity</code> (set <code>AWS_ROLE_ARN</code> and <code>AWS_WEB_IDENTITY_TOKEN_FILE</code>). AWS trusts GitLab through an IAM OIDC provider for <code>https://gitlab.com</code>. The production role's trust policy requires <code>gitlab.com:sub</code> to equal <code>project_path:group/app:ref_type:branch:ref:main</code> and pins the numeric <code>gitlab.com:project_id</code>, so a token from any other branch, project or fork is refused by AWS itself, whatever the YAML says. Add protected environments (Premium) to control who may run the job.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: Which security findings should block a merge, and which should only warn?</div>
+            <div class="a"><p>Block on a small, high-confidence set that the author can act on now: <strong>new</strong> critical or high findings that have a fix, any verified secret, and IaC that opens admin ports to <code>0.0.0.0/0</code> or makes storage public. Warn on medium and low findings and on findings with no fix. Never block on pre-existing findings: baseline them and burn them down with fix SLAs, or turning the gate on stops every team. Make scans diff-aware, send results as SARIF to one triage place, and give every exception an owner, a reason and an expiry date (<a href="#merge-blocking-policy">policy table</a>).</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: What do SAST, SCA and DAST each miss, and where in the pipeline does each run?</div>
+            <div class="a"><p><strong>SAST</strong> reads your source without running it: it finds injection and unsafe calls but misses runtime configuration and business-logic flaws, so it runs on every pull request. <strong>SCA</strong> matches your lock files against known CVEs: it misses zero-days and code copied in without a manifest, and it needs a nightly run as well, because new CVEs appear for packages nobody changed. <strong>DAST</strong> attacks the running app: it finds header, cookie and injection problems as deployed, but only on pages its spider reaches. Run the passive baseline on each PR's preview environment and the active full scan nightly against staging, never production.</p></div>
+        </div>
+
         <!-- ============================================ -->
-        <!-- 8. Scenarios -->
+        <!-- 10. Scenarios -->
         <!-- ============================================ -->
-        <h2 id="scenarios">8. Scenarios</h2>
+        <h2 id="scenarios">10. Scenarios</h2>
 
         <div class="card card-warning">
             <h3 id="scenario-1-pipeline-failing-on-security-scan" class="heading-sm">Scenario 1: Pipeline Failing on Security Scan</h3>
@@ -1175,6 +1775,36 @@ spec:
                 <li>If the change was needed: update Git repo with the new replica count, commit, push. ArgoCD syncs and shows "Synced + Healthy".</li>
             </ol>
             <p><strong>Prevention:</strong> Enable selfHeal, restrict kubectl access with RBAC, train team on GitOps workflow (all changes through Git PRs).</p>
+        </div>
+
+        <div class="card card-warning">
+            <h3 id="scenario-4-production-deploys-overlap-on-gitlab" class="heading-sm">Scenario 4: Production Deploys Overlap and One Rolls Back the Other (GitLab)</h3>
+            <p><strong>Situation:</strong> Two merges land on <code>main</code> 3 minutes apart. Both pipelines run <code>deploy-production</code>. The older pipeline's deploy is slower, finishes last, and production ends up on the older build. Every push to an MR branch also shows two pipelines.</p>
+            <p><strong>Investigation and fix:</strong></p>
+            <ol>
+                <li>Open <strong>Operate &gt; Environments &gt; production</strong>: the deployment list shows both deployments with their commits and finish times, which confirms the overlap.</li>
+                <li>Add <code>resource_group: production</code> to the deploy job so only one runs at a time across all pipelines, and set <code>interruptible: false</code> so a newer push never cancels a deploy halfway.</li>
+                <li>The default process mode, <code>unordered</code>, does not guarantee order among waiting jobs. Set it to <code>oldest_first</code> (pipeline order) through the API:</li>
+            </ol>
+            <div class="cmd">curl --request PUT --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" --data "process_mode=oldest_first" "https://gitlab.com/api/v4/projects/${PROJECT_ID}/resource_groups/production"</div>
+            <ol start="4">
+                <li>Turn on <strong>Prevent outdated deployment jobs</strong> (Settings &gt; CI/CD &gt; General pipelines), so a deploy job from an older pipeline cannot run after a newer one has deployed.</li>
+                <li>For the double pipelines, add the three <code>workflow:rules</code> from the <a href="#gitlab-ci-pipeline-example">example pipeline</a>, then push once and check that the MR shows a single merge request pipeline.</li>
+            </ol>
+            <p><strong>Prevention:</strong> Put <code>resource_group</code> and <code>interruptible: false</code> into the shared deploy component, so every project gets them by default.</p>
+        </div>
+
+        <div class="card card-warning">
+            <h3 id="scenario-5-sast-gate-blocks-a-hotfix" class="heading-sm">Scenario 5: The SAST Gate Blocks a 2 a.m. Hotfix on a Likely False Positive</h3>
+            <p><strong>Situation:</strong> Production is down. The one-line hotfix PR is blocked by the code scanning ruleset: Semgrep reports a new high-severity finding on the changed line. The on-call engineer believes it is a false positive (the input is a fixed allowlist).</p>
+            <p><strong>The exception path:</strong></p>
+            <ol>
+                <li>Read the finding in the PR annotation: the rule ID, the flagged line and why the rule fired. Confirm the finding is new in this PR and not a scanner outage.</li>
+                <li>If it is a false positive, a second engineer (the incident commander or the security on-call) agrees. Either dismiss the alert in code scanning as a false positive with a comment (owner, reason, ticket), or add <code>// nosemgrep: &lt;rule-id&gt;</code> on that line with the same details in a comment. Both leave a record that review and audits can find.</li>
+                <li>If it might be real but the outage costs more, merge through a named bypass actor on the ruleset (for example the incident commander), open a ticket with a 7-day expiry and link it in the incident timeline. Do not disable the ruleset, the job or the scanner.</li>
+                <li>The next working day, security reviews the exception: fix the code, tune or report the rule, or confirm the dismissal. Delete <code>nosemgrep</code> comments that are no longer needed.</li>
+            </ol>
+            <p><strong>Prevention:</strong> Agree the exception path (who approves, how it is recorded, when it expires) before the first incident, and track how often each rule causes dismissals: a rule that is usually wrong should warn, not block.</p>
         </div>
 
     </div>

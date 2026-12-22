@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coding &amp; Sizing Rounds - DevOps/SRE Reference</title>
+    <meta name="description" content="Practice for SRE coding and sizing rounds: timed Python problems with tested solutions, back-of-the-envelope method, latency numbers and worked estimates.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/coding-sizing.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Coding &amp; Sizing Rounds">
+    <meta property="og:description" content="Practice for SRE coding and sizing rounds: timed Python problems with tested solutions, back-of-the-envelope method, latency numbers and worked estimates.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/coding-sizing.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Coding &amp; Sizing</span></nav>
+
+        <h1>Coding &amp; Sizing Rounds</h1>
+        <p class="subtitle">Timed practice for the practical coding round (log parsing, rate limiting, retries, parallel checks) and the back-of-the-envelope sizing question, with tested Python solutions and checked numbers.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Python 3.11+ (standard library only)</p>
+
+        <!-- ============================================ -->
+        <!-- 1. What the two rounds test -->
+        <!-- ============================================ -->
+        <h2 id="what-the-rounds-test">1. What the Two Rounds Test</h2>
+
+        <p>Most SRE and DevOps interview loops include two rounds that this handbook's <a href="interview-prep.html">Interview Preparation</a> page does not drill: a <strong>practical coding round</strong> and a <strong>sizing question</strong> (also called a back-of-the-envelope or capacity estimate). They are often a part of a longer round rather than a round of their own, and formats differ between companies and teams, so ask your recruiter what to expect. This page describes common shapes, not any company's process.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="coding-round-format" class="heading-sm">The coding round</h3>
+                <ul>
+                    <li><strong>Length:</strong> usually 45 to 60 minutes, with 30 to 40 minutes of actual coding for one main problem and a follow-up.</li>
+                    <li><strong>Problems:</strong> practical rather than puzzle-like: parse a log, write a rate limiter, retry a flaky call, check many hosts at once, order a deployment, detect an error spike.</li>
+                    <li><strong>Setting:</strong> a shared editor (sometimes without running code), a local IDE over screen share, or a take-home exercise.</li>
+                    <li><strong>Language:</strong> usually your choice. Python is the common pick for SRE work because the standard library covers parsing, concurrency and data structures; Go is the other frequent choice. Pick the one you write fastest without looking things up.</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h3 id="sizing-round-format" class="heading-sm">The sizing question</h3>
+                <ul>
+                    <li><strong>Length:</strong> 10 to 20 minutes, often inside a system design round (see <a href="interview-prep.html#system-design-questions">System Design Questions</a>).</li>
+                    <li><strong>Prompt:</strong> "How many servers for 50,000 requests a second?", "How much disk for a year of logs?", "What does the CDN bill look like?"</li>
+                    <li><strong>Tools:</strong> a whiteboard or a shared document. A calculator is sometimes allowed; round numbers so you rarely need one.</li>
+                    <li><strong>Goal:</strong> an answer within a factor of 2 to 3, reached by stated assumptions, with the assumption that matters most named.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="what-interviewers-score">What interviewers score</h3>
+
+        <table>
+            <tr><th>Signal</th><th>What a strong answer shows</th><th>What loses points</th></tr>
+            <tr><td>Correctness</td><td>Works on the examples you agreed, including the awkward ones</td><td>Code that only works on the happy path</td></tr>
+            <tr><td>Edge cases</td><td>Empty input, one item, malformed lines, duplicates, ties, timeouts, a failure halfway</td><td>Discovering them only when the interviewer asks</td></tr>
+            <tr><td>Readable code</td><td>Small named functions, clear variable names, no clever one-liners that need explaining</td><td>One 80-line function; single-letter names</td></tr>
+            <tr><td>Tests</td><td>A few asserts you write without being asked, including one edge case</td><td>"I would test it" with nothing written</td></tr>
+            <tr><td>Communication</td><td>Thinking aloud, checking assumptions, saying what you will do next</td><td>Long silences, then a finished answer the interviewer cannot follow</td></tr>
+            <tr><td>Trade-offs</td><td>Complexity stated, memory considered, what changes at 100x scale</td><td>One solution presented as the only one</td></tr>
+            <tr><td>Sizing judgment</td><td>Assumptions written down, units checked, peak vs average, headroom, a sanity check</td><td>False precision ("we need 83.7 servers") or no stated assumptions</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 2. A method for the coding round -->
+        <!-- ============================================ -->
+        <h2 id="coding-method">2. A Method for the Coding Round</h2>
+
+        <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">Clarify (2 to 4 minutes)</div>Restate the problem in one sentence. Ask about input size (fits in memory or must stream?), input format and how bad lines should be handled, output format, and whether this is a script or a library. Write the answers as a comment at the top of the file.</div></div>
+        <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">Agree on examples</div>Write two or three concrete inputs and the outputs you expect, one of them an edge case. They become your tests later, and they catch misunderstandings before you have written code.</div></div>
+        <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Plan aloud</div>Describe the approach and its complexity before typing: "one pass with a Counter, then a heap for the top N: O(n) time, memory proportional to distinct IPs". The interviewer can redirect you now, when it is cheap.</div></div>
+        <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">Write small functions</div>Parse, aggregate and report in separate functions. A function that takes an iterable of lines instead of a file name can be tested with a list, and works on a 50 GB file.</div></div>
+        <div class="point"><div class="point-num">5</div><div class="point-content"><div class="point-title">Test the edge cases</div>Run your examples. Then empty input, one item, malformed input, ties, and the failure paths (timeouts, exceptions). Make time and randomness injectable (pass <code>clock</code>, <code>sleep</code> and <code>rng</code> in) so tests are fast and deterministic.</div></div>
+        <div class="point"><div class="point-num">6</div><div class="point-content"><div class="point-title">State the complexity and the limits</div>Time and memory, what breaks first at 100x the input, and what you would change for production (logging, metrics, configuration, retries).</div></div>
+        <div class="point"><div class="point-num">7</div><div class="point-content"><div class="point-title">When you are stuck</div>Say so and narrow the problem: solve a smaller version (one host, no concurrency, no malformed lines), write the brute-force version and name its cost, or ask for a hint. Interviewers usually prefer a hint taken at minute 15 to silence until minute 30.</div></div>
+
+        <h3 id="standard-library-toolkit">The standard-library toolkit</h3>
+
+        <p>Every problem on this page uses only the Python standard library, which is what most interviews allow. These are the modules SRE problems keep needing (see <a href="../application/scripting.html#python-for-devops">Python for DevOps</a> for longer scripts with boto3 and the Kubernetes client):</p>
+
+        <table>
+            <tr><th>Tool</th><th>Use it for</th></tr>
+            <tr><td><code>collections.Counter</code></td><td>Counting (requests per IP); <code>most_common(n)</code> returns the top n</td></tr>
+            <tr><td><code>collections.defaultdict</code></td><td>Grouping (latencies per path) without checking whether a key exists</td></tr>
+            <tr><td><code>collections.deque</code></td><td>Sliding windows: O(1) <code>append</code> and <code>popleft</code></td></tr>
+            <tr><td><code>heapq</code></td><td>Top-k with <code>nlargest</code>/<code>nsmallest</code>, priority queues, merging sorted streams (a min-heap)</td></tr>
+            <tr><td><code>bisect</code></td><td>Binary search in a sorted list: find the bucket or interval a value falls in</td></tr>
+            <tr><td><code>itertools</code></td><td><code>groupby</code> on sorted data, <code>islice</code> to take the first n, <code>batched</code> (3.12+) or <code>islice</code> for chunks</td></tr>
+            <tr><td><code>re</code></td><td>Parsing log lines; compile once, use named groups</td></tr>
+            <tr><td><code>json</code>, <code>csv</code></td><td>Structured input and output; <code>json.loads</code> per line for JSON-lines logs</td></tr>
+            <tr><td><code>datetime</code>, <code>time.monotonic</code></td><td>Timestamps and time zones (<code>datetime</code>); measuring elapsed time and deadlines (<code>monotonic</code>, which never goes backwards)</td></tr>
+            <tr><td><code>concurrent.futures</code></td><td><code>ThreadPoolExecutor</code> for parallel blocking I/O with a bounded number of workers</td></tr>
+            <tr><td><code>asyncio</code></td><td>Thousands of concurrent network calls in one thread; <code>Semaphore</code>, <code>timeout</code> (3.11+), <code>TaskGroup</code> (3.11+)</td></tr>
+            <tr><td><code>subprocess.run</code></td><td>Running commands: pass a list, <code>check=True</code>, <code>timeout=</code> (see <a href="../application/scripting.html#running-commands-safely-subprocess-and-logging">Running Commands Safely</a>)</td></tr>
+            <tr><td><code>pathlib</code>, <code>os.scandir</code></td><td>Walking directories; <code>scandir</code> entries carry type information so you avoid extra <code>stat</code> calls</td></tr>
+            <tr><td><code>graphlib.TopologicalSorter</code></td><td>Dependency order and cycle detection (3.9+)</td></tr>
+        </table>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#9201;</span><span class="title">Scenario: stuck at minute 15 of a rate-limiter problem</span></div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> the prompt is "limit each client to 100 requests a minute". You started with a dictionary of counters per minute and are now unsure how to handle a burst that straddles two minutes.</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>Say it: "A fixed window lets a client send 100 requests at 0:59 and 100 more at 1:00. I see two fixes: a sliding log of timestamps, or a token bucket. Do you care about exact limits or bounded memory?"</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span>The interviewer says memory matters for a million clients. Choose the token bucket: two numbers per client instead of up to 100 timestamps.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span>Write the single-client class first with an injected clock (section 3, problem B), test the burst and the refill, then wrap it in a dictionary keyed by client.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span><span>Finish by naming what you did not build: eviction of idle clients, and sharing limits across instances.</span></div>
+                <p><strong>Lesson:</strong> naming the problem and offering two options turns a stall into a design discussion, which is part of what is being scored.</p>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 3. Practice problems -->
+        <!-- ============================================ -->
+        <h2 id="practice-problems">3. Practice Problems</h2>
+
+        <p>Seven problems, in the shape an interviewer gives them. Set a timer for the time box, write your own solution, then compare. Each solution and its test were run on Python 3.11 and 3.12; the tests use fakes and need no network. To run one, paste the solution and then its test into one file.</p>
+
+        <!-- Problem A -->
+        <h3 id="problem-log-parsing">Problem A: Summarise an access log</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Here is an nginx access log in combined format with the request time in seconds added at the end. Print the top 10 client IPs, the number of 5xx responses per path, and the p95 latency per path. The file can be 50 GB."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>25 minutes (15 for the top IPs alone)</td></tr>
+            <tr><th>Clarify</th><td>Exact line format, and whether the query string is part of the path. What to do with malformed lines (skip and count them). Which percentile method. Output format. Does it fit in memory? (Here: stream lines; keep only aggregates.)</td></tr>
+            <tr><th>Hint</th><td>One pass with <code>Counter</code> and <code>defaultdict(list)</code>; a compiled regex with named groups; <code>most_common(10)</code> for the top N.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">logsummary.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import math
+import re
+import sys
+from collections import Counter, defaultdict
+
+# Combined log format with $request_time (seconds) appended, for example:
+# 203.0.113.7 - - [22/Dec/2026:10:15:32 +0000] "GET /api/orders?id=7 HTTP/1.1" 200 512 "-" "curl/8.5" 0.123
+LINE = re.compile(
+    r'(?P&lt;ip&gt;\S+) \S+ \S+ \[[^\]]+\] '
+    r'"(?P&lt;method&gt;[A-Z]+) (?P&lt;path&gt;\S+) [^"]*" '
+    r'(?P&lt;status&gt;\d{3}) \S+ "[^"]*" "[^"]*" (?P&lt;rt&gt;\d+(?:\.\d+)?)$'
+)
+
+
+def percentile(values, p):
+    """Nearest-rank percentile: the smallest value with at least p% of values at or below it."""
+    if not values:
+        raise ValueError("percentile of an empty list")
+    ordered = sorted(values)
+    rank = math.ceil(p * len(ordered) / 100)   # p is an int such as 95
+    return ordered[max(rank, 1) - 1]
+
+
+def summarize(lines, top_n=10, p=95):
+    ips = Counter()
+    errors_5xx = Counter()
+    latency = defaultdict(list)
+    malformed = 0
+    for line in lines:                         # one line at a time: works on a 50 GB file
+        m = LINE.match(line.rstrip("\n"))
+        if not m:
+            malformed += 1
+            continue
+        path = m["path"].split("?", 1)[0]       # /api/orders?id=7 -&gt; /api/orders
+        ips[m["ip"]] += 1
+        if m["status"].startswith("5"):
+            errors_5xx[path] += 1
+        latency[path].append(float(m["rt"]))
+    return {
+        "top_ips": ips.most_common(top_n),
+        "errors_5xx": dict(errors_5xx),
+        f"p{p}": {path: percentile(v, p) for path, v in latency.items()},
+        "malformed": malformed,
+    }
+
+
+def main(argv):
+    with open(argv[1], encoding="utf-8", errors="replace") as f:
+        report = summarize(f)
+    for ip, n in report["top_ips"]:
+        print(f"{n:8d}  {ip}")
+    for path, n in sorted(report["errors_5xx"].items(), key=lambda kv: -kv[1]):
+        print(f"5xx {n:6d}  {path}")
+    for path, v in sorted(report["p95"].items()):
+        print(f"p95 {v:7.3f}s  {path}")
+    print(f"malformed lines: {report['malformed']}", file=sys.stderr)
+
+
+if __name__ == "__main__" and len(sys.argv) &gt; 1:
+    main(sys.argv)
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for logsummary.py (paste below the solution)</span><span class="tag tag-green">Test</span></div>
+<pre>
+import io
+
+SAMPLE = "\n".join(
+    [f'10.0.0.{i % 3} - - [22/Dec/2026:10:00:{i:02d} +0000] "GET /api/orders?id={i} HTTP/1.1" '
+     f'{503 if i % 10 == 0 else 200} 512 "-" "curl/8.5" {i / 10:.1f}' for i in range(1, 21)]
+    + ['10.0.0.9 - - [22/Dec/2026:10:01:00 +0000] "POST /login HTTP/1.1" 500 0 "-" "x" 0.050',
+       'garbage line',
+       '10.0.0.1 - - [22/Dec/2026:10:01:01 +0000] "-" 400 0 "-" "-" 0.000']
+) + "\n"
+
+r = summarize(io.StringIO(SAMPLE), top_n=2)
+assert r["top_ips"] == [("10.0.0.1", 7), ("10.0.0.2", 7)], r["top_ips"]
+assert r["errors_5xx"] == {"/api/orders": 2, "/login": 1}
+assert r["p95"]["/api/orders"] == 1.9      # 20 values 0.1..2.0: rank ceil(19.0) = 19
+assert r["p95"]["/login"] == 0.05
+assert r["malformed"] == 2
+assert percentile([5], 95) == 5 and percentile([1, 2, 3, 4], 50) == 2
+print("log parser: all tests passed")
+</pre>
+        </div>
+
+        <p>The top-IPs part as a shell one-liner, which is often the expected first answer (see <a href="../application/scripting.html#awk-field-processing">awk (Field Processing)</a> for more awk patterns):</p>
+        <div class="cmd">awk '{print $1}' access.log | sort | uniq -c | sort -rn | head -10</div>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Complexity and edge cases</h4>
+                <ul>
+                    <li>Time O(n) over lines, plus O(m log m) per path to sort latencies for the percentile.</li>
+                    <li>Memory: one counter per distinct IP and every latency per path. That is the weak point at 50 GB.</li>
+                    <li>Percentile method: <strong>nearest rank</strong> (the smallest value with at least 95% of values at or below it). Say which method you use; <code>statistics.quantiles</code> interpolates and gives a slightly different number.</li>
+                    <li>Malformed lines, lines with <code>"-"</code> as the request, IPv6 addresses (<code>\S+</code> handles them), invalid UTF-8 (<code>errors="replace"</code>), query strings stripped.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Likely follow-ups</h4>
+                <ul>
+                    <li><strong>Too many latencies to keep:</strong> count latencies rounded to 1 ms in a <code>Counter</code> per path (memory bounded by distinct values), or use fixed histogram buckets as Prometheus does and accept bucket-level precision.</li>
+                    <li><strong>Several files or hosts:</strong> merge Counters with <code>+=</code>; never average per-host p95s, merge the raw counts or histograms.</li>
+                    <li><strong>Log rotation and gzip:</strong> <code>gzip.open(path, "rt")</code> streams a compressed file.</li>
+                    <li><strong>Live tail:</strong> follow the file and report per minute: see problem G.</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Problem B -->
+        <h3 id="problem-rate-limiter">Problem B: A token-bucket rate limiter</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Write a rate limiter that allows bursts of up to 10 requests and 5 requests a second sustained. Many threads call it. Then make a variant that allows at most N requests in any rolling window."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>20 minutes for the bucket, 10 more for the sliding window</td></tr>
+            <tr><th>Clarify</th><td>Per client or global? Reject or wait when empty? Can a request cost more than one token? Single process or many?</td></tr>
+            <tr><th>Hint</th><td>Do not run a timer thread to add tokens. Store the token count and the time of the last refill; on each call add <code>elapsed x rate</code>, capped at the capacity. Use <code>time.monotonic</code>, not <code>time.time</code>, which can jump when the system clock is set.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">token_bucket.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import threading
+import time
+
+
+class TokenBucket:
+    """Allow bursts up to `capacity`, then a sustained `rate` requests per second."""
+
+    def __init__(self, rate, capacity, clock=time.monotonic):
+        if rate &lt;= 0 or capacity &lt;= 0:
+            raise ValueError("rate and capacity must be positive")
+        self.rate = float(rate)
+        self.capacity = float(capacity)
+        self._clock = clock                  # injectable: tests pass a fake clock
+        self._tokens = float(capacity)       # start full
+        self._last = clock()
+        self._lock = threading.Lock()
+
+    def _refill(self):
+        now = self._clock()
+        elapsed = max(0.0, now - self._last)  # monotonic, but never trust a fake clock blindly
+        self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
+        self._last = now
+
+    def allow(self, cost=1.0):
+        """Take `cost` tokens if available. Never blocks."""
+        with self._lock:                      # refill + check + take must be one atomic step
+            self._refill()
+            if self._tokens &gt;= cost:
+                self._tokens -= cost
+                return True
+            return False
+
+    def wait_time(self, cost=1.0):
+        """Seconds until `cost` tokens will be available (0.0 if now)."""
+        if cost &gt; self.capacity:
+            raise ValueError("cost larger than capacity can never be served")
+        with self._lock:
+            self._refill()
+            return max(0.0, (cost - self._tokens) / self.rate)
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">sliding_window.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import threading
+import time
+from collections import deque
+
+
+class SlidingWindowLimiter:
+    """At most `limit` requests in any `window` seconds (a sliding log of timestamps)."""
+
+    def __init__(self, limit, window, clock=time.monotonic):
+        self.limit = limit
+        self.window = window
+        self._clock = clock
+        self._hits = deque()                  # timestamps of accepted requests, oldest first
+        self._lock = threading.Lock()
+
+    def allow(self):
+        with self._lock:
+            now = self._clock()
+            while self._hits and self._hits[0] &lt;= now - self.window:
+                self._hits.popleft()          # drop hits that left the window
+            if len(self._hits) &lt; self.limit:
+                self._hits.append(now)
+                return True
+            return False
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for both limiters (paste below both solutions)</span><span class="tag tag-green">Test</span></div>
+<pre>
+import threading
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+clock = FakeClock()
+tb = TokenBucket(rate=5, capacity=10, clock=clock)
+assert sum(tb.allow() for _ in range(15)) == 10        # the burst is the capacity
+clock.now += 1.0                                         # 1 s refills 5 tokens
+assert sum(tb.allow() for _ in range(15)) == 5
+assert tb.wait_time() == 0.2                             # next token in 1/5 s
+clock.now += 100                                         # refill is capped at capacity
+assert sum(tb.allow() for _ in range(15)) == 10
+
+# Thread safety: 8 threads x 500 calls against a frozen clock admit exactly `capacity`.
+tb = TokenBucket(rate=1, capacity=100, clock=FakeClock())
+admitted = []
+def worker():
+    admitted.append(sum(tb.allow() for _ in range(500)))
+threads = [threading.Thread(target=worker) for _ in range(8)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+assert sum(admitted) == 100, admitted
+
+clock = FakeClock()
+sw = SlidingWindowLimiter(limit=3, window=10, clock=clock)
+assert [sw.allow() for _ in range(4)] == [True, True, True, False]
+clock.now += 9.9
+assert sw.allow() is False                               # still inside the 10 s window
+clock.now += 0.1
+assert sw.allow() is True                                # the first three hits expired
+print("rate limiters: all tests passed")
+</pre>
+        </div>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Complexity and edge cases</h4>
+                <ul>
+                    <li>Token bucket: O(1) time and memory per call. Sliding log: O(1) amortised time, O(limit) memory per client.</li>
+                    <li>The lock covers refill, check and take together; without it two threads can both see one token and both take it.</li>
+                    <li>A clock that goes backwards (a fake, or <code>time.time</code> after an NTP step) must not create or destroy tokens: <code>max(0.0, ...)</code>.</li>
+                    <li>A cost larger than the capacity can never succeed: reject it with an error rather than waiting forever.</li>
+                    <li>Fixed windows (a counter per minute) allow twice the limit across a window boundary; the bucket and the sliding log do not.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>Likely follow-ups</h4>
+                <ul>
+                    <li><strong>Per client:</strong> a dictionary of buckets keyed by client, with idle buckets evicted (an LRU or a periodic sweep), or memory grows with every client ever seen.</li>
+                    <li><strong>Blocking acquire:</strong> loop on <code>wait_time()</code> and sleep, releasing the lock while sleeping.</li>
+                    <li><strong>Many instances:</strong> see below.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card card-warning">
+            <h4>The distributed follow-up: 20 pods, one limit</h4>
+            <p>A limiter in each process only limits that process. To enforce one limit across many instances, keep the state in a shared store (Redis or Valkey are the usual examples) and make the read-modify-write <strong>atomic</strong> there: a fixed or sliding window with <code>INCR</code> on a per-client, per-window key plus <code>EXPIRE</code> so keys clean themselves up, or a token bucket implemented as a server-side Lua script (<code>EVAL</code>) so refill, check and take happen in one step. Discuss the costs: a network round trip on every request, the store becoming a dependency (decide whether to fail open or fail closed when it is down), and clocks (use the store's time or pass one timestamp, never each pod's own clock). A cheaper approximation is a local bucket per pod with <code>limit / pods</code>, which is uneven when traffic is unevenly balanced.</p>
+        </div>
+
+        <!-- Problem C -->
+        <h3 id="problem-retry-backoff">Problem C: Retry with exponential backoff and full jitter</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Our client calls a flaky API. Write a retry helper. Don't make an outage worse."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>20 minutes</td></tr>
+            <tr><th>Clarify</th><td>Which errors are retryable? Is the operation idempotent? Is there an overall deadline from the caller? Does the server send <code>Retry-After</code>?</td></tr>
+            <tr><th>Hint</th><td>Five limits: retry only retryable errors, a cap on each sleep, a maximum number of attempts, an overall deadline, and jitter. Inject <code>sleep</code>, <code>clock</code> and <code>rng</code> so the test takes no real time.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">retry.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import random
+import time
+
+
+class RetryableError(Exception):
+    """A failure worth retrying: timeout, connection reset, 429, 502, 503, 504."""
+
+    def __init__(self, message, retry_after=None):
+        super().__init__(message)
+        self.retry_after = retry_after       # seconds from a Retry-After header, if any
+
+
+def retry(call, *, max_attempts=4, base=0.1, cap=5.0, deadline=10.0,
+          clock=time.monotonic, sleep=time.sleep, rng=random.random):
+    """Run call() until it succeeds, with capped exponential backoff and full jitter.
+
+    Only RetryableError is retried; any other exception propagates at once.
+    Stops after max_attempts attempts or when the next sleep would pass the deadline.
+    """
+    start = clock()
+    for attempt in range(max_attempts):
+        try:
+            return call()
+        except RetryableError as exc:
+            if attempt == max_attempts - 1:
+                raise                                        # attempts used up
+            backoff = min(cap, base * 2 ** attempt)          # 0.1, 0.2, 0.4 ... capped
+            delay = rng() * backoff                          # full jitter: uniform in [0, backoff)
+            if exc.retry_after is not None:
+                delay = max(delay, exc.retry_after)          # never retry sooner than asked
+            if clock() - start + delay &gt; deadline:
+                raise                                        # would miss the overall deadline
+            sleep(delay)
+</pre>
+        </div>
+
+        <p><code>Retry-After</code> (RFC 9110, section 10.2.3) is either a number of seconds or an HTTP date. Servers send it with 503 Service Unavailable, and many APIs also send it with 429 Too Many Requests. A small parser the caller uses to fill <code>retry_after</code>:</p>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">retry_after.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
+
+def parse_retry_after(value, now=None):
+    """Retry-After is either delay-seconds ("120") or an HTTP-date. Returns seconds or None."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None                                          # unparseable: ignore the header
+    if when.tzinfo is None:                                  # "-0000" parses as naive: treat as UTC
+        when = when.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return max(0.0, (when - now).total_seconds())
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for retry.py and retry_after.py (paste below both)</span><span class="tag tag-green">Test</span></div>
+<pre>
+from datetime import datetime, timezone
+
+
+class Fake:
+    """A fake clock whose sleep() advances time, so tests take no real time."""
+    def __init__(self):
+        self.now, self.sleeps = 0.0, []
+    def clock(self):
+        return self.now
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.now += s
+
+
+def flaky(failures, exc=RetryableError("503")):
+    calls = {"n": 0}
+    def call():
+        calls["n"] += 1
+        if calls["n"] &lt;= failures:
+            raise exc
+        return "ok"
+    return call, calls
+
+
+f = Fake()
+call, calls = flaky(2)
+assert retry(call, clock=f.clock, sleep=f.sleep, rng=lambda: 0.5) == "ok"
+assert calls["n"] == 3 and f.sleeps == [0.05, 0.1]     # half of 0.1 and of 0.2
+
+f = Fake()
+call, calls = flaky(10)
+try:
+    retry(call, max_attempts=4, clock=f.clock, sleep=f.sleep, rng=lambda: 0.99)
+    raise AssertionError("should have raised")
+except RetryableError:
+    assert calls["n"] == 4                             # gave up after 4 attempts
+
+call, calls = flaky(1, exc=ValueError("400 bad request"))
+try:
+    retry(call, clock=Fake().clock, sleep=Fake().sleep)
+except ValueError:
+    assert calls["n"] == 1                             # not retryable: no retry
+
+f = Fake()
+call, calls = flaky(5, exc=RetryableError("429", retry_after=30))
+try:
+    retry(call, deadline=10.0, clock=f.clock, sleep=f.sleep)
+except RetryableError:
+    assert calls["n"] == 1 and f.sleeps == []          # 30 s wait would pass the deadline
+
+f = Fake()
+call, calls = flaky(1, exc=RetryableError("503", retry_after=2))
+assert retry(call, clock=f.clock, sleep=f.sleep, rng=lambda: 0.0) == "ok"
+assert f.sleeps == [2]                                 # Retry-After wins over a shorter jitter
+
+now = datetime(2026, 12, 22, 10, 0, 0, tzinfo=timezone.utc)
+assert parse_retry_after("120") == 120.0
+assert parse_retry_after("Tue, 22 Dec 2026 10:00:30 GMT", now=now) == 30.0
+assert parse_retry_after("soon") is None and parse_retry_after(None) is None
+print("retry: all tests passed")
+</pre>
+        </div>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>Why jitter</h4>
+                <p>Without jitter, every client that failed at the same moment retries at the same moment, and the retries arrive as synchronised spikes. The AWS Architecture Blog article <a href="https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/">Exponential Backoff And Jitter</a> simulated contending clients and found plain exponential backoff "the clear loser", with jittered backoff cutting the number of calls by more than half for 100 clients. <strong>Full jitter</strong> sleeps a random time between 0 and the capped exponential backoff, which is what the code does. The Amazon Builders' Library article <a href="https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter">Timeouts, retries, and backoff with jitter</a> adds that jitter belongs on all timers and periodic jobs, not only retries.</p>
+            </div>
+            <div class="card card-warning">
+                <h4>Retries and idempotency</h4>
+                <p>A timeout does not mean the request failed: the server may have done the work. Retry an operation with side effects only if it is idempotent, or make it so with an idempotency key (a client-generated token the server uses to recognise a repeat, as the EC2 <code>RunInstances</code> client token does). <code>GET</code>, <code>PUT</code> and <code>DELETE</code> are idempotent by definition in HTTP; a plain <code>POST</code> is not. Do not retry 4xx errors other than 429 (and 408): the same request will fail the same way.</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h4>Complexity, edge cases and follow-ups</h4>
+            <ul>
+                <li>O(attempts) time; the sleeps dominate. <code>max_attempts=1</code> means no retry; the last failure is re-raised with its traceback.</li>
+                <li>A <code>Retry-After</code> longer than the remaining deadline gives up at once instead of sleeping past the caller's deadline.</li>
+                <li><strong>Retry amplification:</strong> if 3 layers each make 4 attempts, one user action can become 4 x 4 x 4 = 64 calls on the bottom layer (Google SRE book, <a href="https://sre.google/sre-book/addressing-cascading-failures/">Addressing Cascading Failures</a>). Retry at one layer only.</li>
+                <li><strong>Retry budgets:</strong> the SRE book's <a href="https://sre.google/sre-book/handling-overload/">Handling Overload</a> chapter caps a request at 3 attempts and a client at a 10% ratio of retries to requests; the Builders' Library limits retries with a local token bucket. Both stop retries from multiplying load during an outage.</li>
+                <li><strong>Deadline propagation:</strong> pass the remaining time downstream so a server does not work on a request its caller has already abandoned.</li>
+                <li>For boto3 clients use the SDK's own retry modes rather than wrapping them (see <a href="../application/scripting.html#boto3-paginators-and-retries">boto3: Paginators and Retries</a>), or you retry twice.</li>
+            </ul>
+        </div>
+
+        <!-- Problem D -->
+        <h3 id="problem-parallel-health-checks">Problem D: Check 100 hosts in parallel</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"We have 100 hosts. Check that each one accepts connections on port 443, at most 20 at a time, and do not let one dead host hang the whole run. Report which ones failed."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>20 minutes for one version; the second version is a follow-up</td></tr>
+            <tr><th>Clarify</th><td>What counts as healthy (TCP connect, HTTP 200, a body check)? Per-host timeout? Overall deadline? Output order? Should it retry?</td></tr>
+            <tr><th>Hint</th><td>Make the check a parameter so tests can pass a fake. Bound concurrency with the pool size (threads) or a <code>Semaphore</code> (asyncio), and catch exceptions per host.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">check_hosts_threads.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import socket
+from concurrent.futures import ThreadPoolExecutor
+
+
+def tcp_check(host, port=443, timeout=2.0):
+    """Real check: can we open a TCP connection within `timeout` seconds?"""
+    with socket.create_connection((host, port), timeout=timeout):
+        return True
+
+
+def check_all(hosts, check=tcp_check, max_workers=20, timeout=2.0):
+    """Return {host: "ok" | "error: ..."}; at most max_workers checks run at once."""
+    def one(host):
+        try:
+            check(host, timeout=timeout)          # the timeout lives in the check itself
+            return host, "ok"
+        except Exception as exc:                  # one bad host must not stop the others
+            return host, f"error: {type(exc).__name__}: {exc}"
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        return dict(pool.map(one, hosts))         # map keeps input order
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">check_hosts_async.py</span><span class="tag tag-yellow">Python 3.11+</span></div>
+<pre>
+import asyncio
+
+
+async def tcp_check_async(host, port=443):
+    reader, writer = await asyncio.open_connection(host, port)
+    writer.close()
+    await writer.wait_closed()
+
+
+async def check_all_async(hosts, check=tcp_check_async, limit=20, timeout=2.0):
+    sem = asyncio.Semaphore(limit)                    # at most `limit` checks in flight
+
+    async def one(host):
+        async with sem:
+            try:
+                async with asyncio.timeout(timeout):  # Python 3.11+; per-host timeout
+                    await check(host)
+                return host, "ok"
+            except TimeoutError:
+                return host, "error: timeout"
+            except OSError as exc:                    # refused, DNS failure, unreachable
+                return host, f"error: {type(exc).__name__}: {exc}"
+
+    results = await asyncio.gather(*(one(h) for h in hosts))
+    return dict(results)
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for both versions (paste below both, no network needed)</span><span class="tag tag-green">Test</span></div>
+<pre>
+import asyncio
+import threading
+import time
+
+hosts = [f"web-{i:03d}" for i in range(100)]
+
+# Threads: a fake check that sleeps 50 ms, fails for every 10th host, tracks concurrency.
+lock, state = threading.Lock(), {"now": 0, "peak": 0}
+def fake_check(host, timeout):
+    with lock:
+        state["now"] += 1
+        state["peak"] = max(state["peak"], state["now"])
+    try:
+        time.sleep(0.05)
+        if host.endswith("0"):
+            raise ConnectionRefusedError("refused")
+    finally:
+        with lock:
+            state["now"] -= 1
+
+t0 = time.monotonic()
+res = check_all(hosts, check=fake_check, max_workers=20)
+elapsed = time.monotonic() - t0
+assert list(res) == hosts and sum(v == "ok" for v in res.values()) == 90
+assert state["peak"] &lt;= 20 and elapsed &lt; 1.0, (state, elapsed)  # 5 waves of 50 ms, not 5 s
+
+# asyncio: host web-007 hangs and must time out; the others take 50 ms.
+inflight = {"now": 0, "peak": 0}
+async def fake_async(host):
+    inflight["now"] += 1
+    inflight["peak"] = max(inflight["peak"], inflight["now"])
+    try:
+        await asyncio.sleep(60 if host == "web-007" else 0.05)
+        if host == "web-013":
+            raise ConnectionRefusedError("refused")
+    finally:
+        inflight["now"] -= 1
+
+t0 = time.monotonic()
+res = asyncio.run(check_all_async(hosts, check=fake_async, limit=10, timeout=0.3))
+elapsed = time.monotonic() - t0
+assert res["web-007"] == "error: timeout" and res["web-013"].startswith("error: Connection")
+assert sum(v == "ok" for v in res.values()) == 98
+assert inflight["peak"] &lt;= 10 and elapsed &lt; 2.0, (inflight, elapsed)
+print("host checks: all tests passed")
+</pre>
+        </div>
+
+        <div class="grid-2">
+            <div class="card card-warning">
+                <h4>The timeout must live in the check</h4>
+                <p>A <code>ThreadPoolExecutor</code> cannot stop a call that is already running: <code>Future.cancel()</code> returns <code>False</code> for it, and <code>result(timeout=...)</code> only stops <em>waiting</em>. A check without its own timeout holds a worker forever. The socket timeout bounds the connection, but not the DNS lookup <code>create_connection</code> does first. In the asyncio version, <code>asyncio.timeout()</code> cancels the coroutine itself, so a hung host is really abandoned.</p>
+            </div>
+            <div class="card">
+                <h4>Complexity and follow-ups</h4>
+                <ul>
+                    <li>Wall time about <code>ceil(hosts / concurrency) x per-check time</code>: 100 hosts, 20 at a time, 2 s worst case each, so about 10 s.</li>
+                    <li>Threads: simple, works with blocking libraries; each thread costs memory, so hundreds, not tens of thousands. asyncio: thousands of checks in one thread, but every library in the path must be async.</li>
+                    <li>Follow-ups: an overall deadline (<code>asyncio.timeout</code> around <code>gather</code>), retries per host with problem C, HTTP checks, and printing results as they complete (<code>as_completed</code>).</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Problem E -->
+        <h3 id="problem-outage-availability">Problem E: Merge outages and compute a month's availability</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Here are outage windows from two monitoring systems, which overlap. What was November's availability, and did we meet a 99.9% SLO?"</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>15 minutes</td></tr>
+            <tr><th>Clarify</th><td>Do touching intervals merge? Are outages that started before the month counted? Time zone (use UTC)? Is the SLO time-based or request-based?</td></tr>
+            <tr><th>Hint</th><td>Sort by start, then sweep once, extending the last merged interval while the next one overlaps it. Clip to the month before summing.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">outages.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+from datetime import datetime, timedelta, timezone
+
+
+def merge(intervals):
+    """Merge overlapping or touching (start, end) intervals. O(n log n) for the sort."""
+    merged = []
+    for start, end in sorted(intervals):
+        if end &lt; start:
+            raise ValueError(f"interval ends before it starts: {start} {end}")
+        if merged and start &lt;= merged[-1][1]:            # overlaps or touches the last one
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [tuple(iv) for iv in merged]
+
+
+def availability(outages, period_start, period_end):
+    """Fraction of the period not covered by any outage (outages clipped to the period)."""
+    clipped = [(max(s, period_start), min(e, period_end))
+               for s, e in outages if e &gt; period_start and s &lt; period_end]
+    down = sum((e - s for s, e in merge(clipped)), timedelta())
+    return 1 - down / (period_end - period_start)
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for outages.py (paste below the solution)</span><span class="tag tag-green">Test</span></div>
+<pre>
+from datetime import datetime, timedelta, timezone
+
+def t(day, hh, mm):
+    return datetime(2026, 11, day, hh, mm, tzinfo=timezone.utc)
+
+assert merge([(1, 3), (2, 6), (8, 10), (10, 12), (15, 18)]) == [(1, 6), (8, 12), (15, 18)]
+assert merge([]) == [] and merge([(5, 5)]) == [(5, 5)]
+
+nov_start, nov_end = t(1, 0, 0), datetime(2026, 12, 1, tzinfo=timezone.utc)   # 30 days
+outages = [
+    (t(3, 10, 0), t(3, 10, 30)),     # 30 min
+    (t(3, 10, 20), t(3, 10, 45)),    # overlaps the first: together 45 min, not 55
+    (t(20, 2, 0), t(20, 2, 15)),     # 15 min
+    (datetime(2026, 10, 31, 23, 50, tzinfo=timezone.utc), t(1, 0, 10)),  # 10 min inside November
+]
+a = availability(outages, nov_start, nov_end)
+assert abs(a - (1 - 70 / 43_200)) &lt; 1e-12, a        # 70 minutes down of 43,200
+print(f"November availability: {a:.5%}")            # 99.83796%
+assert a &lt; 0.999                                    # missed a 99.9% SLO (43.2 min budget)
+print("outage intervals: all tests passed")
+</pre>
+        </div>
+
+        <p><strong>Complexity:</strong> O(n log n) for the sort, O(n) for the sweep. <strong>Edge cases:</strong> no outages (availability 1.0), an outage spanning the month boundary, nested intervals, an interval that ends before it starts (rejected). <strong>Follow-ups:</strong> a request-based SLO (good requests / all requests) instead of a time-based one, partial outages that affect 10% of traffic, and how much error budget is left: the 30-day budget for 99.9% is 43.2 minutes (see <a href="../devops/sre.html#error-budget-calculation">Error Budget Calculation</a>), and this month used 70.</p>
+
+        <!-- Problem F -->
+        <h3 id="problem-deploy-order">Problem F: Deployment order from a dependency map</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Given which services depend on which, print an order to deploy them, deploying in parallel where you can. Fail clearly if there is a cycle."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>15 minutes with <code>graphlib</code>; 25 if asked to write Kahn's algorithm yourself</td></tr>
+            <tr><th>Clarify</th><td>Direction of the edges ("A depends on B" means B goes first). Can a service appear only as a dependency? Should independent services deploy in parallel waves?</td></tr>
+            <tr><th>Hint</th><td><code>graphlib.TopologicalSorter</code> takes a mapping of node to predecessors. <code>prepare()</code> raises <code>CycleError</code>, whose <code>args[1]</code> is the cycle; <code>get_ready()</code> returns every node whose dependencies are done.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">deploy_order.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+from graphlib import CycleError, TopologicalSorter
+
+
+def deploy_waves(depends_on):
+    """depends_on maps service -&gt; services it needs first. Returns waves that can run in parallel.
+
+    Raises ValueError naming the cycle if there is one.
+    """
+    ts = TopologicalSorter(depends_on)
+    try:
+        ts.prepare()                                   # detects cycles before any work starts
+    except CycleError as exc:
+        cycle = exc.args[1]                            # e.g. ['a', 'b', 'a']
+        raise ValueError("dependency cycle: " + " -&gt; ".join(map(str, cycle))) from None
+    waves = []
+    while ts.is_active():
+        ready = sorted(ts.get_ready())                 # sorted: stable output for humans and tests
+        waves.append(ready)
+        ts.done(*ready)                                # in real life: after each deploy succeeds
+    return waves
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for deploy_order.py (paste below the solution)</span><span class="tag tag-green">Test</span></div>
+<pre>
+services = {
+    "api": ["db", "cache", "auth"],
+    "auth": ["db"],
+    "worker": ["queue", "db"],
+    "frontend": ["api"],
+    "db": [], "cache": [], "queue": [],
+}
+waves = deploy_waves(services)
+assert waves == [["cache", "db", "queue"], ["auth", "worker"], ["api"], ["frontend"]], waves
+assert deploy_waves({}) == []
+assert deploy_waves({"solo": []}) == [["solo"]]
+assert deploy_waves({"a": ["b"]}) == [["b"], ["a"]]    # "b" appears only as a dependency
+
+try:
+    deploy_waves({"a": ["b"], "b": ["c"], "c": ["a"], "d": []})
+    raise AssertionError("cycle not detected")
+except ValueError as exc:
+    msg = str(exc)
+    assert msg.startswith("dependency cycle: ") and msg.count("-&gt;") == 3, msg
+print("deploy order: all tests passed")
+</pre>
+        </div>
+
+        <p><strong>Complexity:</strong> O(V + E). <strong>Edge cases:</strong> an empty map, a service with no dependencies, a dependency that is not a key, a self-dependency (a cycle of one). <strong>Follow-ups:</strong> without <code>graphlib</code>, Kahn's algorithm (count incoming edges, start from nodes with none, decrement as you go; nodes left over are in a cycle); stopping the rollout when one deploy fails (only call <code>done()</code> after success, so dependants never start); and why sorting within a wave makes output reproducible.</p>
+
+        <!-- Problem G -->
+        <h3 id="problem-error-rate-alert">Problem G: A sliding-window error-rate alert</h3>
+
+        <div class="card card-info">
+            <h4>The prompt</h4>
+            <p>"Events arrive as (timestamp, is_error). Fire an alert when more than 5% of requests in the last 5 minutes failed, and resolve it when the rate drops. Do not page on 1 failure out of 2 requests."</p>
+        </div>
+
+        <table>
+            <tr><th>Time box</th><td>20 minutes</td></tr>
+            <tr><th>Clarify</th><td>Window length, threshold, minimum traffic, ordering of events, whether to report transitions only, units of time.</td></tr>
+            <tr><th>Hint</th><td>A <code>deque</code> of events plus a running error count; evict from the left when the oldest event leaves the window. Never rescan the window.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">error_rate_alert.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+from collections import deque
+
+
+class ErrorRateAlert:
+    """Fire when the error rate over the last `window` seconds exceeds `threshold`.
+
+    Needs at least `min_events` in the window, so 1 error out of 2 requests does not page.
+    Events must arrive in time order (or nearly so: see the follow-ups).
+    """
+
+    def __init__(self, window=300, threshold=0.05, min_events=100):
+        self.window, self.threshold, self.min_events = window, threshold, min_events
+        self._events = deque()                         # (timestamp, is_error)
+        self._errors = 0
+        self.firing = False
+
+    def observe(self, ts, is_error):
+        """Add one event; return "FIRING", "RESOLVED" or None when nothing changed."""
+        self._events.append((ts, is_error))
+        self._errors += is_error
+        while self._events[0][0] &lt;= ts - self.window:  # evict events older than the window
+            _, old_error = self._events.popleft()
+            self._errors -= old_error
+        total = len(self._events)
+        breach = total &gt;= self.min_events and self._errors / total &gt; self.threshold
+        if breach != self.firing:
+            self.firing = breach
+            return "FIRING" if breach else "RESOLVED"
+        return None
+
+    def rate(self):
+        return self._errors / len(self._events) if self._events else 0.0
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">test for error_rate_alert.py (paste below the solution)</span><span class="tag tag-green">Test</span></div>
+<pre>
+alert = ErrorRateAlert(window=60_000, threshold=0.05, min_events=50)   # times in milliseconds
+transitions = []
+# 10 requests a second. Seconds 0-119 healthy (1% errors), 120-179 bad (20%), 180+ healthy.
+for i in range(3000):
+    ts = i * 100                               # integer ms: no float rounding at the window edge
+    bad = 120_000 &lt;= ts &lt; 180_000
+    is_error = (i % 5 == 0) if bad else (i % 100 == 0)
+    change = alert.observe(ts, is_error)
+    if change:
+        transitions.append((change, ts))
+
+assert [c for c, _ in transitions] == ["FIRING", "RESOLVED"], transitions
+fired_at, resolved_at = transitions[0][1], transitions[1][1]
+assert 120_000 &lt; fired_at &lt; 140_000, fired_at      # fires about 13 s into the incident
+assert 180_000 &lt; resolved_at &lt; 240_000, resolved_at
+assert len(alert._events) == 600                   # memory bounded by the window: 60 s x 10/s
+
+quiet = ErrorRateAlert(window=60_000, threshold=0.05, min_events=50)
+assert quiet.observe(0, True) is None and quiet.rate() == 1.0   # 1 of 1 failed: too few to page
+print(f"fired at {fired_at / 1000} s, resolved at {resolved_at / 1000} s")
+print("error-rate alert: all tests passed")
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+fired at 133.0 s, resolved at 227.0 s
+error-rate alert: all tests passed
+</pre>
+        </div>
+
+        <p><strong>Complexity:</strong> O(1) amortised per event; memory proportional to events in the window (600 here). <strong>Edge cases:</strong> the minimum-traffic rule, events exactly at the window edge (the test uses integer milliseconds because float timestamps such as <code>i / 10</code> make the edge flaky), and flapping around the threshold. <strong>Follow-ups:</strong> at 10,000 events a second keep per-second buckets of (requests, errors) instead of every event, so memory is 300 buckets; out-of-order events (buffer briefly, or bucket by event time); hysteresis (fire above 5%, resolve below 4%) to stop flapping; and why production alerting uses multi-window burn rates instead (see <a href="../devops/sre.html#burn-rate-alerting">Burn Rate Alerting</a>).</p>
+
+        <!-- ============================================ -->
+        <!-- 4. Sizing method -->
+        <!-- ============================================ -->
+        <h2 id="sizing-method">4. A Method for Sizing Questions</h2>
+
+        <div class="diagram">
+            <div class="diagram-label">From prompt to answer</div>
+<pre>
+ clarify --&gt; write assumptions --&gt; per-second rates --&gt; peak --&gt; resources --&gt; headroom --&gt; sanity check
+   |               |                    |                 |          |             |              |
+ users,       table on the        /86,400 s/day     x peak      storage,      N+1, zone      compare with
+ retention,   board: value,       (about 10^5)      factor      bandwidth,    loss, target   something you
+ SLO, reads   unit, source                          (stated)    compute,      utilisation    know; name the
+ vs writes                                                      cache                        biggest unknown
+</pre>
+        </div>
+
+        <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">Clarify the question</div>What is being sized (servers, disk, bandwidth, money)? Daily users or requests a second? Read/write mix? Retention? Latency SLO? Growth horizon (today, or in 2 years)?</div></div>
+        <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">Write assumptions down</div>A small table: value, unit and where it came from ("given", "measured", "assumed"). The interviewer can then change one and you recompute only what depends on it.</div></div>
+        <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Convert to per-second rates</div>A day is 86,400 seconds; use about 10<sup>5</sup> for mental math and say you are rounding (it overstates by about 16%). 1 million a day is about 12 a second; 1 billion a day is about 11,600 a second.</div></div>
+        <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">Average vs peak</div>Capacity is set by the peak. The peak-to-average factor is an assumption you state (2 to 3 is a common starting guess for consumer traffic with a daily cycle; launches and sales spike far higher). If you have data, use the busiest minute.</div></div>
+        <div class="point"><div class="point-num">5</div><div class="point-content"><div class="point-title">Storage</div><code>size per item x items per day x retention days x copies</code>, then compression (divides) and index or metadata overhead (multiplies), both stated as assumptions. Add free-space headroom: disks are not run 100% full.</div></div>
+        <div class="point"><div class="point-num">6</div><div class="point-content"><div class="point-title">Bandwidth, in bits</div>Network links are sold in bits a second, storage in bytes. Multiply bytes by 8. 1 Gbit/s is 125 MB/s.</div></div>
+        <div class="point"><div class="point-num">7</div><div class="point-content"><div class="point-title">Compute</div><code>instances = peak / (per-instance throughput x target utilisation)</code>, rounded up, then failure headroom: N+1, and with 3 zones the surviving 2 must carry the peak. The per-instance throughput should be a measured number; see <a href="../devops/load-testing.html#capacity-planning">Capacity Planning</a> for measuring the knee, utilisation targets and <a href="../devops/load-testing.html#failure-headroom-n-1-and-zone-loss">N+1 and zone-loss headroom</a>, and <a href="../devops/load-testing.html#little-s-law">Little's Law</a> for concurrency (in-flight requests = rate x latency).</div></div>
+        <div class="point"><div class="point-num">8</div><div class="point-content"><div class="point-title">Cache working set</div>Size the cache for the hot set, not the whole dataset: "the 20% of items that get most reads" is an assumption to state, and the hit ratio it buys decides the load left on the database or origin.</div></div>
+        <div class="point"><div class="point-num">9</div><div class="point-content"><div class="point-title">Sanity check</div>Compare with something you know: "84 instances for 50,000 req/s is about 600 req/s each, plausible for a simple API". Check units once more. Round the answer: "about 85 instances", not 83.7.</div></div>
+        <div class="point"><div class="point-num">10</div><div class="point-content"><div class="point-title">Say what you would measure</div>Each assumption has a measurement that replaces it: per-instance throughput from a load test, peak factor from last month's metrics, compression ratio from a sample of real data, hit ratio from the CDN's logs.</div></div>
+
+        <div class="scenario">
+            <div class="scenario-header"><span class="icon">&#128202;</span><span class="title">Scenario: the interviewer changes a number mid-answer</span></div>
+            <div class="scenario-body">
+                <p><strong>Situation:</strong> you have sized log storage at about 63 TB hot (worked example 2 in section 6). The interviewer says: "Actually, retention is 30 days, and security wants a second replica."</p>
+                <div class="scenario-step"><span class="step-num">1.</span><span>Point at the assumptions table: retention goes from 14 to 30 days, copies from 2 to 3. Nothing else changes.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span><span>Scale instead of recomputing: 30 / 14 is about 2.1, 3 / 2 is 1.5, so about 3.2x: 63 TB becomes about 200 TB stored (exactly 1.728 TB x 30 x 1.3 x 3 = 202 TB).</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span><span>Say what it changes beyond disk: more nodes, so more replication traffic between them, and a higher bill; ask whether 30 days must be searchable (hot) or only retrievable (cold archive, much cheaper).</span></div>
+                <p><strong>Lesson:</strong> a written assumptions table turns a change of requirements into a 30-second update instead of starting over.</p>
+            </div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 5. Numbers worth knowing -->
+        <!-- ============================================ -->
+        <h2 id="numbers-to-know">5. Numbers Worth Knowing</h2>
+
+        <h3 id="time-conversions">Time conversions</h3>
+        <table>
+            <tr><th>Period</th><th>Seconds</th><th>Rate conversion</th></tr>
+            <tr><td>1 day</td><td>86,400 (about 10<sup>5</sup>)</td><td>1 million/day = 11.6/s; 100 million/day = 1,157/s; 1 billion/day = 11,574/s</td></tr>
+            <tr><td>1 week</td><td>604,800</td><td>1 req/s = 604,800 a week</td></tr>
+            <tr><td>30-day month</td><td>2,592,000 (about 2.6 x 10<sup>6</sup>)</td><td>1 req/s = 2.6 million a month</td></tr>
+            <tr><td>365-day year</td><td>31,536,000 (about 3.2 x 10<sup>7</sup>, or "pi x 10<sup>7</sup>")</td><td>1 req/s = 31.5 million a year</td></tr>
+        </table>
+
+        <h3 id="availability-nines">Availability: allowed downtime</h3>
+
+        <p>Allowed downtime is <code>(1 - SLO) x period</code>. The month here is a 30-day month (as in <a href="../devops/sre.html#error-budget-calculation">Error Budget Calculation</a>, whose values agree with this table); a 31-day month allows about 3% more. Computed exactly:</p>
+
+        <table>
+            <tr><th>SLO</th><th>Per 365-day year</th><th>Per 30-day month</th><th>Per week</th></tr>
+            <tr><td>99%</td><td>3.65 days (87 h 36 min)</td><td>7.2 h (7 h 12 min)</td><td>1.68 h (1 h 40.8 min)</td></tr>
+            <tr><td>99.5%</td><td>1.83 days (43 h 48 min)</td><td>3.6 h (3 h 36 min)</td><td>50.4 min</td></tr>
+            <tr><td>99.9%</td><td>8.76 h (8 h 45.6 min)</td><td>43.2 min</td><td>10.08 min</td></tr>
+            <tr><td>99.95%</td><td>4.38 h (4 h 22.8 min)</td><td>21.6 min</td><td>5.04 min</td></tr>
+            <tr><td>99.99%</td><td>52.56 min</td><td>4.32 min</td><td>60.48 s</td></tr>
+            <tr><td>99.999%</td><td>5.26 min (315.36 s)</td><td>25.92 s</td><td>6.05 s</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">nines.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+DAY = 86_400
+PERIODS = {"365-day year": 365 * DAY, "30-day month": 30 * DAY, "7-day week": 7 * DAY}
+
+
+def human(seconds):
+    for unit, size in (("days", DAY), ("h", 3600), ("min", 60)):
+        if seconds &gt;= size * (2 if unit == "days" else 1):
+            return f"{seconds / size:,.2f} {unit}"
+    return f"{seconds:.2f} s"
+
+
+print(f"{'SLO':&gt;8}  " + "  ".join(f"{p:&gt;14}" for p in PERIODS))
+for slo in ("99", "99.5", "99.9", "99.95", "99.99", "99.999"):
+    budget = 1 - float(slo) / 100                       # the error budget as a fraction
+    cells = (human(budget * seconds) for seconds in PERIODS.values())
+    print(f"{slo + '%':&gt;8}  " + "  ".join(f"{c:&gt;14}" for c in cells))
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+     SLO    365-day year    30-day month      7-day week
+     99%       3.65 days          7.20 h          1.68 h
+   99.5%         43.80 h          3.60 h       50.40 min
+   99.9%          8.76 h       43.20 min       10.08 min
+  99.95%          4.38 h       21.60 min        5.04 min
+  99.99%       52.56 min        4.32 min        1.01 min
+ 99.999%        5.26 min         25.92 s          6.05 s
+</pre>
+        </div>
+
+        <p>Two consequences worth saying aloud: each extra nine divides the budget by 10, and a 99.99% month leaves 4.32 minutes, less than one slow manual rollback. Serial dependencies multiply: three 99.9% services in series give at most about 99.7% (0.999<sup>3</sup>).</p>
+
+        <h3 id="powers-of-two">Powers of two vs powers of ten</h3>
+        <table>
+            <tr><th>Power of two</th><th>Exact value</th><th>Approximation</th><th>Error of the approximation</th></tr>
+            <tr><td>2<sup>10</sup> (KiB)</td><td>1,024</td><td>10<sup>3</sup> (KB)</td><td>2.4%</td></tr>
+            <tr><td>2<sup>20</sup> (MiB)</td><td>1,048,576</td><td>10<sup>6</sup> (MB)</td><td>4.9%</td></tr>
+            <tr><td>2<sup>30</sup> (GiB)</td><td>1,073,741,824</td><td>10<sup>9</sup> (GB)</td><td>7.4%</td></tr>
+            <tr><td>2<sup>40</sup> (TiB)</td><td>1,099,511,627,776</td><td>10<sup>12</sup> (TB)</td><td>10.0%</td></tr>
+            <tr><td>2<sup>50</sup> (PiB)</td><td>1,125,899,906,842,624</td><td>10<sup>15</sup> (PB)</td><td>12.6%</td></tr>
+        </table>
+        <p>Use powers of ten in interviews and say so. The gap matters when a tool reports one and a vendor bills the other: Prometheus's <code>retention.size</code>, for example, is "based on powers-of-2, so 1KB is 1024B".</p>
+
+        <h3 id="bits-and-bytes">Bits vs bytes</h3>
+        <table>
+            <tr><th>Rate</th><th>Equals</th></tr>
+            <tr><td>1 Gbit/s</td><td>125 MB/s</td></tr>
+            <tr><td>10 Gbit/s</td><td>1.25 GB/s; 1 MB takes 0.8 ms to transmit</td></tr>
+            <tr><td>1 MB/s sustained</td><td>86.4 GB a day; 2.6 TB a 30-day month</td></tr>
+            <tr><td>1 TB a day</td><td>11.6 MB/s average = 92.6 Mbit/s</td></tr>
+        </table>
+
+        <h3 id="latency-orders-of-magnitude">Latency orders of magnitude</h3>
+
+        <p>These are <strong>orders of magnitude that vary by hardware and generation</strong>, useful for "is this design plausible?", not for capacity plans. The two published columns disagree where hardware changed: that difference is itself the lesson.</p>
+
+        <table>
+            <tr><th>Operation</th><th>Jeff Dean, 2009<sup>[1]</sup></th><th>Colin Scott's model, 2020<sup>[2]</sup></th><th>Remember as</th></tr>
+            <tr><td>L1 cache reference</td><td>0.5 ns</td><td>1 ns</td><td>about 1 ns</td></tr>
+            <tr><td>Main memory reference</td><td>100 ns</td><td>100 ns</td><td>about 100 ns</td></tr>
+            <tr><td>SSD random read (the model does not separate NVMe from SATA)</td><td>not listed</td><td>16 &micro;s</td><td>tens of &micro;s</td></tr>
+            <tr><td>Read 1 MB sequentially from memory</td><td>250 &micro;s</td><td>about 3 &micro;s</td><td>microseconds</td></tr>
+            <tr><td>Read 1 MB sequentially from SSD</td><td>not listed</td><td>about 49 &micro;s</td><td>tens of &micro;s to 1 ms</td></tr>
+            <tr><td>Round trip within the same datacenter</td><td>500 &micro;s</td><td>500 &micro;s</td><td>about 0.5 ms</td></tr>
+            <tr><td>Disk (HDD) seek</td><td>10 ms</td><td>about 2.5 ms</td><td>milliseconds</td></tr>
+            <tr><td>Packet California to the Netherlands and back</td><td>150 ms</td><td>150 ms</td><td>about 150 ms</td></tr>
+        </table>
+        <p>[1] "Numbers Everyone Should Know" in Jeff Dean's <a href="https://www.cs.cornell.edu/projects/ladis2009/talks/dean-keynote-ladis2009.pdf">LADIS 2009 keynote</a>. [2] <a href="https://colin-scott.github.io/personal_website/research/interactive_latency.html">Latency Numbers Every Programmer Should Know</a> (interactive), which extrapolates each number from a trend formula by year; the values above are its formulas evaluated for 2020, the last year on its slider. For measuring these on your own systems, Brendan Gregg's <a href="https://www.brendangregg.com/systems-performance-2nd-edition-book.html">Systems Performance, 2nd edition</a> (2020) is the standard reference.</p>
+
+        <h3 id="published-limits">Published limits interviews use</h3>
+        <table>
+            <tr><th>Limit</th><th>Value</th><th>Source (checked December 2026)</th></tr>
+            <tr><td>Amazon S3 request rate</td><td>at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second <strong>per partitioned prefix</strong>; scales up gradually, returning 503 Slow Down while it scales</td><td><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html">S3 performance guidelines</a></td></tr>
+            <tr><td>DynamoDB partition throughput</td><td>3,000 read units and 1,000 write units per second per partition (a read unit is one strongly consistent read of up to 4 KB, or two eventually consistent; a write unit is one write of up to 1 KB)</td><td><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html">DynamoDB partition key design</a></td></tr>
+            <tr><td>Prometheus storage</td><td>"an average of only 1-2 bytes per sample"; <code>needed_disk_space = retention_time_seconds * ingested_samples_per_second * bytes_per_sample</code>; default retention 15 days</td><td><a href="https://prometheus.io/docs/prometheus/latest/storage/">Prometheus storage docs</a></td></tr>
+        </table>
+        <p>The point of these in an interview is the shape, not the digits: a hot key or a single prefix has a per-partition ceiling, so the design spreads load across keys.</p>
+
+        <!-- ============================================ -->
+        <!-- 6. Worked sizing examples -->
+        <!-- ============================================ -->
+        <h2 id="worked-sizing-examples">6. Worked Sizing Examples</h2>
+
+        <p>Each example states its assumptions, computes in Python (the output shown is the script's real output), rounds the answer, and lists what would change it. Practise them on paper first, then check.</p>
+
+        <!-- Example 1 -->
+        <h3 id="sizing-servers-50k-rps">Example 1: Servers for 50,000 requests a second across 3 zones</h3>
+
+        <p><strong>Prompt:</strong> "How many servers do we need for 50,000 requests a second? We run in 3 availability zones and must survive losing one."</p>
+
+        <table>
+            <tr><th>Assumption</th><th>Value</th><th>Source</th></tr>
+            <tr><td>Peak load</td><td>50,000 req/s</td><td>given; confirm it is the peak, not the average</td></tr>
+            <tr><td>Per-instance throughput at the latency SLO (the knee)</td><td>1,000 req/s</td><td>assumed; would come from a load test</td></tr>
+            <tr><td>Target utilisation, normal operation</td><td>70% of the knee</td><td>planning choice</td></tr>
+            <tr><td>Accepted utilisation with one zone down</td><td>90% of the knee</td><td>planning choice</td></tr>
+            <tr><td>Zones</td><td>3, load spread evenly</td><td>given</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">size_servers.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+import math
+
+peak_rps = 50_000          # stated: this is the peak, not the daily average
+knee_rps = 1_000           # measured per instance at the latency SLO (load test)
+normal_util = 0.70         # run at 70% of the knee in normal operation
+failover_util = 0.90       # accept up to 90% of the knee while a zone is down
+zones = 3
+
+normal = math.ceil(peak_rps / (knee_rps * normal_util))
+per_zone_normal = math.ceil(normal / zones)
+
+survivors = zones - 1
+after_loss = math.ceil(peak_rps / (knee_rps * failover_util))
+per_zone_loss = math.ceil(after_loss / survivors)
+
+per_zone = max(per_zone_normal, per_zone_loss)
+total = per_zone * zones
+print(f"normal operation: {normal} instances -&gt; {per_zone_normal} per zone")
+print(f"one zone lost:    {after_loss} instances in {survivors} zones -&gt; {per_zone_loss} per zone")
+print(f"plan: {per_zone} per zone x {zones} zones = {total} instances")
+print(f"utilisation at peak: {peak_rps / (total * knee_rps):.0%} of the knee, "
+      f"{peak_rps / (per_zone * survivors * knee_rps):.0%} after losing a zone")
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+normal operation: 72 instances -&gt; 24 per zone
+one zone lost:    56 instances in 2 zones -&gt; 28 per zone
+plan: 28 per zone x 3 zones = 84 instances
+utilisation at peak: 60% of the knee, 89% after losing a zone
+</pre>
+        </div>
+
+        <p><strong>Answer:</strong> about 84 instances, 28 per zone. The zone-loss constraint wins: normal operation alone needs 72. A shortcut to say aloud: with <em>n</em> zones, surviving the loss of one needs <em>n / (n - 1)</em> of the capacity, 1.5x for 3 zones. <strong>Sanity check:</strong> 84 x 1,000 = 84,000 req/s of raw capacity for a 50,000 peak, 1.68x.</p>
+        <p><strong>What would change the answer:</strong> if 50,000 is the daily <em>average</em> and the peak factor is 2, the answer doubles to 168. If a load test shows a knee of 500 req/s, it also doubles. Rolling deploys take instances out (deploy in small batches, or add N+1 per zone). Other limits may bind first: database connections (instances x pool size), downstream rate limits, and load balancer capacity. The load-testing page's <a href="../devops/load-testing.html#worked-example-from-per-pod-throughput-to-replicas-nodes-and">worked example</a> carries the same method on to HPA settings, nodes and cost.</p>
+
+        <!-- Example 2 -->
+        <h3 id="sizing-log-ingest">Example 2: Log ingest and storage for a fleet</h3>
+
+        <p><strong>Prompt:</strong> "2,000 hosts send logs to a central search cluster. Keep 14 days searchable and a year in a cheap archive. How much ingest and storage?"</p>
+
+        <table>
+            <tr><th>Assumption</th><th>Value</th><th>Source</th></tr>
+            <tr><td>Hosts</td><td>2,000</td><td>given</td></tr>
+            <tr><td>Log lines per host</td><td>20 per second, daily average</td><td>assumed; measure with the shipper's metrics</td></tr>
+            <tr><td>Average line size</td><td>500 bytes</td><td>assumed; sample real logs</td></tr>
+            <tr><td>Peak factor</td><td>3x the average</td><td>assumed (incidents and deploys log more)</td></tr>
+            <tr><td>Hot tier</td><td>14 days, index overhead 1.3x, 1 primary + 1 replica, disks at most 80% full</td><td>overhead depends on the engine and mapping: measure</td></tr>
+            <tr><td>Cold archive</td><td>365 days, compressed 10:1, object storage (durability handled by the store)</td><td>compression of text logs varies: test on a sample</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">size_logs.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+DAY = 86_400
+hosts = 2_000
+lines_per_s = 20            # per host, daily average
+line_bytes = 500            # average raw line size
+peak_factor = 3             # busiest minute vs the daily average (assumption)
+hot_days, index_overhead, copies, fill = 14, 1.3, 2, 0.80   # 1 primary + 1 replica, disks 80% full
+cold_days, compression = 365, 10                            # gzip/zstd on text logs: assume 10:1
+
+avg = hosts * lines_per_s * line_bytes                       # bytes per second
+per_day = avg * DAY
+hot = per_day * hot_days * index_overhead * copies
+cold = per_day * cold_days / compression
+
+print(f"events: {hosts * lines_per_s:,}/s average, {hosts * lines_per_s * peak_factor:,}/s peak")
+print(f"ingest: {avg / 1e6:.0f} MB/s average, {avg * peak_factor / 1e6:.0f} MB/s peak "
+      f"({avg * peak_factor * 8 / 1e6:.0f} Mbit/s)")
+print(f"raw per day: {per_day / 1e12:.3f} TB")
+print(f"hot tier: {hot / 1e12:.1f} TB stored, {hot / fill / 1e12:.1f} TB of disk at {fill:.0%} full")
+print(f"cold archive: {cold / 1e12:.1f} TB for {cold_days} days")
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+events: 40,000/s average, 120,000/s peak
+ingest: 20 MB/s average, 60 MB/s peak (480 Mbit/s)
+raw per day: 1.728 TB
+hot tier: 62.9 TB stored, 78.6 TB of disk at 80% full
+cold archive: 63.1 TB for 365 days
+</pre>
+        </div>
+
+        <p><strong>Answer:</strong> about 20 MB/s average and 60 MB/s (about 0.5 Gbit/s) peak ingest; about 1.7 TB of raw logs a day; about 80 TB of hot disk; about 63 TB in the archive. <strong>Sanity check:</strong> 1.7 TB a day is 20 MB/s x 86,400 s, consistent; the archive (a year at 10:1) and the hot tier (2 weeks, indexed and replicated) come out similar in size, which is plausible.</p>
+        <p><strong>What would change the answer:</strong> debug logging left on (line rate up 10x), larger JSON lines, a second replica (hot tier up 50%), and dropping or sampling noisy sources at the shipper, which is usually the cheapest fix. Size the ingest path for the peak and for catch-up after an outage: shippers replay their buffers, so ingest briefly runs above the normal peak. See <a href="../application/logging-stacks.html">Logging Stacks</a> for the components.</p>
+
+        <!-- Example 3 -->
+        <h3 id="sizing-cdn-egress">Example 3: Image egress and origin load behind a CDN</h3>
+
+        <p><strong>Prompt:</strong> "10 million daily users each view about 100 images a day. How much bandwidth, and what reaches our origin?"</p>
+
+        <table>
+            <tr><th>Assumption</th><th>Value</th><th>Source</th></tr>
+            <tr><td>Daily active users</td><td>10 million</td><td>given</td></tr>
+            <tr><td>Image requests per user per day</td><td>100</td><td>given</td></tr>
+            <tr><td>Average image size</td><td>200 KB (resized, modern format)</td><td>assumed; from the image service's logs</td></tr>
+            <tr><td>Peak factor</td><td>3x the average</td><td>assumed</td></tr>
+            <tr><td>CDN cache hit ratio</td><td>95% (also shown at 90% and 99%)</td><td>assumed; from the CDN's reports</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">size_cdn.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+DAY = 86_400
+daily_users = 10_000_000
+images_per_user = 100       # image requests per user per day
+image_bytes = 200_000       # 200 KB average after resizing
+peak_factor = 3
+
+requests = daily_users * images_per_user
+avg_rps = requests / DAY
+bytes_day = requests * image_bytes
+avg_bits = bytes_day * 8 / DAY
+
+print(f"requests: {requests:,}/day = {avg_rps:,.0f}/s average, {avg_rps * peak_factor:,.0f}/s peak")
+print(f"egress: {bytes_day / 1e12:.0f} TB/day, {avg_bits / 1e9:.1f} Gbit/s average, "
+      f"{avg_bits * peak_factor / 1e9:.1f} Gbit/s peak, {bytes_day * 30 / 1e15:.0f} PB per 30 days")
+for hit in (0.90, 0.95, 0.99):
+    miss = 1 - hit
+    print(f"hit ratio {hit:.0%}: origin {avg_rps * peak_factor * miss:,.0f} req/s and "
+          f"{avg_bits * peak_factor * miss / 1e9:.2f} Gbit/s at peak, "
+          f"{bytes_day * miss / 1e12:.0f} TB/day")
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+requests: 1,000,000,000/day = 11,574/s average, 34,722/s peak
+egress: 200 TB/day, 18.5 Gbit/s average, 55.6 Gbit/s peak, 6 PB per 30 days
+hit ratio 90%: origin 3,472 req/s and 5.56 Gbit/s at peak, 20 TB/day
+hit ratio 95%: origin 1,736 req/s and 2.78 Gbit/s at peak, 10 TB/day
+hit ratio 99%: origin 347 req/s and 0.56 Gbit/s at peak, 2 TB/day
+</pre>
+        </div>
+
+        <p><strong>Answer:</strong> about 1 billion image requests a day (about 12,000/s average, 35,000/s peak), 200 TB a day of egress (about 56 Gbit/s at peak, 6 PB a month). At a 95% hit ratio the origin sees about 1,700 req/s and 2.8 Gbit/s at peak. <strong>Sanity check:</strong> 200 KB x 1 billion = 2 x 10<sup>14</sup> bytes = 200 TB; per second, 2 x 10<sup>14</sup> x 8 / 86,400 is about 18.5 Gbit/s.</p>
+        <p><strong>What would change the answer:</strong> the hit ratio dominates origin load: going from 95% to 99% cuts origin traffic 5x, from 95% to 90% doubles it. A cold cache after a purge, or a long tail of rarely viewed images, lowers it. If the origin is S3, 1,700 GETs a second is well under the 11,000 per partitioned prefix S3 documents, but S3 scales prefixes gradually, so a sudden purge can still produce 503 Slow Down responses. Egress usually dominates the cost, so image size (format, resizing) is the first lever.</p>
+
+        <!-- Example 4 -->
+        <h3 id="sizing-prometheus">Example 4: Prometheus capacity</h3>
+
+        <p><strong>Prompt:</strong> "We have 500 Kubernetes nodes and about 5,000 pods. How much disk does a Prometheus server need for 15 days of metrics?"</p>
+
+        <table>
+            <tr><th>Assumption</th><th>Value</th><th>Source</th></tr>
+            <tr><td>Series per node (node exporter, kubelet, cAdvisor)</td><td>1,000</td><td>assumed; varies widely with exporters and labels: check <code>prometheus_tsdb_head_series</code></td></tr>
+            <tr><td>Application series per pod</td><td>200</td><td>assumed</td></tr>
+            <tr><td>Scrape interval</td><td>30 s</td><td>configuration</td></tr>
+            <tr><td>Bytes per sample</td><td>1 to 2</td><td>Prometheus storage docs</td></tr>
+            <tr><td>Retention</td><td>15 days (the default)</td><td>Prometheus storage docs</td></tr>
+            <tr><td>Disk headroom</td><td><code>retention.size</code> at most 80-85% of the disk</td><td>Prometheus storage docs (compaction needs the rest)</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">size_prometheus.py</span><span class="tag tag-yellow">Python</span></div>
+<pre>
+DAY = 86_400
+nodes, series_per_node = 500, 1_000     # node exporter and kubelet/cAdvisor series per node
+pods, series_per_pod = 5_000, 200       # application series per pod
+scrape_interval = 30                    # seconds
+retention_days = 15                     # the Prometheus default retention
+size_fraction = 0.80                    # keep retention.size at most 80-85% of the disk
+
+series = nodes * series_per_node + pods * series_per_pod
+samples_per_s = series / scrape_interval
+print(f"active series: {series:,}")
+print(f"ingested samples: {samples_per_s:,.0f}/s")
+for bytes_per_sample in (1, 2):         # the docs: "an average of only 1-2 bytes per sample"
+    blocks = retention_days * DAY * samples_per_s * bytes_per_sample
+    print(f"{bytes_per_sample} B per sample: {blocks / 1e9:.1f} GB of blocks, "
+          f"disk of at least {blocks / size_fraction / 1e9:.0f} GB")
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Output</span><span class="tag tag-blue">Result</span></div>
+<pre>
+active series: 1,500,000
+ingested samples: 50,000/s
+1 B per sample: 64.8 GB of blocks, disk of at least 81 GB
+2 B per sample: 129.6 GB of blocks, disk of at least 162 GB
+</pre>
+        </div>
+
+        <p><strong>Answer:</strong> 1.5 million active series, 50,000 samples a second, about 65 to 130 GB of blocks for 15 days: provision about 200 GB, which leaves room for the write-ahead log (kept in 128 MB segments, at least two hours of raw data on busy servers) on top of the 162 GB the 80% rule needs. Run two identical servers for high availability, so the fleet stores it twice.</p>
+        <p><strong>What would change the answer:</strong> a 15-second scrape interval doubles samples and disk. One high-cardinality label (a user ID or a request path with IDs in it) can multiply series by 10x or more, and memory grows with active series, so it fails before disk does. Longer retention moves to remote storage (Thanos or Mimir, see <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a>), where object storage holds the blocks.</p>
+
+        <!-- ============================================ -->
+        <!-- 7. Common mistakes -->
+        <!-- ============================================ -->
+        <h2 id="common-mistakes">7. Common Mistakes</h2>
+
+        <table>
+            <tr><th>Mistake</th><th>Example</th><th>Fix</th></tr>
+            <tr><td>Units</td><td>Comparing 60 MB/s of logs with a "1 G" link without saying Gbit/s vs GB/s (an 8x error); mixing KB and KiB</td><td>Write the unit on every number; convert bytes to bits for links</td></tr>
+            <tr><td>Average instead of peak</td><td>Sizing for 1 billion requests / 86,400 s and stopping there</td><td>State a peak factor, or use the busiest minute from data</td></tr>
+            <tr><td>Forgotten replication</td><td>Disk for one copy of the index when the cluster keeps a replica</td><td>Count copies in the storage formula; say what provides durability</td></tr>
+            <tr><td>Forgotten headroom</td><td>Running at 100% of the knee; ignoring zone loss and deploys</td><td>Target utilisation plus N+1 or zone-loss capacity (section 4)</td></tr>
+            <tr><td>False precision</td><td>"83.7 servers", "62.8992 TB"</td><td>Round up and give one or two significant figures</td></tr>
+            <tr><td>Unstated assumptions</td><td>A number with no source the interviewer can challenge</td><td>An assumptions table: value, unit, source</td></tr>
+            <tr><td>No sanity check</td><td>An answer 1,000x off because a step was in milliseconds</td><td>Recompute one figure another way; compare with a system you know</td></tr>
+            <tr><td>Mental-math rounding stacked up</td><td>Rounding 86,400 to 10<sup>5</sup> and 1,024 to 1,000 and a factor of 3 to 2 in the same direction</td><td>Say each rounding aloud and its direction</td></tr>
+        </table>
+
+        <div class="card card-danger">
+            <h3 id="coding-round-mistakes" class="heading-sm">The coding-round equivalents</h3>
+            <ul>
+                <li>Reading a whole 50 GB file with <code>f.read()</code> or <code>readlines()</code> instead of iterating over lines.</li>
+                <li>Using <code>time.time()</code> for timeouts and rate limits: it jumps when the system clock is set. Use <code>time.monotonic()</code>.</li>
+                <li>Retrying everything, forever, without jitter, at every layer.</li>
+                <li>Unbounded concurrency: starting 10,000 threads or tasks at once and exhausting file descriptors or the target.</li>
+                <li>Catching <code>Exception</code> around the whole loop, so one bad host or line ends the run or hides every error.</li>
+                <li>No tests, or tests that sleep for real and take minutes.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 8. Interview questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">8. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: To find the top 10 of 10 million items, would you sort or use a heap?</div>
+            <div class="a"><p>A heap: <code>heapq.nlargest(10, items)</code> keeps 10 items and runs in O(n log k), while sorting is O(n log n) and holds a sorted copy of everything. The Python docs note that <code>nlargest</code> performs best for small k, <code>sorted()</code> for large k, and <code>max()</code> for k = 1. <code>Counter.most_common(n)</code> uses <code>heapq.nlargest</code> internally. If the data does not fit in memory, count in one streaming pass first, then take the top k.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: For checking 1,000 hosts, threads or asyncio?</div>
+            <div class="a"><p>Both suit I/O-bound work. Threads are simpler and work with blocking libraries (<code>requests</code>, <code>boto3</code>, <code>socket</code>), but each costs memory and a running call cannot be cancelled, so timeouts must be inside the call. asyncio handles thousands of concurrent connections in one thread and can cancel a stuck task with <code>asyncio.timeout()</code>, but every library in the path must be async. For 1,000 hosts either works with bounded concurrency; for 100,000 connections, asyncio.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What is the GIL, and when does it matter?</div>
+            <div class="a"><p>The global interpreter lock lets only one thread run Python bytecode at a time in the default CPython build. It is released while a thread waits on I/O, so threads still speed up network and disk work; CPU-bound Python code does not get faster with threads, so use processes (<code>ProcessPoolExecutor</code>) or a native library. CPython 3.13 added an optional free-threaded build with the GIL disabled; the default build still has it.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: Why add jitter to exponential backoff?</div>
+            <div class="a"><p>Clients that fail together retry together: plain backoff spaces the retries out but keeps them in synchronised waves that hit the recovering service at the same instants. Jitter randomises each sleep so retries arrive at a roughly constant rate. In AWS's published simulation, full jitter (a random sleep between 0 and the capped backoff) did the least work, and plain exponential backoff was "the clear loser".</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: When is it unsafe to retry, and how do you make it safe?</div>
+            <div class="a"><p>When the operation has side effects and is not idempotent: a timed-out "charge card" or "create instance" may already have happened. Make it idempotent with an idempotency key the server deduplicates on, or use an idempotent method (<code>PUT</code> with the full state instead of <code>POST</code>). Never retry permanent errors (most 4xx); retry 429 and 503 honouring <code>Retry-After</code>, with a retry budget so retries cannot multiply load during an outage, and at one layer only.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: You have p95 latency from 10 servers. Can you average them to get the fleet p95?</div>
+            <div class="a"><p>No. Percentiles do not average: a server with little traffic and a slow p95 skews the mean, and the fleet's p95 depends on all the values together. Merge the underlying data instead: raw counts, or histograms with the same buckets (as Prometheus does with <code>histogram_quantile</code> over summed buckets), then compute the percentile once. Also say which percentile method you use: nearest rank and interpolation give different answers on small samples.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: Why use <code>time.monotonic()</code> instead of <code>time.time()</code> for timeouts?</div>
+            <div class="a"><p><code>time.time()</code> is wall-clock time and can go backwards or jump forwards when the clock is set or stepped by NTP; a timeout computed from it can fire instantly or never. <code>time.monotonic()</code> "cannot go backwards" and is not affected by system clock updates; only differences between two readings are meaningful, which is exactly what a timeout or rate limiter needs. Use wall-clock time only for timestamps you show or store.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: A service gets 1 billion requests a day. What peak rate do you design for?</div>
+            <div class="a"><p>1 billion / 86,400 s is about 11,600 req/s on average. Capacity is set by the peak, so state a peak factor (for example 3x, about 35,000 req/s) or, better, use the busiest minute from real metrics, then add growth and failure headroom. Say that the factor is an assumption and what would change it (a daily cycle across one time zone peaks higher than global traffic; launches and sales spike far higher).</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: You run in 3 zones and need to survive losing one. How much capacity do you provision?</div>
+            <div class="a"><p>Enough that the 2 surviving zones carry the full peak: 1.5x the capacity needed at peak (n / (n - 1) for n zones), with load spread evenly so each zone holds a third. With 2 zones it is 2x, which is why 3 zones are common. Compare with your normal-operation target and take the larger; for 50,000 req/s at 1,000 req/s per instance that is 84 instances, not 72 (section 6, example 1).</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: How do you check that a sizing estimate is sane?</div>
+            <div class="a"><p>Recompute one number another way (per day vs per second), check every unit (bits vs bytes, KB vs KiB), compare with a system you know ("600 req/s per instance is plausible for a simple API; 60,000 is not"), and look at which assumption the answer is most sensitive to. Then say what you would measure to replace it: a load test for throughput, real metrics for the peak factor, a data sample for compression.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: Your rate limiter works in one process. How do you enforce one limit across 20 pods?</div>
+            <div class="a"><p>Move the state to a shared store and make the update atomic: an <code>INCR</code> with <code>EXPIRE</code> per client and window in Redis or Valkey, or a token bucket as a server-side Lua script so refill, check and take happen in one step. Name the trade-offs: a network round trip per request, the store as a new dependency (fail open or fail closed?), and clocks (use one time source). A cheaper approximation is a local limit of <code>limit / pods</code> per pod, which is uneven when load is unbalanced.</p></div>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 9. Official documentation -->
+        <!-- ============================================ -->
+        <h2 id="official-documentation">9. Official Documentation</h2>
+
+        <ul>
+            <li><a href="https://docs.python.org/3/library/concurrent.futures.html">Python: concurrent.futures</a>: <code>ThreadPoolExecutor</code>, its default worker count, <code>as_completed</code>, and why running futures cannot be cancelled</li>
+            <li><a href="https://docs.python.org/3/library/asyncio-task.html">Python: Coroutines and Tasks</a>: <code>asyncio.timeout</code>, <code>TaskGroup</code> (both 3.11+), <code>gather</code> and <code>wait_for</code></li>
+            <li><a href="https://docs.python.org/3/library/graphlib.html">Python: graphlib</a>: <code>TopologicalSorter</code>, <code>prepare</code>, <code>get_ready</code>, <code>done</code> and <code>CycleError</code></li>
+            <li><a href="https://docs.python.org/3/library/heapq.html">Python: heapq</a>: the min-heap API and when <code>nlargest</code> beats <code>sorted()</code></li>
+            <li><a href="https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/">AWS Architecture Blog: Exponential Backoff And Jitter</a>: the simulation comparing no jitter, full, equal and decorrelated jitter</li>
+            <li><a href="https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter">Amazon Builders' Library: Timeouts, retries, and backoff with jitter</a>: choosing timeouts from latency percentiles, retry amplification, idempotency, token-bucket retry limits</li>
+            <li><a href="https://sre.google/sre-book/handling-overload/">Google SRE book: Handling Overload</a>: client-side throttling, per-request and per-client retry budgets, criticality</li>
+            <li><a href="https://sre.google/sre-book/addressing-cascading-failures/">Google SRE book: Addressing Cascading Failures</a>: retries, randomised backoff, deadlines and deadline propagation</li>
+            <li><a href="https://prometheus.io/docs/prometheus/latest/storage/">Prometheus: Storage</a>: bytes per sample, the disk formula, retention flags and compaction headroom</li>
+            <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html">Amazon S3: optimizing performance</a> and <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html">DynamoDB: partition key design</a>: the per-prefix and per-partition limits in section 5</li>
+        </ul>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

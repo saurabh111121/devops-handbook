@@ -12,13 +12,13 @@ A study and reference site for DevOps and SRE engineers, from Docker and Kuberne
 |----------|-------|--------|
 | **Containers** | 1 | Docker, Dockerfile, BuildKit, Compose, Docker vs K8s |
 | **Kubernetes Core** | 7 | Architecture, Workloads, Networking, Storage, Scaling & Scheduling, Security, Observability |
-| **Kubernetes Advanced** | 9 | Strategies, Helm & Operators, Progressive Delivery, Service Mesh (Istio), ArgoCD & GitOps, Multi-Tier Deployment, Cluster Upgrades & Lifecycle, Karpenter & EKS Auto Mode, Troubleshooting, YAML Reference |
+| **Kubernetes Advanced** | 10 | Strategies, Helm & Operators, Progressive Delivery, Service Mesh (Istio), ArgoCD & GitOps, Multi-Tier Deployment, Cluster Upgrades & Lifecycle, Karpenter & EKS Auto Mode, AI & GPU Workloads, Troubleshooting, YAML Reference |
 | **DevOps** | 11 | Git, CI/CD, Jenkins, Supply-Chain Security, Secrets Management, SRE Principles, Load Testing & Capacity, Observability, Terraform, Ansible, Platform Engineering |
 | **Infrastructure** | 9 | Linux & Networking, Linux Performance & eBPF, AWS Cloud, AWS Organizations & Guardrails, TLS & Certificates, Databases, Message Queues, Cost & FinOps, Disaster Recovery |
 | **Application** | 6 | Microservices, API & REST, Bash & Python Scripting, Prometheus & Grafana, Logging Stacks, OpenTelemetry & Grafana Alloy |
-| **Interview** | 6 | Interview Prep (system design, scenarios, gotchas, AWS, behavioural) + company prep: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks |
+| **Interview** | 7 | Interview Prep (system design, scenarios, gotchas, AWS, behavioural), Coding & Sizing Rounds + company prep: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks |
 
-**Total: 49 topic pages (59 HTML files including the index pages and the 404 page) | 7 categories | 350+ YAML examples | 500+ interview Q&A**
+**Total: 51 topic pages (61 HTML files including the index pages and the 404 page) | 7 categories | 380+ YAML examples | 540+ interview Q&A**
 
 Every topic page starts with a "Last reviewed" line that names the tool versions its examples assume (for example Kubernetes 1.37). Cloud examples are AWS-first; the AWS pages note the GCP and Azure equivalents.
 
@@ -28,7 +28,7 @@ Every topic page starts with a "Last reviewed" line that names the tool versions
 
 - **Offline-first**: pure HTML/CSS/JS with no CDN or other external files. Open `index.html` from Finder or any browser.
 - **Theme**: follows your system's light or dark setting until you pick one with the toggle; the choice is remembered in the browser.
-- **Search**: covers the section headings of every page (about 1,700 entries). Press `/` to focus it, use the arrow keys and Enter to open a result.
+- **Search**: covers the section headings of every page (about 1,900 entries). Press `/` to focus it, use the arrow keys and Enter to open a result.
 - **"On this page" list** on long pages, and a `#` link on every section heading so you can share a link to it.
 - **Breadcrumbs** on every page: Home › Section › Page.
 - **Phone and tablet layout**: below 1200px wide the top menu folds into a Menu button; tables scroll inside their own box.
@@ -57,11 +57,11 @@ devops-handbook/
 │
 ├── containers/                 ← Docker
 ├── kubernetes-core/            ← Architecture, Workloads, Networking, Storage, Scaling, Security, Observability
-├── kubernetes-advanced/        ← Helm, Progressive Delivery, Istio, ArgoCD, Multi-Tier, Upgrades, Karpenter, Troubleshooting, YAML
+├── kubernetes-advanced/        ← Helm, Progressive Delivery, Istio, ArgoCD, Multi-Tier, Upgrades, Karpenter, GPU Workloads, Troubleshooting, YAML
 ├── devops/                     ← Git, CI/CD, Jenkins, Supply Chain, Secrets, SRE, Load Testing, Observability, Terraform, Ansible, Platform Eng.
 ├── infrastructure/             ← Linux, Linux Performance, AWS, AWS Organizations, TLS, Databases, Queues, FinOps, DR
 ├── application/                ← Microservices, APIs, Scripting, Prometheus, Logging, OpenTelemetry
-└── interview/                  ← Interview prep
+└── interview/                  ← Interview prep, Coding & Sizing Rounds
     └── companies/              ← Company hub: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks
 ```
 

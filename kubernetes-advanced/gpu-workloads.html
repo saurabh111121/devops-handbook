@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI &amp; GPU Workloads on Kubernetes - DevOps/SRE Reference</title>
+    <meta name="description" content="Run AI and GPU workloads on Kubernetes: GPU Operator, MIG and time-slicing, DRA, Kueue queues, vLLM and KServe serving, autoscaling, DCGM metrics and cost.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/gpu-workloads.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="AI &amp; GPU Workloads on Kubernetes">
+    <meta property="og:description" content="Run AI and GPU workloads on Kubernetes: GPU Operator, MIG and time-slicing, DRA, Kueue queues, vLLM and KServe serving, autoscaling, DCGM metrics and cost.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/kubernetes-advanced/gpu-workloads.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">K8s Advanced</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">AI &amp; GPU Workloads</span></nav>
+
+        <h1>AI &amp; GPU Workloads on Kubernetes</h1>
+        <p class="subtitle">Running training, fine-tuning, batch and online inference on GPU nodes: the NVIDIA GPU Operator, GPU sharing, Dynamic Resource Allocation, Kueue, vLLM and KServe, autoscaling on signals that work, GPU observability and cost. Sizing math, manifests, scenarios and interview Q&amp;A.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Kubernetes 1.37 · GPU Operator 26.7 · Kueue 0.21 · vLLM 0.35 · KEDA 2.21</p>
+
+        <!-- ============================================================ -->
+        <!-- 1. WHY GPU WORKLOADS ARE DIFFERENT -->
+        <!-- ============================================================ -->
+
+        <h2 id="why-gpu-workloads-differ">1. Why GPU Workloads Are Different</h2>
+        <p>A web service asks for a slice of CPU and memory that almost every node can give. A model asks for an accelerator that only a few nodes have, that costs many times more per hour, and that the scheduler hands out in whole units. Starting the workload also takes minutes instead of seconds, because the image and the model weights are gigabytes. Most of the platform work on this page follows from those three facts.</p>
+
+        <h3 id="four-workload-types">Four workload types</h3>
+        <table>
+            <tr><th>Workload</th><th>Typical duration</th><th>What matters</th><th>Cost of a failure</th><th>Scheduling need</th></tr>
+            <tr><td>Training (pre-training, large runs)</td><td>Days to weeks, many GPUs on many nodes</td><td>Throughput (samples or tokens per second), interconnect bandwidth</td><td>All work since the last checkpoint, on every GPU in the job</td><td>All-or-nothing start for the whole gang, nodes close together, quotas</td></tr>
+            <tr><td>Fine-tuning</td><td>Hours to a day, 1 to 8 GPUs, often one node</td><td>Time to finish and cost per run</td><td>Rerun from the last checkpoint</td><td>A queue with per-team quota; can wait for capacity</td></tr>
+            <tr><td>Batch inference</td><td>Minutes to hours</td><td>Tokens or items per dollar</td><td>Retry the failed shard</td><td>A queue; tolerates Spot and preemption</td></tr>
+            <tr><td>Online inference</td><td>Always on</td><td>Time to first token (TTFT), inter-token latency, availability</td><td>User-facing errors and slow answers</td><td>Warm capacity, fast scale-up, spread across nodes and zones</td></tr>
+        </table>
+        <p>Training and batch work want a <strong>queue</strong>: wait until enough GPUs are free, then run. Online inference wants <strong>headroom</strong>: capacity already running before the traffic arrives. Mixing them on one pool without rules means either idle GPUs held for inference spikes, or inference starved by a training job. Sections 5 and 7 deal with each side.</p>
+
+        <h3 id="what-is-scarce">What is scarce</h3>
+        <ul>
+            <li><strong>GPUs themselves.</strong> A node has 1, 4 or 8 of them, and the device plugin hands them out as whole units. A pod that keeps a GPU 10% busy still holds 100% of it.</li>
+            <li><strong>GPU memory.</strong> The model's weights and its KV cache (the attention keys and values kept for every token in flight) must fit in GPU memory. Memory, not compute, usually decides which GPU a model needs and how many requests one replica can serve at once.</li>
+            <li><strong>Interconnect.</strong> A model split across GPUs talks over NVLink inside a node and over the network between nodes. Splitting across nodes is far slower than inside one, so placement matters.</li>
+        </ul>
+
+        <h3 id="long-starts">Long starts</h3>
+        <p>A new inference replica has to finish every step below before it serves a request. The <code>vllm/vllm-openai:v0.35.0</code> image for amd64 is about 10.0 GB compressed (Docker Hub, December 2026), and the weights of a 7-billion-parameter model in BF16 are about 15.2 GB.</p>
+        <div class="diagram">
+            <div class="diagram-label">What a cold inference replica waits for</div>
+<pre>
+  Pod Pending (no free GPU)
+        |
+        v
+  New GPU node: launch + boot + driver/toolkit ready + device plugin registers
+        |
+        v
+  Image pull (about 10 GB for the vLLM image) + extraction
+        |
+        v
+  Weights: download (about 15 GB for a 7B BF16 model) or read from a cache
+        |
+        v
+  Load weights into GPU memory, size the KV cache, capture CUDA graphs
+        |
+        v
+  /health returns 200  --&gt;  Ready  --&gt;  receives traffic
+</pre>
+        </div>
+        <p>At an assumed 200 MB/s, the image takes about 50 seconds to download and the weights about 76 seconds; at 1 GB/s, about 10 and 15 seconds. Node launch and load time come on top. That budget is why section 7 scales on leading signals and keeps warm capacity.</p>
+
+        <h3 id="memory-sizing">Memory sizing: weights plus KV cache</h3>
+        <p>Two parts dominate GPU memory for inference:</p>
+        <ul>
+            <li><strong>Weights</strong> = parameters &times; bytes per parameter. BF16 or FP16 use 2 bytes, FP8 uses 1 byte, INT4 about 0.5 bytes (plus a little for quantization scales).</li>
+            <li><strong>KV cache per token</strong> = 2 (one key, one value) &times; layers &times; KV heads &times; head dimension &times; bytes per element. Multiply by the tokens in flight: every running request's prompt plus the tokens generated so far.</li>
+        </ul>
+        <p>Worked example with <a href="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/main/config.json">Qwen2.5-7B-Instruct's published config</a>: <code>num_hidden_layers</code> 28, <code>num_attention_heads</code> 28, <code>num_key_value_heads</code> 4, <code>hidden_size</code> 3584 (so the head dimension is 3584 / 28 = 128), <code>torch_dtype</code> bfloat16. The model card gives 7.61B parameters. Because the model uses grouped-query attention (4 KV heads shared by 28 query heads), its KV cache is 7 times smaller than with one KV head per query head.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">kv_sizing.py</span>
+                <span class="tag tag-green">run with Python 3.12</span>
+            </div>
+<pre>
+params = 7.61e9
+layers, kv_heads, hidden, q_heads = 28, 4, 3584, 28
+head_dim = hidden // q_heads
+GiB = 1024**3
+
+for name, nbytes in [("BF16", 2), ("FP8", 1), ("INT4", 0.5)]:
+    print(f"weights {name}: {params * nbytes / 1e9:.2f} GB = {params * nbytes / GiB:.2f} GiB")
+
+kv_per_token = 2 * layers * kv_heads * head_dim * 2   # BF16 KV cache
+print("head_dim", head_dim)
+print("KV bytes per token (BF16):", kv_per_token, "=", kv_per_token / 1024, "KiB")
+print("KV bytes per token (FP8): ", kv_per_token // 2)
+for ctx in (8192, 32768):
+    print(f"KV for one {ctx}-token sequence: {kv_per_token * ctx / GiB:.3f} GiB")
+print(f"KV for 32 sequences of 8192 tokens: {32 * kv_per_token * 8192 / GiB:.1f} GiB")
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">output</span>
+                <span class="tag tag-blue">checked</span>
+            </div>
+<pre>
+weights BF16: 15.22 GB = 14.17 GiB
+weights FP8: 7.61 GB = 7.09 GiB
+weights INT4: 3.81 GB = 3.54 GiB
+head_dim 128
+KV bytes per token (BF16): 57344 = 56.0 KiB
+KV bytes per token (FP8):  28672
+KV for one 8192-token sequence: 0.438 GiB
+KV for one 32768-token sequence: 1.750 GiB
+KV for 32 sequences of 8192 tokens: 14.0 GiB
+</pre>
+        </div>
+        <p>So 32 concurrent 8k-token requests need about 14.0 GiB of KV cache on top of 14.17 GiB of weights: about 28.2 GiB before activations and runtime overhead. That does not fit a 24 GB GPU and fits an 80 GB one with room to spare. On an 80 GiB GPU, after the weights and an assumed 6 GiB of overhead, about 59.8 GiB is left for the KV cache: about 1.12 million tokens, or about 136 sequences of 8k tokens. vLLM measures the real overhead at start and logs the KV-cache size it reserved.</p>
+        <div class="card card-info">
+            <h4>Rules of thumb that fall out of the formula</h4>
+            <p>Halving bytes per parameter halves the weights; an FP8 KV cache halves memory per token. Longer context costs memory linearly per request, so a server configured for 128k tokens per request serves far fewer requests at once than one configured for 8k. Tensor parallelism (splitting each layer across GPUs) divides the weights per GPU and leaves more memory per GPU for the KV cache.</p>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 2. GPU NODES -->
+        <!-- ============================================================ -->
+
+        <h2 id="gpu-nodes">2. GPU Nodes and the NVIDIA GPU Operator</h2>
+        <p>A Kubernetes node can run GPU pods when three things are present: the NVIDIA kernel driver, the NVIDIA Container Toolkit (which makes the GPU devices and driver libraries visible inside containers), and a device plugin that tells the kubelet how many GPUs the node has. Without the device plugin the node reports no <code>nvidia.com/gpu</code> resource and every GPU pod stays Pending.</p>
+
+        <h3 id="gpu-operator-components">What the GPU Operator installs</h3>
+        <p>The NVIDIA GPU Operator manages that whole stack as DaemonSets driven by one custom resource, the <code>ClusterPolicy</code>. Version 26.7.3 is the current patch release as of December 2026.</p>
+        <table>
+            <tr><th>Component</th><th>What it does</th><th>Pod you see</th><th>Version in 26.7.3</th></tr>
+            <tr><td>NVIDIA driver</td><td>Builds and loads the kernel driver in a container, so nodes need no driver baked in</td><td><code>nvidia-driver-daemonset</code></td><td>per node OS</td></tr>
+            <tr><td>Container Toolkit</td><td>Configures containerd or CRI-O so containers get GPU devices and driver libraries (CDI is on by default)</td><td><code>nvidia-container-toolkit-daemonset</code></td><td>v1.20.2</td></tr>
+            <tr><td>Device plugin</td><td>Advertises <code>nvidia.com/gpu</code> to the kubelet and assigns devices to containers; also does time-slicing and MIG exposure</td><td><code>nvidia-device-plugin-daemonset</code></td><td>v0.20.2</td></tr>
+            <tr><td>GPU Feature Discovery (with Node Feature Discovery)</td><td>Labels nodes with GPU product, memory, count, MIG and driver facts</td><td><code>gpu-feature-discovery</code>, <code>node-feature-discovery-*</code></td><td>v0.20.2 (NFD v0.20.1)</td></tr>
+            <tr><td>DCGM exporter</td><td>Exposes GPU metrics (utilization, memory, temperature, power, XID errors) for Prometheus</td><td><code>nvidia-dcgm-exporter</code></td><td>image tag <code>4.7.0-4.9.0-distroless</code></td></tr>
+            <tr><td>MIG manager</td><td>Applies the MIG layout named in a node label and restarts GPU clients around the change</td><td><code>nvidia-mig-manager</code></td><td>v0.15.2</td></tr>
+            <tr><td>Validator</td><td>Checks each layer works (driver, toolkit, a CUDA test, the plugin) before the next starts</td><td><code>nvidia-operator-validator</code>, <code>nvidia-cuda-validator</code></td><td>part of the operator image since 25.10</td></tr>
+        </table>
+
+        <h3 id="driver-on-the-image">When the driver is already on the node image</h3>
+        <p>Many managed node images ship the driver, and some ship more. Installing a second driver on top fails or fights the first, so match the Operator to the image. If <code>driver.enabled</code> is left on where a driver already exists, the driver pod detects it, labels the node and exits, but it is cleaner to turn it off.</p>
+        <table>
+            <tr><th>Node image (AWS examples)</th><th>Ships</th><th>What to install</th></tr>
+            <tr><td>EKS-optimized AL2023 NVIDIA AMIs</td><td>Driver, Container Toolkit (and fabric manager, EFA pieces); no device plugin</td><td>The Operator with <code>driver.enabled=false</code> and <code>toolkit.enabled=false</code>, or only the NVIDIA device plugin</td></tr>
+            <tr><td>Bottlerocket NVIDIA variants</td><td>Driver, Container Toolkit, device plugin, MIG manager</td><td>Nothing for basic scheduling; if you want the Operator for its other parts, also set <code>devicePlugin.enabled=false</code></td></tr>
+            <tr><td>EKS Auto Mode</td><td>AWS manages the driver and device plugin (not visible as DaemonSets)</td><td>Do not install the Operator's driver or device plugin; request <code>nvidia.com/gpu</code> directly (see the <a href="karpenter.html#eks-auto-mode">Auto Mode section</a>)</td></tr>
+        </table>
+
+        <h3 id="install-gpu-operator">Install with Helm</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">install-gpu-operator.sh</span>
+                <span class="tag tag-green">Helm 4, chart v26.7.3</span>
+            </div>
+<pre>
+helm repo add nvidia https://helm.ngc.nvidia.com/nvidia
+helm repo update
+
+# Node image already has the driver and toolkit (EKS AL2023 NVIDIA AMI):
+helm upgrade --install gpu-operator nvidia/gpu-operator \
+  --namespace gpu-operator --create-namespace \
+  --version v26.7.3 \
+  --set driver.enabled=false \
+  --set toolkit.enabled=false \
+  --wait
+</pre>
+        </div>
+        <p>On plain OS images, drop the two <code>--set</code> lines and the Operator installs the driver as a container. Then check every component and what the node advertises:</p>
+        <div class="cmd">kubectl get pods -n gpu-operator</div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">output</span>
+                <span class="tag tag-blue">one GPU node</span>
+            </div>
+<pre>
+NAME                                                          READY   STATUS      RESTARTS   AGE
+gpu-feature-discovery-x8q2l                                   1/1     Running     0          6m
+gpu-operator-6d8b9f7c4b-kp2vz                                 1/1     Running     0          7m
+gpu-operator-node-feature-discovery-gc-7c9d5d8b5d-rw4fz       1/1     Running     0          7m
+gpu-operator-node-feature-discovery-master-5f7b9c6d8-t9m2c    1/1     Running     0          7m
+gpu-operator-node-feature-discovery-worker-h7k4p              1/1     Running     0          7m
+nvidia-cuda-validator-5xq8j                                   0/1     Completed   0          5m
+nvidia-dcgm-exporter-q2v7n                                    1/1     Running     0          6m
+nvidia-device-plugin-daemonset-m4c9r                          1/1     Running     0          6m
+nvidia-operator-validator-bz6tl                               1/1     Running     0          6m
+</pre>
+        </div>
+        <div class="cmd">kubectl get nodes -L nvidia.com/gpu.product,nvidia.com/gpu.count,nvidia.com/gpu.memory</div>
+
+        <h3 id="nvidia-gpu-resource">The nvidia.com/gpu extended resource</h3>
+        <p>The device plugin registers <code>nvidia.com/gpu</code> as an extended resource. The rules come from Kubernetes, not from NVIDIA:</p>
+        <ul>
+            <li><strong>Whole numbers only.</strong> The API server rejects <code>0.5</code> or <code>500m</code>. Fractions need MIG, time-slicing, MPS or DRA (sections 3 and 4).</li>
+            <li><strong>Set it in <code>limits</code>.</strong> If you set only the limit, the request defaults to it. If you set both, they must be equal. A request without a limit is rejected.</li>
+            <li><strong>No overcommit.</strong> Extended resources cannot be overcommitted. A node with 8 GPUs runs at most 8 pods asking for 1 each, however idle they are.</li>
+            <li><strong>Exclusive by default.</strong> Each GPU goes to one container. Two containers in one pod that both need the same GPU are not possible without a sharing mode.</li>
+        </ul>
+
+        <h3 id="taints-and-labels">Taints, tolerations and GPU labels</h3>
+        <p>Taint GPU nodes so that ordinary pods never land on them (the <a href="karpenter.html#a-gpu-pool">Karpenter GPU pool</a> uses <code>nvidia.com/gpu</code> with <code>NoSchedule</code>), and give GPU pods the matching toleration. The general mechanism is on the <a href="../kubernetes-core/scaling.html#taints-tolerations">Scaling page</a>. GPU Feature Discovery adds labels you can select on:</p>
+        <table>
+            <tr><th>Label</th><th>Example value</th><th>Use</th></tr>
+            <tr><td><code>nvidia.com/gpu.product</code></td><td><code>NVIDIA-H100-80GB-HBM3</code>, <code>Tesla-T4</code></td><td>Pin a workload to one GPU model</td></tr>
+            <tr><td><code>nvidia.com/gpu.memory</code></td><td><code>15360</code> (MiB, a T4)</td><td>Ask for "at least N MiB" with node affinity <code>Gt</code></td></tr>
+            <tr><td><code>nvidia.com/gpu.count</code></td><td><code>8</code></td><td>Whole-node jobs</td></tr>
+            <tr><td><code>nvidia.com/gpu.family</code>, <code>nvidia.com/gpu.compute.major</code></td><td><code>turing</code>, <code>7</code></td><td>Require an architecture (for example compute capability 8 or more for BF16)</td></tr>
+            <tr><td><code>nvidia.com/gpu.machine</code></td><td>the instance type in a cloud</td><td>Reporting</td></tr>
+            <tr><td><code>nvidia.com/mig.capable</code>, <code>nvidia.com/mig.strategy</code></td><td><code>true</code>, <code>single</code></td><td>MIG state (section 3)</td></tr>
+            <tr><td><code>nvidia.com/gpu.replicas</code>, <code>nvidia.com/gpu.sharing-strategy</code></td><td><code>4</code>, <code>time-slicing</code></td><td>Sharing state (section 3)</td></tr>
+        </table>
+
+        <h3 id="gpu-deployment">A Deployment that asks for one H100</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">gpu-deployment.yaml</span>
+                <span class="tag tag-blue">apps/v1</span>
+            </div>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedder
+  namespace: ml
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: embedder
+  template:
+    metadata:
+      labels:
+        app: embedder
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3   # value as GFD reports it
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: server
+          image: registry.example.com/ml/embedder:2.3.1
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+            limits:
+              memory: 16Gi
+              nvidia.com/gpu: 1      # request defaults to the limit
+</pre>
+        </div>
+        <p>Check the exact product string with <code>kubectl get nodes -L nvidia.com/gpu.product</code> before you pin it: a typo leaves pods Pending with "didn't match Pod's node affinity/selector". To accept any GPU with enough memory instead, use node affinity on <code>nvidia.com/gpu.memory</code> with operator <code>Gt</code>.</p>
+
+        <!-- ============================================================ -->
+        <!-- 3. SHARING A GPU -->
+        <!-- ============================================================ -->
+
+        <h2 id="sharing-a-gpu">3. Sharing a GPU: MIG, Time-Slicing and MPS</h2>
+        <p>A notebook, a small embedding model or a CI test rarely needs a whole 80 GB GPU. Sharing raises use, but each method trades isolation differently.</p>
+
+        <h3 id="mig">Multi-Instance GPU (MIG)</h3>
+        <p>MIG splits one physical GPU into up to 7 hardware instances, each with its own share of memory, streaming multiprocessors (SMs) and L2 cache. It needs compute capability 8.0 or newer; NVIDIA lists support on A100 and A30 (Ampere), H100, H200, H20 and GH200 (Hopper), and B200, GB200, B300 and GB300 (Blackwell), among others (<a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-gpus.html">supported GPUs</a>). Profiles are named <em>compute slices</em>g.<em>memory</em>gb. For H100 80GB:</p>
+        <table>
+            <tr><th>Profile</th><th>Memory share</th><th>SM share</th><th>Instances per GPU</th></tr>
+            <tr><td><code>1g.10gb</code></td><td>1/8</td><td>1/7</td><td>7</td></tr>
+            <tr><td><code>1g.20gb</code></td><td>1/4</td><td>1/7</td><td>4</td></tr>
+            <tr><td><code>2g.20gb</code></td><td>2/8</td><td>2/7</td><td>3</td></tr>
+            <tr><td><code>3g.40gb</code></td><td>4/8</td><td>3/7</td><td>2</td></tr>
+            <tr><td><code>4g.40gb</code></td><td>4/8</td><td>4/7</td><td>1</td></tr>
+            <tr><td><code>7g.80gb</code></td><td>full</td><td>7/7</td><td>1</td></tr>
+        </table>
+        <p>The GPU Operator's MIG manager applies a layout when you label the node, and reports progress in <code>nvidia.com/mig.config.state</code> (<code>pending</code>, then <code>success</code> or <code>failed</code>). GPU pods on that node are stopped while the layout changes, so drain or cordon it first.</p>
+        <div class="cmd">kubectl label node gpu-node-3 nvidia.com/mig.config=all-1g.10gb --overwrite</div>
+        <p>How the device plugin exposes the instances depends on the MIG strategy (Helm value <code>mig.strategy</code>, default <code>single</code> in the Operator):</p>
+        <table>
+            <tr><th>Strategy</th><th>Resource name pods request</th><th>Labels after applying</th><th>Use when</th></tr>
+            <tr><td><code>single</code></td><td><code>nvidia.com/gpu</code> (each instance counts as one)</td><td><code>nvidia.com/gpu.count=7</code>, <code>nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3-MIG-1g.10gb</code></td><td>Every GPU on the node uses the same profile; workloads need no changes</td></tr>
+            <tr><td><code>mixed</code></td><td>One resource per profile, such as <code>nvidia.com/mig-1g.10gb</code> or <code>nvidia.com/mig-3g.40gb</code></td><td><code>nvidia.com/mig-1g.10gb.count=2</code>, <code>nvidia.com/mig-3g.40gb.memory=40320</code></td><td>Different sizes on one node (for example the <code>all-balanced</code> layout)</td></tr>
+        </table>
+
+        <h3 id="time-slicing">Time-slicing</h3>
+        <p>Time-slicing makes the device plugin advertise each GPU several times. With <code>replicas: 4</code>, a node with 1 GPU reports <code>nvidia.com/gpu: 4</code>, and four pods take turns on the same GPU. NVIDIA's own wording: "there is no memory or fault-isolation between replicas". One pod can use all the GPU memory and make the others fail with out-of-memory errors, and a crash that resets the GPU hits all of them.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">time-slicing-config-all.yaml</span>
+                <span class="tag tag-blue">v1 ConfigMap</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: time-slicing-config-all
+  namespace: gpu-operator
+data:
+  any: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4
+</pre>
+        </div>
+        <p>Create it with <code>kubectl create -n gpu-operator -f time-slicing-config-all.yaml</code> and point the ClusterPolicy at it. The Operator does not watch the ConfigMap for later edits; follow NVIDIA's "Updating a Time-Slicing Config Map" steps when you change it.</p>
+        <div class="cmd">kubectl patch clusterpolicies.nvidia.com/cluster-policy -n gpu-operator --type merge -p '{"spec": {"devicePlugin": {"config": {"name": "time-slicing-config-all", "default": "any"}}}}'</div>
+        <ul>
+            <li><code>replicas</code> is the number of pods that can share one GPU, not a share of memory or compute. Nothing stops one replica from using it all.</li>
+            <li>With <code>renameByDefault: false</code> the resource keeps its name and the product label gets a suffix (<code>nvidia.com/gpu.product=Tesla-T4-SHARED</code>), so pods that must not share can select the unsuffixed label. With <code>true</code>, the shared resource is advertised as <code>nvidia.com/gpu.shared</code>.</li>
+            <li>With time-slicing, the DCGM exporter cannot attribute metrics to containers.</li>
+        </ul>
+
+        <h3 id="mps">MPS</h3>
+        <p>CUDA Multi-Process Service (MPS) runs kernels from several processes on the GPU at the same time instead of in turns. The NVIDIA device plugin has supported MPS sharing since v0.15.0, marked experimental in its README. Each replica gets an equal share of the GPU's memory and compute, which is a limit time-slicing does not give, but a fault in one client can still affect the others. It works on full GPUs, not on MIG instances.</p>
+
+        <h3 id="sharing-comparison">Comparison</h3>
+        <table>
+            <tr><th>Method</th><th>Isolation</th><th>Memory limit per workload</th><th>Typical use</th></tr>
+            <tr><td>Whole GPU</td><td>Full (one container per GPU)</td><td>The whole GPU</td><td>Training, production inference</td></tr>
+            <tr><td>MIG</td><td>Hardware partitions: own memory, SMs and L2 cache</td><td>Fixed by the profile (for example about 10 GB in <code>1g.10gb</code>)</td><td>Multi-tenant inference, dev and test on large GPUs that support it</td></tr>
+            <tr><td>MPS (device plugin, experimental)</td><td>Memory and compute limits per client; shared fault domain</td><td>An equal fraction of the GPU</td><td>Many small cooperative processes from one team</td></tr>
+            <tr><td>Time-slicing</td><td>None for memory or faults</td><td>None</td><td>Notebooks, CI, light dev work where an occasional OOM is acceptable</td></tr>
+        </table>
+
+        <!-- ============================================================ -->
+        <!-- 4. DRA -->
+        <!-- ============================================================ -->
+
+        <h2 id="dynamic-resource-allocation">4. Dynamic Resource Allocation (DRA)</h2>
+        <p>The device plugin can only say "this node has 8 of <code>nvidia.com/gpu</code>". Dynamic Resource Allocation lets a pod describe the device it needs (product, memory, architecture), lets drivers publish what each node has with attributes, and lets the scheduler match the two. It works like persistent volumes for devices: a claim is requested, then allocated. The core of DRA graduated to GA in Kubernetes 1.34 with the <code>resource.k8s.io/v1</code> API. Partitionable devices (handing out slices of one device, MIG-style, on demand) and consumable capacity (sharing one device by capacity) became stable in 1.38. The handbook's <a href="yaml-reference.html">YAML reference</a> lists DRA among the resource kinds; this section is the full treatment.</p>
+
+        <h3 id="dra-objects">The objects</h3>
+        <table>
+            <tr><th>Object</th><th>Who creates it</th><th>What it holds</th></tr>
+            <tr><td><code>DeviceClass</code></td><td>Admin or the driver's chart (cluster-scoped)</td><td>A named class of devices with CEL selectors and optional config, for example <code>gpu.nvidia.com</code></td></tr>
+            <tr><td><code>ResourceSlice</code></td><td>The DRA driver on each node</td><td>The devices in a pool, each with attributes (product, architecture) and capacity (memory)</td></tr>
+            <tr><td><code>ResourceClaim</code></td><td>User</td><td>A request for devices; every pod that references it shares the same allocated devices</td></tr>
+            <tr><td><code>ResourceClaimTemplate</code></td><td>User</td><td>A claim blueprint; Kubernetes creates one claim per pod and deletes it with the pod</td></tr>
+            <tr><td>Pod <code>spec.resourceClaims</code> and container <code>resources.claims</code></td><td>User</td><td>Which claims the pod uses, and which containers see each one</td></tr>
+        </table>
+        <div class="diagram">
+            <div class="diagram-label">How a GPU claim is allocated</div>
+<pre>
+  DRA driver (kubelet plugin) --publishes--&gt; ResourceSlice: node gpu-node-1, devices gpu-0..gpu-7
+                                                 attributes: productName, architecture, type
+                                                 capacity:   memory
+  Pod --references--&gt; ResourceClaimTemplate --creates--&gt; ResourceClaim (one per pod)
+        |
+        v
+  kube-scheduler: DeviceClass selectors AND claim selectors (CEL) against every ResourceSlice
+        |              picks a node and specific devices, writes status.allocation on the claim
+        v
+  kubelet on that node --calls--&gt; DRA driver: prepare gpu-3 (CDI device for the container)
+        |
+        v
+  Container starts with exactly the allocated GPU
+</pre>
+        </div>
+
+        <h3 id="dra-claim-example">A claim for one GPU with at least 40 GiB</h3>
+        <p>In <code>resource.k8s.io/v1</code>, each request names exactly one way to satisfy it: <code>exactly</code> (one device class with selectors) or <code>firstAvailable</code> (an ordered list of alternatives, called the prioritized list). <code>deviceClassName</code> sits inside <code>exactly</code>, not directly on the request as in the older <code>v1beta1</code> shape. The CEL expressions read the attributes and capacity the NVIDIA driver publishes under its domain <code>gpu.nvidia.com</code>.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">gpu-claim-template.yaml</span>
+                <span class="tag tag-blue">resource.k8s.io/v1</span>
+            </div>
+<pre>
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: one-large-gpu
+  namespace: ml
+spec:
+  spec:
+    devices:
+      requests:
+        - name: gpu
+          exactly:
+            deviceClassName: gpu.nvidia.com
+            allocationMode: ExactCount
+            count: 1
+            selectors:
+              - cel:
+                  expression: device.capacity["gpu.nvidia.com"].memory.isGreaterThan(quantity("40Gi"))
+              - cel:
+                  expression: device.attributes["gpu.nvidia.com"].architecture == "Hopper"
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">pod-with-claim.yaml</span>
+                <span class="tag tag-blue">v1 Pod</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: trainer-0
+  namespace: ml
+spec:
+  restartPolicy: Never
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  resourceClaims:
+    - name: gpu
+      resourceClaimTemplateName: one-large-gpu
+  containers:
+    - name: trainer
+      image: registry.example.com/ml/trainer:1.4.0
+      resources:
+        claims:
+          - name: gpu        # this container gets the claimed device
+        limits:
+          memory: 64Gi
+</pre>
+        </div>
+        <p>Note what is missing: no <code>nvidia.com/gpu</code> in limits. The GPU comes from the claim. To share one GPU between two containers, list the same claim in both; to share it between pods, create a <code>ResourceClaim</code> and reference it by <code>resourceClaimName</code> from each pod.</p>
+        <p>What the driver publishes, trimmed to one device (the attribute names are the driver's; the values are illustrative, so read yours with <code>kubectl get resourceslices -o yaml</code>):</p>
+        <div class="cmd">kubectl get resourceslices</div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">output</span>
+                <span class="tag tag-blue">kubectl</span>
+            </div>
+<pre>
+NAME                                     NODE         DRIVER           POOL         AGE
+gpu-node-1-gpu.nvidia.com-x7k2p          gpu-node-1   gpu.nvidia.com   gpu-node-1   12m
+</pre>
+        </div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">resourceslice.yaml (trimmed)</span>
+                <span class="tag tag-blue">resource.k8s.io/v1</span>
+            </div>
+<pre>
+apiVersion: resource.k8s.io/v1
+kind: ResourceSlice
+metadata:
+  name: gpu-node-1-gpu.nvidia.com-x7k2p
+spec:
+  driver: gpu.nvidia.com
+  nodeName: gpu-node-1
+  pool:
+    name: gpu-node-1
+    generation: 1
+    resourceSliceCount: 1
+  devices:
+    - name: gpu-0
+      attributes:
+        type:
+          string: gpu
+        productName:
+          string: NVIDIA H100 80GB HBM3
+        architecture:
+          string: Hopper
+      capacity:
+        memory:
+          value: 80Gi
+</pre>
+        </div>
+
+        <h3 id="dra-vs-device-plugin">What DRA adds over the device plugin</h3>
+        <table>
+            <tr><th>Need</th><th>Device plugin</th><th>DRA</th></tr>
+            <tr><td>Pick a device by memory, product or architecture</td><td>Node labels only; any GPU on the node may be assigned</td><td>CEL selectors on each device's attributes and capacity</td></tr>
+            <tr><td>Share one GPU between containers or pods</td><td>Only through time-slicing or MPS, cluster-wide config</td><td>Reference the same claim</td></tr>
+            <tr><td>Fallback choices ("an H100, else two smaller GPUs")</td><td>No</td><td><code>firstAvailable</code> prioritized list</td></tr>
+            <tr><td>Hand out parts of a device on demand</td><td>MIG layouts fixed ahead by node label</td><td>Partitionable devices (stable in 1.38)</td></tr>
+            <tr><td>Monitoring access to a device in use</td><td>No</td><td>Admin access requests, for privileged namespaces</td></tr>
+            <tr><td>Maturity for NVIDIA GPUs (December 2026)</td><td>The default, production-proven</td><td>New; see the driver status below</td></tr>
+        </table>
+        <div class="card card-warning">
+            <h4>Do not let two systems hand out the same GPUs</h4>
+            <p>The device plugin and a DRA driver both assign GPUs on a node, and neither knows about the other's allocations. Run one per node pool. The GPU Operator builds this in: its chart deploys either a <code>ClusterPolicy</code> (device plugin stack) or a <code>GPUCluster</code> (DRA stack), and NVIDIA's documentation says not to deploy both.</p>
+        </div>
+
+        <h3 id="nvidia-dra-driver">NVIDIA's DRA driver for GPUs</h3>
+        <p>The driver now lives at <a href="https://github.com/kubernetes-sigs/dra-driver-nvidia-gpu">kubernetes-sigs/dra-driver-nvidia-gpu</a> (it moved from the NVIDIA organisation). As of December 2026 the newest release is v0.5.1, and it needs Kubernetes 1.32 or newer. It installs these DeviceClasses: <code>gpu.nvidia.com</code>, <code>mig.nvidia.com</code>, <code>vfio.gpu.nvidia.com</code>, <code>compute-domain-daemon.nvidia.com</code> and <code>compute-domain-default-channel.nvidia.com</code>.</p>
+        <ul>
+            <li><strong>GPU allocation</strong>: the project README says it is not yet officially supported and the GPU kubelet plugin is off by default. You turn it on explicitly (the Helm flag below). NVIDIA's GPU Operator 26.7 documentation lists full-GPU and existing-MIG allocation as generally available through its DRA mode, while the same release's chart describes that <code>GPUCluster</code> mode as experimental and off by default. Treat DRA for GPUs as something to pilot on one node pool, and keep the device plugin for production pools until the two sources agree.</li>
+            <li><strong>ComputeDomains</strong>: officially supported. A ComputeDomain sets up secure memory sharing between GPUs on different nodes of a multi-node NVLink system, for jobs that span them.</li>
+        </ul>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">install-dra-driver.sh</span>
+                <span class="tag tag-orange">GPU allocation opt-in</span>
+            </div>
+<pre>
+helm install dra-driver-nvidia-gpu \
+  oci://registry.k8s.io/dra-driver-nvidia/charts/dra-driver-nvidia-gpu \
+  --version 0.5.1 \
+  --create-namespace --namespace dra-driver-nvidia-gpu \
+  --set gpuResourcesEnabledOverride=true
+# When the GPU Operator manages the driver, also set nvidiaDriverRoot=/run/nvidia/driver
+</pre>
+        </div>
+        <div class="cmd">kubectl get deviceclasses</div>
+        <p>On EKS Auto Mode with Kubernetes 1.36 or newer, AWS runs the NVIDIA DRA driver for you, and you create the <code>gpu.nvidia.com</code> DeviceClass yourself with a selector such as <code>device.driver == 'gpu.nvidia.com' &amp;&amp; device.attributes['gpu.nvidia.com'].type == 'gpu'</code>.</p>
+
+        <!-- ============================================================ -->
+        <!-- 5. KUEUE -->
+        <!-- ============================================================ -->
+
+        <h2 id="batch-and-training-with-kueue">5. Batch and Training with Kueue</h2>
+        <p>The kube-scheduler places pods one at a time, as soon as they fit. For GPU batch work that causes three problems:</p>
+        <ul>
+            <li><strong>No fair share.</strong> ResourceQuota caps a namespace but cannot lend one team's idle GPUs to another and take them back later. Whoever submits first wins.</li>
+            <li><strong>Partial starts.</strong> A distributed job of 4 pods with 8 GPUs each may get 3 pods running and the 4th Pending. The 24 GPUs it holds do nothing while it waits, and two such jobs can block each other forever.</li>
+            <li><strong>Pending pods everywhere.</strong> Thousands of Pending pods slow the scheduler and make autoscalers buy nodes for work that should wait in a queue.</li>
+        </ul>
+        <p>Kueue is a kubernetes-sigs project that queues whole jobs and decides <em>when</em> a job may start; the kube-scheduler still decides <em>where</em> each pod goes. As of December 2026 the current release is v0.21.2 and its API is <code>kueue.x-k8s.io/v1beta2</code>; v0.21.0 removed <code>v1beta1</code>, so older examples with <code>spec.cohort</code> no longer apply. Kueue recommends Kubernetes 1.35 or newer.</p>
+        <div class="cmd">helm install kueue oci://registry.k8s.io/kueue/charts/kueue --version=0.21.2 --namespace kueue-system --create-namespace --wait --timeout 300s</div>
+
+        <h3 id="kueue-objects">The objects</h3>
+        <table>
+            <tr><th>Object</th><th>Scope</th><th>What it does</th></tr>
+            <tr><td><code>ResourceFlavor</code></td><td>Cluster</td><td>A kind of capacity, such as "H100 on-demand". Its <code>nodeLabels</code> and <code>tolerations</code> are added to the pods of an admitted job, so they land on that capacity</td></tr>
+            <tr><td><code>ClusterQueue</code></td><td>Cluster</td><td>Quotas per flavor and resource, the cohort it belongs to, borrowing and preemption rules</td></tr>
+            <tr><td><code>LocalQueue</code></td><td>Namespace</td><td>What users submit to; points at one ClusterQueue</td></tr>
+            <tr><td><code>Workload</code></td><td>Namespace</td><td>Created by Kueue for each job: its total resource needs and its admission status</td></tr>
+        </table>
+        <div class="diagram">
+            <div class="diagram-label">How Kueue admits a Job</div>
+<pre>
+  Job (label kueue.x-k8s.io/queue-name: team-a)  --webhook--&gt;  spec.suspend: true
+        |
+        v
+  Workload: 2 pods x 8 nvidia.com/gpu = 16 GPUs  --&gt;  LocalQueue team-a  --&gt;  ClusterQueue team-a
+        |
+        v
+  Quota check: nominal quota, plus what the cohort can lend, minus what is in use
+        |  fits?            no --&gt; stays queued (or preempts lower-priority work, if allowed)
+        v  yes
+  Admitted: flavor h100 assigned, nodeSelector and tolerations injected, spec.suspend: false
+        |
+        v
+  Job controller creates pods  --&gt;  kube-scheduler places them
+</pre>
+        </div>
+
+        <h3 id="kueue-quotas">Flavors, quotas, cohorts and borrowing</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">kueue-queues.yaml</span>
+                <span class="tag tag-purple">kueue.x-k8s.io/v1beta2</span>
+            </div>
+<pre>
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: h100
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: team-a
+spec:
+  cohortName: ml-research          # queues in one cohort lend unused quota to each other
+  namespaceSelector: {}            # which namespaces may use it ({} = all)
+  queueingStrategy: BestEffortFIFO
+  resourceGroups:
+    - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+      flavors:
+        - name: h100
+          resources:
+            - name: cpu
+              nominalQuota: 192
+            - name: memory
+              nominalQuota: 1536Gi
+            - name: nvidia.com/gpu
+              nominalQuota: 16       # guaranteed to this team
+              borrowingLimit: 8      # at most 8 more from idle cohort quota
+              lendingLimit: 8        # keep 8 for this team even when idle
+  preemption:
+    reclaimWithinCohort: Any       # take lent GPUs back when this team needs them
+    borrowWithinCohort:
+      policy: LowerPriority
+      maxPriorityThreshold: 100
+    withinClusterQueue: LowerPriority
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: team-a
+  namespace: team-a
+spec:
+  clusterQueue: team-a
+</pre>
+        </div>
+        <ul>
+            <li><strong>nominalQuota</strong> is what the team is guaranteed. Quota is counted on requests, so a job that requests 16 GPUs uses 16 even if it keeps them idle.</li>
+            <li><strong>Borrowing</strong>: when another ClusterQueue in the cohort has unused quota, this one may use up to <code>borrowingLimit</code> more. <strong>Lending</strong>: <code>lendingLimit</code> caps how much of this queue's idle quota others may borrow.</li>
+            <li><strong>Preemption</strong>: <code>reclaimWithinCohort</code> lets a team evict borrowers to get its own quota back; <code>withinClusterQueue</code> lets a higher-priority job evict a lower one in the same queue. Evicted jobs are suspended and requeued, so they lose the work since their last checkpoint.</li>
+            <li>A workload that asks for a resource not listed in <code>coveredResources</code> cannot be admitted, so list CPU and memory too.</li>
+        </ul>
+
+        <h3 id="kueue-job">Submitting a Job</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">finetune-job.yaml</span>
+                <span class="tag tag-blue">batch/v1</span>
+            </div>
+<pre>
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: finetune-qwen-7b
+  namespace: team-a
+  labels:
+    kueue.x-k8s.io/queue-name: team-a    # the LocalQueue
+spec:
+  suspend: true            # Kueue also sets this; it unsuspends on admission
+  parallelism: 2
+  completions: 2
+  completionMode: Indexed
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: trainer
+          image: registry.example.com/ml/finetune:0.9.2
+          args: ["--resume-from", "/checkpoints/latest"]
+          resources:
+            requests:
+              cpu: "32"
+              memory: 256Gi
+            limits:
+              memory: 256Gi
+              nvidia.com/gpu: 8
+</pre>
+        </div>
+        <p>The Job has no nodeSelector or tolerations: Kueue adds those from the flavor when it admits the Job. Watch the queue:</p>
+        <div class="cmd">kubectl get workloads -n team-a</div>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">output</span>
+                <span class="tag tag-blue">kubectl</span>
+            </div>
+<pre>
+NAME                             QUEUE    RESERVED IN   ADMITTED   AGE
+job-finetune-qwen-7b-3f9c2       team-a   team-a        True       4m
+job-finetune-qwen-7b-eval-8d1a   team-a                            1m
+</pre>
+        </div>
+        <p>An empty <code>RESERVED IN</code> means the workload is waiting. <code>kubectl describe workload</code> on it says why, for example that it does not fit the remaining quota of flavor <code>h100</code>.</p>
+
+        <h3 id="gang-admission">All-or-nothing starts: waitForPodsReady</h3>
+        <p>Quota admission is already all-or-nothing for <em>quota</em>: Kueue admits the Workload for all its pods at once or not at all. It does not guarantee the pods all <em>get nodes</em>: quota can exist while the nodes are still being created, or are fragmented. Kueue documents <code>waitForPodsReady</code> as its "simple implementation of the all-or-nothing scheduling": if the pods of an admitted job are not all Ready within the timeout, Kueue evicts the job, releases its quota and requeues it. With <code>blockAdmission: true</code>, Kueue admits nothing else until the current job's pods are Ready, so two half-started jobs cannot deadlock. It goes in the Kueue Configuration (the <code>kueue-manager-config</code> ConfigMap in <code>kueue-system</code>; restart <code>kueue-controller-manager</code> after editing it).</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">controller_manager_config.yaml (excerpt)</span>
+                <span class="tag tag-purple">config.kueue.x-k8s.io/v1beta2</span>
+            </div>
+<pre>
+apiVersion: config.kueue.x-k8s.io/v1beta2
+kind: Configuration
+waitForPodsReady:
+  timeout: 10m              # required in v1beta2
+  blockAdmission: true
+  requeuingStrategy:
+    timestamp: Eviction
+    backoffLimitCount: 5      # then the workload is deactivated
+    backoffBaseSeconds: 60
+    backoffMaxSeconds: 3600
+</pre>
+        </div>
+        <p>Set the timeout longer than a cold start: node launch, image pull and weight download for the slowest pod (section 1).</p>
+
+        <h3 id="batch-apis">Job APIs for distributed work</h3>
+        <p>A plain Job runs identical pods. Distributed training and multi-node inference need roles, groups and stable addressing. Kueue integrates with all of these:</p>
+        <table>
+            <tr><th>Project</th><th>API</th><th>What it is for</th></tr>
+            <tr><td>JobSet</td><td><code>jobset.x-k8s.io/v1alpha2</code> <code>JobSet</code></td><td>A group of Jobs managed as one unit, for example a leader Job and worker Jobs in one training run, restarted together on failure</td></tr>
+            <tr><td>LeaderWorkerSet</td><td><code>leaderworkerset.x-k8s.io/v1</code> <code>LeaderWorkerSet</code></td><td>A group of pods (one leader, N workers) as the unit of replication; used to serve a model too large for one node</td></tr>
+            <tr><td>Kubeflow Trainer</td><td><code>trainer.kubeflow.org/v1alpha1</code> <code>TrainJob</code>, <code>ClusterTrainingRuntime</code></td><td>Framework-aware training jobs (PyTorch and others) built on JobSet; platform teams define runtimes, users submit TrainJobs</td></tr>
+            <tr><td>KubeRay</td><td><code>ray.io/v1</code> <code>RayCluster</code>, <code>RayJob</code>, <code>RayService</code></td><td>Ray clusters on Kubernetes for Ray-based training, batch inference and serving</td></tr>
+        </table>
+
+        <!-- ============================================================ -->
+        <!-- 6. SERVING -->
+        <!-- ============================================================ -->
+
+        <h2 id="serving-models">6. Serving Models: vLLM, KServe and the Inference Gateway</h2>
+
+        <h3 id="vllm">vLLM</h3>
+        <p>vLLM is an open-source inference engine for large language models. Its server speaks the OpenAI API (<code>/v1/chat/completions</code>, <code>/v1/completions</code>), keeps the KV cache in fixed-size blocks so memory is not wasted on padding, and batches requests continuously: new requests join the running batch between generation steps instead of waiting for it to finish. The release as of December 2026 is v0.35.0.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">vllm-qwen.yaml</span>
+                <span class="tag tag-blue">apps/v1, vLLM 0.35.0</span>
+            </div>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen
+  namespace: ml
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vllm-qwen
+  template:
+    metadata:
+      labels:
+        app: vllm-qwen
+    spec:
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.35.0
+          command: ["vllm", "serve"]
+          args:
+            - Qwen/Qwen2.5-7B-Instruct
+            - --served-model-name=qwen2.5-7b
+            - --tensor-parallel-size=1
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.90
+            - --max-num-seqs=64
+            - --port=8000
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hf-token-secret
+                  key: token
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "8"
+              memory: 48Gi
+            limits:
+              memory: 48Gi
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: hf-cache
+              mountPath: /root/.cache/huggingface
+          startupProbe:                 # model download + load: allow 15 minutes
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 15
+            failureThreshold: 4
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: hf-cache
+          emptyDir:
+            sizeLimit: 40Gi
+</pre>
+        </div>
+        <ul>
+            <li><strong>Probes.</strong> <code>/health</code> answers 200 once the engine is up. Without the startup probe, a liveness probe with normal timings kills the container during a 5-minute model load, and the pod restarts forever. The startup probe gives it <code>10 s &times; 90 = 15 minutes</code>; liveness and readiness start only after it passes.</li>
+            <li><strong><code>/dev/shm</code>.</strong> Container runtimes give 64 MiB of shared memory by default. vLLM's Kubernetes guide mounts a memory-backed <code>emptyDir</code> there for tensor-parallel inference, where GPU processes exchange data through shared memory. It counts against the container's memory limit.</li>
+            <li><strong>Token.</strong> <code>HF_TOKEN</code> comes from a Secret, needed for gated models. Keep the Secret out of Git (see <a href="../devops/secrets-management.html">Secrets Management</a>).</li>
+            <li><strong>Cache.</strong> This <code>emptyDir</code> means every new pod downloads the weights again. The delivery options below avoid that.</li>
+        </ul>
+
+        <h3 id="vllm-flags">The flags that matter</h3>
+        <table>
+            <tr><th>Flag</th><th>What it sets</th><th>Trade-off</th></tr>
+            <tr><td><code>--tensor-parallel-size</code> (<code>-tp</code>, default 1)</td><td>Splits each layer across N GPUs on the node</td><td>Fits bigger models and leaves more KV cache per GPU; adds communication on every layer. Request <code>nvidia.com/gpu: N</code> to match</td></tr>
+            <tr><td><code>--max-model-len</code></td><td>Longest prompt plus output per request, in tokens (defaults to the model's config)</td><td>Each request may need this many tokens of KV cache; vLLM refuses to start if one maximum-length request does not fit</td></tr>
+            <tr><td><code>--gpu-memory-utilization</code></td><td>Share of GPU memory vLLM may use for weights, activations and KV cache</td><td>Higher means more concurrent requests; lower leaves room for other processes on the GPU. The default depends on the KV-cache mode in 0.35, so set it explicitly</td></tr>
+            <tr><td><code>--max-num-seqs</code></td><td>Most requests in one batch</td><td>Higher raises throughput until the KV cache is full; then vLLM preempts requests (counted in <code>vllm:num_preemptions</code>) and latency jumps</td></tr>
+            <tr><td><code>--max-num-batched-tokens</code></td><td>Tokens processed per step (chunked prefill is on by default)</td><td>Larger favours throughput and TTFT; smaller keeps inter-token latency steady while long prompts are read</td></tr>
+            <tr><td><code>--kv-cache-dtype</code></td><td><code>auto</code> or an FP8 type</td><td>FP8 halves KV memory per token (section 1) at a small accuracy cost</td></tr>
+        </table>
+        <p>vLLM's tuning guide gives the order to try when it preempts requests for lack of KV cache: raise <code>--gpu-memory-utilization</code>, lower <code>--max-num-seqs</code> or <code>--max-num-batched-tokens</code>, or raise <code>--tensor-parallel-size</code>.</p>
+
+        <h3 id="kserve">KServe</h3>
+        <p>KServe is an open-source model-serving platform for Kubernetes: an <code>InferenceService</code> describes a model, and KServe creates the Deployment, Service and routing, with runtimes for many frameworks. As of December 2026 the release is v0.21.0. Its Hugging Face runtime serves models from the Hugging Face Hub and uses vLLM as its backend by default for supported models (<code>--backend=huggingface</code> forces the plain Transformers backend). It exposes OpenAI-style endpoints under <code>/openai/v1/</code>.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">inferenceservice-qwen.yaml</span>
+                <span class="tag tag-purple">serving.kserve.io/v1beta1</span>
+            </div>
+<pre>
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen-7b
+  namespace: ml
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: huggingface
+      args:
+        - --model_name=qwen-7b
+        - --model_id=Qwen/Qwen2.5-7B-Instruct
+      resources:
+        requests:
+          cpu: "6"
+          memory: 24Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "6"
+          memory: 24Gi
+          nvidia.com/gpu: "1"
+</pre>
+        </div>
+        <p>For LLMs specifically, KServe v0.21 has a second resource, <code>LLMInferenceService</code> (<code>serving.kserve.io/v1alpha2</code>), built on llm-d. It adds LLM-aware routing through the Gateway API Inference Extension (below) and multi-node and prefill/decode layouts. A single-GPU example in the shape of KServe's v0.21.0 sample:</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">llminferenceservice-qwen.yaml</span>
+                <span class="tag tag-purple">serving.kserve.io/v1alpha2</span>
+            </div>
+<pre>
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: qwen2-7b-instruct
+  namespace: ml
+spec:
+  model:
+    uri: hf://Qwen/Qwen2.5-7B-Instruct
+    name: Qwen/Qwen2.5-7B-Instruct
+  replicas: 1
+  router:
+    scheduler: {}     # managed scheduler (endpoint picker)
+    route: {}         # managed HTTPRoute
+    gateway: {}       # the default Gateway
+  template:
+    containers:
+      - name: main
+        resources:
+          limits:
+            cpu: "4"
+            memory: 32Gi
+            nvidia.com/gpu: "1"
+          requests:
+            cpu: "2"
+            memory: 16Gi
+            nvidia.com/gpu: "1"
+</pre>
+        </div>
+
+        <h3 id="model-weight-delivery">Getting the weights to the GPU</h3>
+        <table>
+            <tr><th>Option</th><th>How</th><th>Good</th><th>Watch out</th></tr>
+            <tr><td>Download at start</td><td>The server pulls from the Hub or object storage into an <code>emptyDir</code></td><td>Nothing to build</td><td>Every new pod downloads again; the Hub can rate-limit or be down; slowest cold start</td></tr>
+            <tr><td>Baked into the image</td><td>Weights copied into the serving image</td><td>One immutable, versioned artifact</td><td>Images of 20 GB and more; slow pulls and pushes; a new image per model version</td></tr>
+            <tr><td>ReadOnlyMany volume</td><td>Shared file system (NFS-style, a cloud file service) pre-filled once, mounted by every replica</td><td>Download once, mount anywhere</td><td>Load speed depends on the file system's throughput; shared storage cost</td></tr>
+            <tr><td>Init container from object storage</td><td>Copies weights to local NVMe or an <code>emptyDir</code> before the server starts</td><td>Fast local reads; storage close to the cluster</td><td>Still a full copy per pod; needs object-storage credentials</td></tr>
+            <tr><td>OCI image volume</td><td>Weights packaged as an OCI artifact and mounted read-only with an <code>image</code> volume (stable since Kubernetes 1.36, on by default; the container runtime must support it)</td><td>Registry versioning and caching, separate from the server image; nodes cache the layers</td><td>Needs a runtime with image-volume support; very large artifacts still take time to pull</td></tr>
+        </table>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">weights-image-volume.yaml (excerpt)</span>
+                <span class="tag tag-blue">v1 Pod</span>
+            </div>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vllm-from-oci
+  namespace: ml
+spec:
+  containers:
+    - name: vllm
+      image: vllm/vllm-openai:v0.35.0
+      command: ["vllm", "serve"]
+      args: ["/models/qwen2.5-7b-instruct", "--max-model-len=8192"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+      volumeMounts:
+        - name: weights
+          mountPath: /models/qwen2.5-7b-instruct
+          readOnly: true
+  volumes:
+    - name: weights
+      image:
+        reference: registry.example.com/models/qwen2.5-7b-instruct:2025-09
+        pullPolicy: IfNotPresent
+</pre>
+        </div>
+
+        <h3 id="inference-gateway">Gateway API Inference Extension</h3>
+        <p>A normal load balancer spreads requests evenly, but LLM requests are not equal: one replica may hold 60 long conversations and a full KV cache while another is idle. The Gateway API Inference Extension (a kubernetes-sigs project, v1.6.2 as of December 2026) adds an <code>InferencePool</code> resource, stable as <code>inference.networking.k8s.io/v1</code>. An InferencePool is a group of model-server pods, selected by label, used as an <code>HTTPRoute</code> backend. For each request the Gateway asks an <strong>endpoint picker</strong> (EPP) which pod to use; the picker reads each server's queue length, KV-cache use and loaded LoRA adapters and picks the best pod. Since v1.6 the full-featured endpoint picker is developed in llm-d, a CNCF Sandbox project that builds a distributed inference stack on vLLM (load- and prefix-cache-aware routing, split prefill and decode); the extension itself keeps the API and a lightweight picker.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">inferencepool.yaml</span>
+                <span class="tag tag-purple">inference.networking.k8s.io/v1</span>
+            </div>
+<pre>
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: vllm-qwen
+  namespace: ml
+spec:
+  selector:
+    matchLabels:
+      app: vllm-qwen
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: vllm-qwen-epp
+    port:
+      number: 9002
+    failureMode: FailOpen      # route anyway if the picker is down
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: qwen
+  namespace: ml
+spec:
+  parentRefs:
+    - name: inference-gateway
+  rules:
+    - backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: vllm-qwen
+</pre>
+        </div>
+        <p>The Gateway implementation must support InferencePool backends; check its conformance listing. Gateway API itself is covered in <a href="advanced-topics.html#gateway-api">Advanced Topics</a>.</p>
+
+        <!-- ============================================================ -->
+        <!-- 7. AUTOSCALING -->
+        <!-- ============================================================ -->
+
+        <h2 id="autoscaling-inference">7. Autoscaling Inference</h2>
+        <p>An HPA on CPU (see <a href="../kubernetes-core/scaling.html#horizontal-pod-autoscaler-hpa">HPA basics</a>) does not work for model servers. The work happens on the GPU, so CPU stays low and flat while requests pile up: a vLLM pod with 140 queued requests can show 15% CPU. Memory does not help either, because vLLM reserves its GPU memory at start whatever the load.</p>
+
+        <h3 id="scaling-signals">Signals that track load</h3>
+        <table>
+            <tr><th>Signal</th><th>vLLM 0.35 metric</th><th>Why it works</th></tr>
+            <tr><td>Queue depth</td><td><code>vllm:num_requests_waiting</code> (gauge)</td><td>Requests waiting for a batch slot; above zero for long means the replica is full. The best scale-up signal</td></tr>
+            <tr><td>Running requests</td><td><code>vllm:num_requests_running</code> (gauge)</td><td>Compare with <code>--max-num-seqs</code> to see how full the batch is</td></tr>
+            <tr><td>KV-cache usage</td><td><code>vllm:kv_cache_usage_perc</code> (gauge, 1 = 100%)</td><td>Near 1, new requests wait or running ones are preempted</td></tr>
+            <tr><td>Time to first token, p95</td><td><code>vllm:time_to_first_token_seconds</code> (histogram)</td><td>What users feel; good for an SLO, but it lags the queue</td></tr>
+            <tr><td>Queue time</td><td><code>vllm:request_queue_time_seconds</code> (histogram)</td><td>How long requests wait before they run</td></tr>
+        </table>
+        <p>Metric names change between vLLM versions: older releases exposed <code>vllm:gpu_cache_usage_perc</code>, which current releases replace with <code>vllm:kv_cache_usage_perc</code>, and deprecated metrics are hidden one minor release later (<code>--show-hidden-metrics-for-version</code> brings them back for a while). Check <code>/metrics</code> on your version before you write a query.</p>
+        <div class="card card-warning">
+            <h4>Why GPU utilization is a weak signal</h4>
+            <p>DCGM's GPU utilization (<code>DCGM_FI_DEV_GPU_UTIL</code> in percent before DCGM exporter 4.9.0, <code>DCGM_FI_DEV_GPU_UTIL_RATIO</code> from 0 to 1 since) is the share of time any kernel was running. A server handling one small request at a time can show close to 100%, and so does one at full batch, so the metric saturates long before the replica does. Use it to find idle GPUs (section 9), not to scale.</p>
+        </div>
+
+        <h3 id="keda-scaledobject">A KEDA ScaledObject on queue depth</h3>
+        <p>KEDA (introduced on the <a href="../kubernetes-core/scaling.html#keda-kubernetes-event-driven-autoscaling">Scaling page</a>) runs a Prometheus query and feeds the result to an HPA it manages. The trigger's default metric type is <code>AverageValue</code>, so the threshold is per replica: with 3 replicas and 30 waiting requests, the average is 10.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">vllm-scaledobject.yaml</span>
+                <span class="tag tag-purple">keda.sh/v1alpha1, KEDA 2.21</span>
+            </div>
+<pre>
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-qwen
+  namespace: ml
+spec:
+  scaleTargetRef:
+    name: vllm-qwen
+  minReplicaCount: 2          # warm capacity: a cold start takes minutes
+  maxReplicaCount: 8
+  pollingInterval: 15
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600   # do not drop replicas that took 5 minutes to start
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        query: sum(vllm:num_requests_waiting{namespace="ml", model_name="qwen2.5-7b"})
+        threshold: "5"
+    - type: prometheus
+      metricType: Value         # compare the raw value, not a per-replica average
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        query: max(vllm:kv_cache_usage_perc{namespace="ml", model_name="qwen2.5-7b"})
+        threshold: "0.85"
+</pre>
+        </div>
+        <p>The HPA uses the trigger asking for the most replicas. The second trigger sets <code>metricType: Value</code> (a trigger-level field, beside <code>type</code>), so it compares the whole query result with the threshold instead of dividing it by the replica count. <code>model_name</code> is the label vLLM sets from <code>--served-model-name</code>; <code>namespace</code> comes from the Prometheus scrape config.</p>
+
+        <h3 id="scale-up-budget">The scale-up time budget</h3>
+        <table>
+            <tr><th>Step</th><th>What decides it</th><th>Ways to cut it</th></tr>
+            <tr><td>GPU node launch</td><td>Cloud capacity, node boot, driver and device plugin ready</td><td>Keep spare capacity (low-priority placeholder pods that real pods preempt), node images with the driver built in, reserved capacity for scarce GPU types</td></tr>
+            <tr><td>Image pull</td><td>Image size (about 10 GB for vLLM), registry throughput</td><td>A registry mirror close to the cluster, images pre-pulled into the node image or disk snapshot, a lazy-pulling snapshotter</td></tr>
+            <tr><td>Weights</td><td>Model size, storage throughput</td><td>Weights on fast shared storage, local NVMe or an OCI image volume instead of a download from the Hub</td></tr>
+            <tr><td>Load and warm-up</td><td>Weights into GPU memory, CUDA graph capture</td><td>Smaller or quantized models; measure with the startup probe's timing</td></tr>
+        </table>
+        <p>Add the steps for your cluster. If a new replica takes 6 minutes and traffic doubles in 2, autoscaling alone will not save the latency SLO: keep <code>minReplicaCount</code> high enough to absorb the fastest expected ramp, and scale on queue depth, which rises before latency does. The GPU node pool itself is on the <a href="karpenter.html#a-gpu-pool">Karpenter page</a>.</p>
+
+        <h3 id="scale-to-zero">Scale to zero</h3>
+        <p>KEDA can set <code>minReplicaCount: 0</code> and use <code>activationThreshold</code> to decide when to wake the first replica; the HPA itself can now scale to zero on external metrics too (see the note on the <a href="../kubernetes-core/scaling.html#horizontal-pod-autoscaler-hpa">Scaling page</a>). For GPU serving that trades an idle GPU for a cold start of minutes on the first request, and the first users wait for the whole budget above. It suits dev and test endpoints, internal tools and batch endpoints. It does not suit user-facing traffic, unless a gateway can hold or reject requests while the first replica starts.</p>
+
+        <!-- ============================================================ -->
+        <!-- 8. OBSERVABILITY -->
+        <!-- ============================================================ -->
+
+        <h2 id="gpu-observability">8. Observability</h2>
+        <p>Two layers need metrics: the GPU hardware (from the DCGM exporter) and the model server (from vLLM's <code>/metrics</code>). General Prometheus setup is on the <a href="../application/prometheus-grafana.html">Prometheus &amp; Grafana</a> page.</p>
+
+        <h3 id="dcgm-metrics">DCGM exporter metrics</h3>
+        <p>DCGM exporter 4.9.0 renamed 23 default metrics to the DCGM 4.7 field names, and 11 of them changed units (percent to ratio, MiB to bytes, MHz to Hz, millijoules to joules). Dashboards and alerts written for older names silently show no data after the upgrade. The names below are the current defaults.</p>
+        <table>
+            <tr><th>Metric</th><th>Meaning</th><th>Before 4.9.0</th></tr>
+            <tr><td><code>DCGM_FI_DEV_GPU_UTIL_RATIO</code></td><td>Share of time a kernel was running (0 to 1)</td><td><code>DCGM_FI_DEV_GPU_UTIL</code> (%)</td></tr>
+            <tr><td><code>DCGM_FI_DEV_FB_USED_BYTES</code>, <code>DCGM_FI_DEV_FB_FREE_BYTES</code></td><td>GPU memory (framebuffer) used and free</td><td><code>DCGM_FI_DEV_FB_USED</code> (MiB)</td></tr>
+            <tr><td><code>DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO</code></td><td>Share of time the graphics or compute engine was active</td><td>renamed</td></tr>
+            <tr><td><code>DCGM_FI_PROF_TENSOR_UTIL_RATIO</code></td><td>Share of cycles the tensor cores were active: closer to real ML work</td><td>renamed</td></tr>
+            <tr><td><code>DCGM_FI_PROF_DRAM_UTIL_RATIO</code></td><td>Share of cycles the memory interface was busy</td><td>renamed</td></tr>
+            <tr><td><code>DCGM_FI_DEV_GPU_TEMP_CELSIUS</code>, <code>DCGM_FI_DEV_BOARD_POWER_WATTS</code></td><td>Temperature and power draw</td><td>renamed</td></tr>
+            <tr><td><code>DCGM_FI_DEV_XID_ERROR</code></td><td>Value of the last XID error (gauge)</td><td>renamed</td></tr>
+            <tr><td><code>DCGM_FI_DEV_ROW_REMAP_FAILED</code>, <code>DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL</code></td><td>Memory row remapping failures and uncorrectable remaps</td><td>renamed</td></tr>
+        </table>
+        <p>The exporter adds labels for the GPU (<code>gpu</code>, <code>UUID</code>, <code>modelName</code>, <code>Hostname</code>) and, with its Kubernetes mapping, the pod and namespace using it. The driver version moved to the label <code>DCGM_FI_SYSTEM_DRIVER_VERSION</code>.</p>
+
+        <h3 id="llm-serving-metrics">Model-server metrics</h3>
+        <table>
+            <tr><th>What</th><th>vLLM metric</th><th>Read it as</th></tr>
+            <tr><td>Time to first token (TTFT)</td><td><code>vllm:time_to_first_token_seconds</code></td><td>Queue wait plus reading the prompt; the latency users notice first</td></tr>
+            <tr><td>Inter-token latency</td><td><code>vllm:inter_token_latency_seconds</code></td><td>Time between output tokens; how fast text streams</td></tr>
+            <tr><td>Tokens per second</td><td><code>vllm:generation_tokens</code>, <code>vllm:prompt_tokens</code> (counters)</td><td>Throughput; divide by GPUs for efficiency</td></tr>
+            <tr><td>Queue time</td><td><code>vllm:request_queue_time_seconds</code></td><td>Capacity shortfall</td></tr>
+            <tr><td>KV-cache usage</td><td><code>vllm:kv_cache_usage_perc</code></td><td>Headroom for more concurrent requests</td></tr>
+            <tr><td>Preemptions</td><td><code>vllm:num_preemptions</code> (counter)</td><td>Requests pushed out for lack of KV cache; should stay near zero</td></tr>
+        </table>
+        <p>Counters appear on <code>/metrics</code> with a <code>_total</code> suffix, as Prometheus client libraries add it.</p>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">queries.promql</span>
+                <span class="tag tag-orange">PromQL</span>
+            </div>
+<pre>
+# p95 time to first token per model, last 5 minutes
+histogram_quantile(0.95,
+  sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket[5m])))
+
+# Output tokens per second per model
+sum by (model_name) (rate(vllm:generation_tokens_total[5m]))
+
+# GPU memory in use, per GPU, as a share of total
+DCGM_FI_DEV_FB_USED_BYTES
+  / (DCGM_FI_DEV_FB_USED_BYTES + DCGM_FI_DEV_FB_FREE_BYTES)
+</pre>
+        </div>
+
+        <h3 id="xid-alerts">XID errors and an alert</h3>
+        <p>An XID is an error report from the NVIDIA driver, written to the kernel log (<code>dmesg | grep "NVRM: Xid"</code>). Some point at the application, some at failing hardware. Meanings from NVIDIA's XID catalog:</p>
+        <table>
+            <tr><th>XID</th><th>Meaning</th><th>Usual action</th></tr>
+            <tr><td>13</td><td>Graphics engine exception</td><td>Usually the application; restart it</td></tr>
+            <tr><td>31</td><td>GPU memory page fault</td><td>Usually an application bug (bad memory access)</td></tr>
+            <tr><td>43</td><td>GPU stopped processing</td><td>Application fault; the GPU is healthy</td></tr>
+            <tr><td>48</td><td>Double-bit ECC error</td><td>Hardware memory error; drain the node and reset the GPU</td></tr>
+            <tr><td>63 / 64</td><td>Memory row remapping event / remapping failure</td><td>63: reset when convenient; 64: reset, and contact support if it repeats</td></tr>
+            <tr><td>74</td><td>NVLink error</td><td>Interconnect fault; check the other GPUs on the link</td></tr>
+            <tr><td>79</td><td>GPU has fallen off the bus</td><td>The node cannot use the GPU; drain, then hardware support</td></tr>
+            <tr><td>94 / 95</td><td>Contained / uncontained memory error</td><td>94: restart the affected application; 95: reset the GPU</td></tr>
+        </table>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">gpu-alerts.yaml</span>
+                <span class="tag tag-orange">Prometheus rules</span>
+            </div>
+<pre>
+groups:
+  - name: gpu-hardware
+    rules:
+      - alert: GpuHardwareXid
+        expr: |
+          DCGM_FI_DEV_XID_ERROR == 48 or DCGM_FI_DEV_XID_ERROR == 64
+          or DCGM_FI_DEV_XID_ERROR == 79 or DCGM_FI_DEV_XID_ERROR == 95
+        labels:
+          severity: page
+        annotations:
+          summary: "XID {{ $value }} on {{ $labels.Hostname }} GPU {{ $labels.gpu }}"
+          description: "Hardware-class XID. Cordon and drain the node, then reset or replace the GPU."
+      - alert: GpuMemoryRemapFailed
+        expr: DCGM_FI_DEV_ROW_REMAP_FAILED &gt; 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Row remapping failed on {{ $labels.Hostname }} GPU {{ $labels.gpu }}"
+</pre>
+        </div>
+        <p>Because the gauge holds only the most recent XID, use the kernel log for the history and the count. Application-class XIDs (13, 31, 43) belong on the owning team's dashboard, not a pager.</p>
+
+        <!-- ============================================================ -->
+        <!-- 9. COST AND CAPACITY -->
+        <!-- ============================================================ -->
+
+        <h2 id="gpu-cost-and-capacity">9. Cost and Capacity</h2>
+        <p>GPUs dominate the bill wherever they run, so the first question is whether each one is doing work. The general FinOps practices, and a short GPU cost section, are on the <a href="../infrastructure/cost-finops.html#gpu-and-ai-cost">Cost Optimization page</a>; this section covers what is specific to running models.</p>
+
+        <h3 id="idle-gpus">Find idle GPUs</h3>
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">idle-gpus.promql</span>
+                <span class="tag tag-orange">PromQL</span>
+            </div>
+<pre>
+# GPUs held by a pod but less than 5% busy over the last 6 hours
+# (pod label from the exporter's Kubernetes mapping; some scrape setups name it exported_pod)
+avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO{pod!=""}[6h]) &lt; 0.05
+
+# GPUs requested per namespace, from kube-state-metrics
+# (kube-state-metrics may write the resource name with underscores; the regex matches both)
+sum by (namespace) (kube_pod_container_resource_requests{resource=~"nvidia.com/gpu|nvidia_com_gpu"})
+</pre>
+        </div>
+        <p>The usual finds: notebooks left running over the weekend, inference replicas kept for a traffic peak that ended, and training jobs stuck waiting on data. Kueue quotas and namespace ResourceQuotas on <code>requests.nvidia.com/gpu</code> stop the next one.</p>
+
+        <h3 id="right-sizing-gpus">Right-size the GPU and the model</h3>
+        <ul>
+            <li><strong>A smaller GPU.</strong> Use section 1's math before picking hardware. A 7B model in BF16 (14.17 GiB of weights) fits a 24 GB GPU with a few GiB left for KV cache, enough for moderate concurrency at 8k tokens; an 80 GB GPU is needed only for long context or high concurrency.</li>
+            <li><strong>Quantization.</strong> Fewer bytes per parameter means a smaller GPU or more replicas per GPU. Qwen2.5-14B-Instruct needs about 29.4 GB of weights in BF16, while the published 4-bit AWQ version is about 10.0 GB of files. Check quality on your own evaluation set before switching.</li>
+            <li><strong>Sharing for dev and test.</strong> MIG or time-slicing (section 3) on a few nodes gives every developer a GPU slice instead of a whole GPU each.</li>
+        </ul>
+
+        <h3 id="spot-for-training">Spot for training, with checkpoints</h3>
+        <p>Spot capacity costs less but can be reclaimed; on AWS the instance gets a two-minute interruption notice (an EventBridge "EC2 Spot Instance Interruption Warning" event and the instance metadata path <code>/latest/meta-data/spot/instance-action</code>). That suits work that can resume: training and fine-tuning that checkpoint regularly, and batch inference that retries shards. It does not suit online inference without an on-demand base, because a reclaimed replica needs minutes to come back. Karpenter's handling of interruptions is on the <a href="karpenter.html#spot-and-cost">Karpenter page</a>.</p>
+        <ul>
+            <li>Checkpoint to object storage or a shared volume on a schedule (for example every 30 minutes), so a reclaim costs at most that much work.</li>
+            <li>Catch SIGTERM and save a final checkpoint if it fits within the grace period; keep <code>terminationGracePeriodSeconds</code> below the two-minute notice.</li>
+            <li>Restart from the latest checkpoint automatically (the Job in section 5 passes <code>--resume-from</code>).</li>
+        </ul>
+
+        <h3 id="reserved-capacity">Reserved GPU capacity</h3>
+        <p>Scarce GPU types can be unavailable on demand. On AWS, <strong>EC2 Capacity Blocks for ML</strong> reserve GPU instances for a fixed period starting on a future date (up to 8 weeks ahead); EKS node groups can use them, and Karpenter shows them as capacity type <code>reserved</code>. On the last day the block ends at 11:30 UTC, and EC2 starts terminating its instances 30 minutes earlier, so checkpoint before then. <strong>On-Demand Capacity Reservations</strong> hold capacity for as long as you pay for it, and <strong>Savings Plans</strong> are a price commitment that reserves no capacity. Other clouds have equivalents; compare current terms on their pricing pages, as prices change often.</p>
+
+        <h3 id="gpu-bin-packing">Bin-packing</h3>
+        <p>Half-used GPU nodes waste whole GPUs. Keep pods that need 8 GPUs on 8-GPU nodes and small pods on small nodes (separate NodePools or Kueue flavors), consolidate GPU pools only when nodes are empty so running jobs are not moved (as the <a href="karpenter.html#a-gpu-pool">Karpenter GPU pool</a> does), and, where you run your own scheduler profile, score with the <code>NodeResourcesFit</code> <code>MostAllocated</code> strategy on <code>nvidia.com/gpu</code> so new pods fill partly used nodes first.</p>
+
+        <!-- ============================================================ -->
+        <!-- 10. SCENARIOS -->
+        <!-- ============================================================ -->
+
+        <h2 id="scenarios">10. Scenarios</h2>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Pod Pending with "Insufficient nvidia.com/gpu"</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> A new model server stays Pending. The cluster has 3 GPU nodes with 8 GPUs each and the team believes 4 are free.</p>
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Read the scheduler's reason</strong> with <code>kubectl describe pod vllm-qwen-7d9c5b6f4-x2lqk -n ml</code>:</span></div>
+<pre>
+Events:
+  Type     Reason            Age   From               Message
+  ----     ------            ----  ----               -------
+  Warning  FailedScheduling  2m    default-scheduler  0/12 nodes are available: 12 Insufficient nvidia.com/gpu. preemption: 0/12 nodes are available: 3 No preemption victims found for incoming pod, 9 Preemption is not helpful for scheduling.
+</pre>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Compare what each GPU node advertises.</strong> The 9 CPU nodes have no <code>nvidia.com/gpu</code> at all, so they count as "Insufficient" too.</span></div>
+                <div class="cmd">kubectl get nodes -l nvidia.com/gpu.present=true -o custom-columns='NAME:.metadata.name,CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'</div>
+<pre>
+NAME         CAPACITY   ALLOCATABLE
+gpu-node-1   8          8
+gpu-node-2   8          8
+gpu-node-3   0          0
+</pre>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>A node with 0 has a broken GPU stack</strong>, not busy GPUs. Look at the Operator's pods there: <code>kubectl get pods -n gpu-operator -o wide --field-selector spec.nodeName=gpu-node-3</code>. Here the driver pod was in <code>CrashLoopBackOff</code> and the validator stuck in <code>Init</code>: the node image had been updated to a kernel the driver container could not build for. Pinning the node image back (or setting <code>driver.enabled=false</code> on an image that ships a driver) brought the device plugin up and the capacity back to 8.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>If every node shows 8</strong>, the GPUs are allocated. <code>kubectl describe node gpu-node-1</code> lists <code>nvidia.com/gpu  8  8</code> under "Allocated resources" and the pods holding them. Look for idle holders (section 9), then for the caps that stop new nodes: the NodePool's <code>limits</code> (<code>nvidia.com/gpu: 16</code> in the Karpenter example) or the team's Kueue quota.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Prevent it:</strong> alert when a GPU node's allocatable <code>nvidia.com/gpu</code> is 0 while the node is Ready, and keep node-image updates for GPU pools behind a canary pool.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: vLLM runs out of GPU memory at start</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> A vLLM pod for Qwen2.5-7B-Instruct on a 24 GB GPU restarts in a loop. Someone set <code>--gpu-memory-utilization=0.75</code> "to leave headroom" and removed <code>--max-model-len</code>, so the model's 32,768-token default applies.</p>
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Read the previous container's log:</strong> <code>kubectl logs deploy/vllm-qwen -n ml -c vllm --previous | grep -i -A3 "kv cache"</code>. The engine stops with a <code>ValueError</code> before it serves anything. Its message (the exact wording changes between versions) compares the KV cache one request at the maximum length needs with the KV-cache memory left, gives an estimated maximum model length that would fit, and suggests raising <code>gpu_memory_utilization</code> or lowering <code>max_model_len</code>.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Check the math</strong> (section 1): the GPU reports about 22.5 GiB; 0.75 of it is 16.9 GiB; the weights take 14.17 GiB, leaving 2.7 GiB, and activations and CUDA graphs take a share of that. If about 1 GiB is left for the KV cache, that holds about 18,000 tokens, while one 32,768-token request needs 1.75 GiB. vLLM refuses to start rather than fail on the first long request.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Fix, in order of preference:</strong> set <code>--max-model-len=8192</code> if requests never need more; set <code>--gpu-memory-utilization=0.90</code> when nothing else shares the GPU (about 6 GiB left after weights); use <code>--kv-cache-dtype</code> with an FP8 type to halve KV memory; or move to a larger GPU or <code>--tensor-parallel-size=2</code> for long contexts.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>If the error is a plain CUDA out-of-memory while loading weights</strong>, the model does not fit at all (a 14B model in BF16 is about 29.4 GB): use a quantized model, tensor parallelism or a bigger GPU. Also check that nothing else holds memory on that GPU: <code>nvidia-smi</code> on the node (or in the Operator's driver pod, when the Operator manages the driver) lists the processes, and time-slicing lets other pods use it.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: Latency spike while the CPU-based HPA never scaled</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> During a product launch, p95 time to first token rose from 0.6 s to 9 s for 40 minutes. The inference Deployment has an HPA at 70% CPU and stayed at 2 replicas the whole time.</p>
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Look at the HPA:</strong> <code>kubectl get hpa vllm-qwen -n ml</code>.</span></div>
+<pre>
+NAME        REFERENCE              TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+vllm-qwen   Deployment/vllm-qwen   cpu: 14%/70%   2         8         2          41d
+</pre>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>Look at the server:</strong> <code>sum(vllm:num_requests_waiting{model_name="qwen2.5-7b"})</code> peaked at 140, <code>vllm:kv_cache_usage_perc</code> sat at 0.98 on both pods, and <code>rate(vllm:num_preemptions_total[5m])</code> was above zero. The GPUs were full; the CPUs were not, because the work runs on the GPU.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Replace the HPA</strong> with the KEDA ScaledObject from section 7 (queue depth per replica, plus KV-cache usage). Delete the old HPA first: two HPAs on one Deployment fight over the replica count.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Account for the cold start.</strong> A new replica took 6 minutes here (node, image, weights). Raise <code>minReplicaCount</code> before known launches, keep a few low-priority placeholder pods on GPU nodes, and alert on queue depth so humans see it before the SLO burns.</span></div>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="icon">!!</span>
+                <span class="title">Scenario: A training Job loses 9 hours of work to a Spot reclaim</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Symptoms:</strong> A fine-tuning Job on Spot GPU nodes restarted from step 0 after 9 hours. Nobody changed it.</p>
+                <div class="scenario-step"><span class="step-num">1.</span> <span><strong>Confirm the cause:</strong> <code>kubectl get events -n team-a --sort-by=.lastTimestamp</code> shows the node being drained, and Karpenter's <code>karpenter_nodeclaims_disrupted_total</code> rose with <code>reason="spot_interrupted"</code> at that time.</span></div>
+                <div class="scenario-step"><span class="step-num">2.</span> <span><strong>See why it restarted from scratch:</strong> the training script wrote checkpoints only at the end of each epoch (10 hours), to the pod's <code>emptyDir</code>. The replacement pod started on a new node with nothing to resume from.</span></div>
+                <div class="scenario-step"><span class="step-num">3.</span> <span><strong>Checkpoint properly:</strong> every 30 minutes to object storage, plus a final save on SIGTERM if it finishes within the grace period (the two-minute notice is the hard limit); resume from the newest checkpoint on start.</span></div>
+                <div class="scenario-step"><span class="step-num">4.</span> <span><strong>Stop disruptions counting as failures:</strong> a <code>podFailurePolicy</code> rule with <code>action: Ignore</code> for pods with the <code>DisruptionTarget</code> condition retries the pod without using up <code>backoffLimit</code>.</span></div>
+                <div class="scenario-step"><span class="step-num">5.</span> <span><strong>Choose capacity per job:</strong> keep Spot for jobs that checkpoint, and give long jobs that cannot an on-demand or reserved Kueue flavor.</span></div>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 11. INTERVIEW QUESTIONS -->
+        <!-- ============================================================ -->
+
+        <h2 id="interview-questions">11. Interview Questions</h2>
+
+        <div class="qa">
+            <div class="q">Q1: Why can a pod not request half a GPU with <code>nvidia.com/gpu: 0.5</code>?</div>
+            <div class="a"><p><code>nvidia.com/gpu</code> is an extended resource advertised by the device plugin. Kubernetes accepts only whole numbers for extended resources and does not overcommit them; the request must equal the limit (it defaults to it). Fractions need a sharing mechanism below the scheduler: MIG partitions, time-slicing or MPS replicas, or DRA claims that share or partition a device.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: What does the NVIDIA GPU Operator install, and when do you turn parts of it off?</div>
+            <div class="a"><p>The driver, the Container Toolkit, the device plugin, GPU Feature Discovery (with Node Feature Discovery), the DCGM exporter, the MIG manager and validators, all driven by a <code>ClusterPolicy</code>. Turn off what the node image already ships: on EKS AL2023 NVIDIA AMIs set <code>driver.enabled=false</code> and <code>toolkit.enabled=false</code>; on Bottlerocket NVIDIA variants also <code>devicePlugin.enabled=false</code>; on EKS Auto Mode AWS manages the driver and device plugin. Two drivers or two device plugins on one node conflict.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: Compare MIG, time-slicing and MPS.</div>
+            <div class="a"><p>MIG splits supported GPUs (A100, H100, B200 and similar) into up to 7 hardware instances with their own memory, SMs and cache: real isolation, fixed sizes. Time-slicing advertises each GPU N times and lets pods take turns: no memory or fault isolation, so one pod can OOM the rest. MPS runs processes concurrently with per-client memory and compute limits but a shared fault domain; it is experimental in the device plugin. MIG for multi-tenant production, time-slicing for notebooks and CI.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: How much GPU memory does serving a 7B model for 32 concurrent 8k-token requests need?</div>
+            <div class="a"><p>Weights are parameters times bytes: 7.61B &times; 2 bytes in BF16 is about 15.2 GB (14.17 GiB). KV cache per token is 2 &times; layers &times; KV heads &times; head dimension &times; bytes: for Qwen2.5-7B, 2 &times; 28 &times; 4 &times; 128 &times; 2 = 56 KiB. 32 &times; 8,192 tokens is 14.0 GiB. Total about 28.2 GiB plus activations: too much for a 24 GB GPU, comfortable on 80 GB. FP8 KV cache or a shorter max length shrink the second term.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: What does Dynamic Resource Allocation add over the device plugin?</div>
+            <div class="a"><p>Drivers publish devices with attributes and capacity in ResourceSlices; pods ask through ResourceClaims (or a ResourceClaimTemplate per pod) with CEL selectors, so you can ask for "a Hopper GPU with more than 40 GiB" instead of a count. Claims can be shared between containers and pods, requests can list fallbacks (<code>firstAvailable</code>), and devices can be partitioned on demand (stable in 1.38). Core DRA is GA since 1.34 as <code>resource.k8s.io/v1</code>. For NVIDIA GPUs the DRA driver is newer than the device plugin, so pilot it on one pool.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: Why add Kueue when Kubernetes already has a scheduler and ResourceQuota?</div>
+            <div class="a"><p>The scheduler places pods one by one as soon as they fit, so distributed jobs can start partly and hold GPUs idle, and ResourceQuota cannot lend idle quota between teams. Kueue queues whole jobs: a Job with the <code>kueue.x-k8s.io/queue-name</code> label is suspended, Kueue admits it only when its whole request fits the ClusterQueue's quota (plus what it may borrow), injects the flavor's node labels and tolerations, and unsuspends it. The scheduler then places the pods.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: Explain cohorts, borrowing, lending and preemption in Kueue.</div>
+            <div class="a"><p>ClusterQueues with the same <code>cohortName</code> share unused quota. <code>nominalQuota</code> is a team's guarantee; <code>borrowingLimit</code> caps how much more it may take from idle quota in the cohort; <code>lendingLimit</code> caps how much of its own idle quota others may use. <code>reclaimWithinCohort</code> lets the owner evict borrowers to get its quota back, and <code>withinClusterQueue</code> lets higher-priority work evict lower. Evicted jobs are requeued, so they need checkpoints.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: Why does an HPA on CPU fail for an LLM server, and what would you scale on?</div>
+            <div class="a"><p>The work runs on the GPU, so CPU stays low while requests queue, and GPU memory is reserved at start whatever the load. Scale on the server's own signals: waiting requests (<code>vllm:num_requests_waiting</code>) per replica, KV-cache usage near full, and p95 time to first token for the SLO, through KEDA's Prometheus trigger or a custom-metrics adapter. Keep warm replicas, since a new one takes minutes.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: Why is GPU utilization a poor autoscaling signal, and what do you alert on instead?</div>
+            <div class="a"><p>DCGM's GPU utilization is the share of time any kernel was running, so a lightly loaded server already reads near 100%. Tensor-core activity is closer to real work but still does not show queueing. Alert on serving metrics (queue depth, TTFT, preemptions) for capacity, and on hardware signals for health: XID errors such as 48 (double-bit ECC), 79 (fallen off the bus) or 95 (uncontained memory error), and failed row remapping. Note that DCGM exporter 4.9.0 renamed metrics, such as <code>DCGM_FI_DEV_GPU_UTIL</code> to <code>DCGM_FI_DEV_GPU_UTIL_RATIO</code>.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: A new inference replica takes 7 minutes to become Ready. How do you shorten that?</div>
+            <div class="a"><p>Measure each step first: node launch, image pull, weight download, load. Then attack the largest: warm or placeholder capacity for node launch; a nearby registry mirror, pre-pulled or lazily pulled images for a 10 GB image; weights on fast shared storage, local NVMe or an OCI image volume instead of downloading from the Hub; a smaller or quantized model for load time. Size the startup probe for what remains, and keep enough minimum replicas for the fastest traffic ramp.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: How do you run GPU training on Spot without losing days of work?</div>
+            <div class="a"><p>Checkpoint often to durable storage (every 30 minutes, not per epoch), save on SIGTERM within the two-minute notice, and resume automatically from the newest checkpoint. Use a <code>podFailurePolicy</code> that ignores <code>DisruptionTarget</code> failures so reclaims do not use up the backoff limit, let Kueue requeue evicted work, and keep jobs that cannot checkpoint on on-demand or reserved capacity.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: Design a shared GPU platform for three teams running both training and online inference.</div>
+            <div class="a"><p>Separate pools by purpose: an inference pool with warm capacity, spread across zones, scaled by KEDA on queue depth; a training pool admitted by Kueue, one ClusterQueue per team in a cohort with nominal quotas, borrowing and reclaim, and flavors for on-demand, Spot and reserved capacity. The GPU Operator (or the node image) provides the stack; MIG or time-slicing serve dev. DCGM and vLLM metrics feed dashboards, XID alerts and a weekly idle-GPU report per team. Model weights come from a cache, not the Hub, and every job checkpoints.</p></div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 12. OFFICIAL DOCUMENTATION -->
+        <!-- ============================================================ -->
+
+        <h2 id="official-documentation">12. Official Documentation</h2>
+        <ul>
+            <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html">NVIDIA GPU Operator: Installing</a>: Helm install, chart values, pre-installed drivers</li>
+            <li><a href="https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/">Kubernetes: Schedule GPUs</a>: device plugins, the GPU resource rules, node labels</li>
+            <li><a href="https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/">Kubernetes: Allocate Devices to Workloads with DRA</a>: DeviceClass, ResourceClaim and template examples</li>
+            <li><a href="https://github.com/kubernetes-sigs/dra-driver-nvidia-gpu">NVIDIA DRA Driver for GPUs</a>: status, DeviceClasses, ComputeDomains, install</li>
+            <li><a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-mig-profiles.html">NVIDIA MIG User Guide: Supported Profiles</a>: profiles per GPU model</li>
+            <li><a href="https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/">Kueue: ClusterQueue</a>: quotas, cohorts, borrowing, preemption</li>
+            <li><a href="https://docs.vllm.ai/en/stable/deployment/k8s.html">vLLM: Using Kubernetes</a>: Deployment, probes, shared memory, tokens</li>
+            <li><a href="https://docs.vllm.ai/en/stable/usage/metrics.html">vLLM: Production Metrics</a>: the metrics vLLM exposes on /metrics</li>
+            <li><a href="https://gateway-api-inference-extension.sigs.k8s.io/api-types/inferencepool/">Gateway API Inference Extension: InferencePool</a>: the API and the endpoint picker</li>
+            <li><a href="https://docs.nvidia.com/deploy/xid-errors/latest/analyzing-xid-catalog.html">NVIDIA XID Catalog</a>: what each XID means and what to do</li>
+        </ul>
+
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>

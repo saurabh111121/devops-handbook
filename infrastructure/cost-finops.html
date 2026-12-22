@@ -240,7 +240,7 @@
             <div class="card">
                 <h4>Right-size GPUs</h4>
                 <ul>
-                    <li><strong>Measure:</strong> NVIDIA DCGM exporter metrics (<code>DCGM_FI_DEV_GPU_UTIL</code>, <code>DCGM_FI_DEV_FB_USED</code>) per pod. A GPU below 30% busy is a candidate for sharing</li>
+                    <li><strong>Measure:</strong> NVIDIA DCGM exporter metrics per pod: <code>DCGM_FI_DEV_GPU_UTIL_RATIO</code> (0 to 1) and <code>DCGM_FI_DEV_FB_USED_BYTES</code> since exporter 4.9.0, which renamed them from <code>DCGM_FI_DEV_GPU_UTIL</code> (percent) and <code>DCGM_FI_DEV_FB_USED</code> (MiB). A GPU below 30% busy (a ratio under 0.3) is a candidate for sharing; see <a href="../kubernetes-advanced/gpu-workloads.html#gpu-cost-and-capacity">AI &amp; GPU Workloads</a> for idle-GPU queries and memory-based right-sizing</li>
                     <li><strong>Share:</strong> MIG (Multi-Instance GPU) splits one A100/H100-class GPU into isolated slices; time-slicing in the NVIDIA device plugin shares a GPU without isolation</li>
                     <li><strong>Scale to zero:</strong> GPU node pools with min 0 (Karpenter or Cluster Autoscaler) and a taint, so only GPU pods land there</li>
                     <li><strong>Pick the chip:</strong> Inference often fits a smaller GPU (L4-class) or AWS Inferentia; training may suit Trainium. Benchmark cost per result, not per hour</li>

@@ -341,7 +341,7 @@ cosign verify-attestation --type spdxjson \
         <!-- ============================================ -->
         <h2 id="hardening-ci">5. Hardening CI (GitHub Actions)</h2>
 
-        <p>The CI runner holds the most valuable secrets in the company and runs third-party code on every push. Treat it as production. For pipeline design in general see <a href="cicd.html">CI/CD &amp; Pipelines</a>; for where the secrets themselves should live see <a href="secrets-management.html">Secrets Management</a>.</p>
+        <p>The CI runner holds the most valuable secrets in the company and runs third-party code on every push. Treat it as production. For pipeline design in general see <a href="cicd.html">CI/CD &amp; Pipelines</a>; for where the secrets themselves should live see <a href="secrets-management.html">Secrets Management</a>; for which scanner findings should block a merge and how exceptions expire see <a href="cicd.html#security-gates">Security Gates in CI</a>.</p>
 
         <h3 id="pin-every-action-to-a-full-commit-sha">Pin every Action to a full commit SHA</h3>
         <p>A tag (<code>@v4</code>, even <code>@v4.2.1</code>) is a movable pointer. Whoever controls the Action's repository can move it, which is exactly what happened to trivy-action and tj-actions. A 40-character commit SHA cannot be changed. Keep the version in a comment so humans and Dependabot can read it.</p>

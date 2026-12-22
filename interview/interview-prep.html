@@ -1976,12 +1976,12 @@ Why You Still Need to Know This:
    - CloudFormation stack status (brief lag after updates)
 
 3. S3 Performance:
-   - 3,500 PUT/COPY/POST/DELETE per second per prefix
-   - 5,500 GET/HEAD per second per prefix
+   - At least 3,500 PUT/COPY/POST/DELETE per second per prefix
+   - At least 11,000 GET/HEAD per second per prefix (older material says 5,500)
    - Prefix: the leading part of the key, e.g. logs/2026/ in logs/2026/app.gz
    - S3 scales partitions per prefix automatically (since 2018): random key prefixes
      are no longer needed. Spread load across prefixes only if you need more than
-     3,500 / 5,500 requests per second on one prefix
+     3,500 writes or 11,000 reads per second on one prefix
    - Multipart upload: recommended for objects > 100MB, required > 5GB
 
 4. Durability vs Availability:
@@ -2155,6 +2155,8 @@ Projects That Impress Interviewers:
     </div>
 
     <h3 id="mock-system-design">Mock System Design</h3>
+
+    <p>Practise the coding round and back-of-the-envelope sizing on the <a href="coding-sizing.html">Coding &amp; Sizing Rounds</a> page.</p>
 
     <div class="code-block">
         <div class="code-header">

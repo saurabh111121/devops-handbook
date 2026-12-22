@@ -102,7 +102,7 @@ const SITE = /* SITE-MAP:BEGIN */{
             {"path": "kubernetes-core/networking.html", "label": "Networking", "keywords": "services clusterip nodeport loadbalancer ingress gateway api network policies dns coredns cni endpointslice kube-proxy"},
             {"path": "kubernetes-core/storage.html", "label": "Storage", "keywords": "volumes pv pvc persistentvolume persistentvolumeclaim storageclass configmap secret csi dynamic provisioning snapshot"},
             {"path": "kubernetes-core/scaling.html", "label": "Scaling & Scheduling", "keywords": "hpa vpa horizontal pod autoscaler vertical cluster autoscaler keda affinity taints tolerations resources limits requests"},
-            {"path": "kubernetes-core/security.html", "label": "Security", "keywords": "rbac role clusterrole rolebinding service account pod security admission standards securitycontext capabilities validatingadmissionpolicy"},
+            {"path": "kubernetes-core/security.html", "label": "Security", "keywords": "rbac role clusterrole rolebinding service account pod security admission standards securitycontext capabilities validatingadmissionpolicy cis benchmark kube-bench node hardening kubelet"},
             {"path": "kubernetes-core/observability.html", "label": "Observability", "keywords": "liveness readiness startup probes health checks logging monitoring prometheus alerting metrics"}
         ]},
         {"dir": "kubernetes-advanced", "label": "K8s Advanced", "pages": [
@@ -113,18 +113,19 @@ const SITE = /* SITE-MAP:BEGIN */{
             {"path": "kubernetes-advanced/multi-tier-deployment.html", "label": "Multi-Tier Deployment", "keywords": "multi-tier 3-tier frontend backend database networkpolicy kustomize scaling deployment patterns"},
             {"path": "kubernetes-advanced/cluster-lifecycle.html", "label": "Cluster Upgrades & Lifecycle", "keywords": "upgrade version skew kubeadm drain poddisruptionbudget pdb etcd backup restore deprecated removed apis eks lifecycle"},
             {"path": "kubernetes-advanced/karpenter.html", "label": "Karpenter & EKS Auto Mode", "keywords": "karpenter nodepool ec2nodeclass nodeclaim consolidation spot interruption eks auto mode node autoscaling"},
+            {"path": "kubernetes-advanced/gpu-workloads.html", "label": "AI & GPU Workloads", "title": "AI & GPU Workloads on Kubernetes", "keywords": "gpu nvidia gpu operator device plugin mig time-slicing dynamic resource allocation dra kueue vllm kserve llm inference model serving dcgm training"},
             {"path": "kubernetes-advanced/troubleshooting.html", "label": "Troubleshooting", "keywords": "debug crashloopbackoff imagepullbackoff pending oomkilled notready kubectl describe logs exec events"},
             {"path": "kubernetes-advanced/yaml-reference.html", "label": "YAML Reference", "keywords": "yaml templates apiversion kind metadata spec deployment service ingress configmap secret pvc hpa role"}
         ]},
         {"dir": "devops", "label": "DevOps", "pages": [
             {"path": "devops/git.html", "label": "Git", "keywords": "git branch merge rebase conflict cherry-pick stash gitflow trunk-based hooks gitignore reflog bisect"},
-            {"path": "devops/cicd.html", "label": "CI/CD & Pipelines", "keywords": "cicd pipeline github actions argocd helm deploy artifact registry continuous integration delivery"},
+            {"path": "devops/cicd.html", "label": "CI/CD & Pipelines", "keywords": "cicd pipeline github actions gitlab ci argocd helm deploy artifact registry continuous integration delivery security gates sast dast semgrep codeql"},
             {"path": "devops/jenkins.html", "label": "Jenkins", "keywords": "jenkins jenkinsfile declarative pipeline shared library groovy agents kubernetes plugin jcasc configuration as code"},
             {"path": "devops/supply-chain-security.html", "label": "Supply-Chain Security", "keywords": "supply chain slsa sbom cosign sigstore provenance attestation signing kyverno trivy syft grype pinning"},
             {"path": "devops/secrets-management.html", "label": "Secrets Management", "keywords": "secrets vault openbao external secrets operator eso sops sealed secrets csi rotation kms secrets manager"},
-            {"path": "devops/sre.html", "label": "SRE Principles", "keywords": "sre sli slo sla error budget toil incident management postmortem chaos engineering dora metrics reliability"},
+            {"path": "devops/sre.html", "label": "SRE Principles", "keywords": "sre sli slo sla error budget toil incident management postmortem chaos engineering dora metrics reliability change management cab freeze ai assistant on-call"},
             {"path": "devops/load-testing.html", "label": "Load Testing & Capacity", "title": "Load Testing & Capacity Planning", "keywords": "load testing performance k6 locust gatling stress soak spike capacity planning throughput latency percentiles"},
-            {"path": "devops/observability.html", "label": "Observability", "keywords": "observability metrics logs traces alerting use method red method golden signals three pillars"},
+            {"path": "devops/observability.html", "label": "Observability", "keywords": "observability metrics logs traces alerting use method red method golden signals three pillars synthetic monitoring blackbox exporter real user monitoring rum core web vitals"},
             {"path": "devops/terraform.html", "label": "Terraform", "keywords": "terraform opentofu state modules hcl plan apply providers resources data sources count for_each lifecycle import moved test"},
             {"path": "devops/ansible.html", "label": "Ansible", "keywords": "ansible playbook role inventory module template vault idempotent agentless ssh handler jinja2 variable precedence"},
             {"path": "devops/platform-engineering.html", "label": "Platform Engineering", "keywords": "platform engineering internal developer platform idp backstage golden path paved road crossplane self-service portal"}
@@ -150,6 +151,7 @@ const SITE = /* SITE-MAP:BEGIN */{
         ]},
         {"dir": "interview", "label": "Interview", "pages": [
             {"path": "interview/interview-prep.html", "label": "Interview Prep", "keywords": "interview system design scenarios behavioral star format gotcha questions aws cloud preparation mock"},
+            {"path": "interview/coding-sizing.html", "label": "Coding & Sizing", "title": "Coding & Sizing Rounds", "keywords": "coding interview python practice problems rate limiter token bucket retry backoff jitter log parsing concurrency sizing back of the envelope capacity estimation latency numbers"},
             {"path": "interview/companies/index.html", "label": "Company Interviews", "keywords": "company interview guides databricks kong okta salesforce"},
             {"path": "interview/companies/databricks.html", "label": "Databricks", "title": "Databricks \u2014 Senior TSE (Platform)", "nav": false, "parent": "interview/companies/index.html", "keywords": "databricks tse technical solutions engineer platform support spark delta lake unity catalog lakehouse photon serverless privatelink cluster launch failure oom skew aqe dbr lakeflow asset bundles rca incident"},
             {"path": "interview/companies/kong.html", "label": "Kong", "title": "Kong Inc \u2014 Senior TSE", "nav": false, "parent": "interview/companies/index.html", "keywords": "kong api gateway konnect kong mesh ai gateway hybrid mode lua plugins troubleshooting tse support engineer rate limiting"},

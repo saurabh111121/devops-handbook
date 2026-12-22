@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Observability Deep Dive - DevOps/SRE Reference</title>
-    <meta name="description" content="Observability in practice: Prometheus 3 metrics and PromQL, cardinality control, structured logs, OpenTelemetry tracing, and SLO burn-rate alerting.">
+    <meta name="description" content="Observability in practice: Prometheus 3 and PromQL, cardinality, structured logs, OpenTelemetry tracing, synthetic and real-user monitoring, SLO alerts.">
     <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/devops/observability.html">
     <link rel="icon" href="../favicon.svg" type="image/svg+xml">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="DevOps Handbook">
     <meta property="og:title" content="Observability Deep Dive">
-    <meta property="og:description" content="Observability in practice: Prometheus 3 metrics and PromQL, cardinality control, structured logs, OpenTelemetry tracing, and SLO burn-rate alerting.">
+    <meta property="og:description" content="Observability in practice: Prometheus 3 and PromQL, cardinality, structured logs, OpenTelemetry tracing, synthetic and real-user monitoring, SLO alerts.">
     <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/devops/observability.html">
     <meta name="twitter:card" content="summary">
     <link rel="stylesheet" href="../css/style.css">
@@ -27,7 +27,7 @@
 
         <h1>Observability Deep Dive</h1>
         <p class="subtitle">Metrics, Logs, Traces - understanding system behavior through comprehensive telemetry</p>
-        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Prometheus 3.17 · Alertmanager 0.35 · Grafana 13.4 · OpenTelemetry Collector 0.167 · Prometheus Operator 0.96</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Prometheus 3.17 · Alertmanager 0.35 · Grafana 13.4 · OpenTelemetry Collector 0.167 · Prometheus Operator 0.96 · blackbox_exporter 0.30</p>
 
         <!-- ============================================ -->
         <!-- 1. Three Pillars -->
@@ -639,9 +639,368 @@ count by (path) (http_requests_total)
         </div>
 
         <!-- ============================================ -->
-        <!-- 5. Alerting Strategy -->
+        <!-- 5. Synthetic and Real-User Monitoring -->
         <!-- ============================================ -->
-        <h2 id="alerting-strategy">5. Alerting Strategy</h2>
+        <h2 id="synthetic-and-rum">5. Synthetic and Real-User Monitoring</h2>
+
+        <p>Metrics, logs and traces from your servers only see requests that reach your servers. If DNS points at the wrong address, the CDN serves an error page, the certificate expired or the login page throws a JavaScript error, your server dashboards stay green while users are locked out. Two techniques watch from the user's side: <strong>synthetic monitoring</strong> sends scripted requests from outside, on a schedule, whether or not anyone is using the service; <strong>real-user monitoring (RUM)</strong> has a small script in the user's browser or app report what each real session experienced.</p>
+
+        <h3 id="synthetic-vs-rum">What Each Catches</h3>
+        <div class="grid-2">
+            <div class="card card-info">
+                <h4>Synthetic monitoring</h4>
+                <ul>
+                    <li><strong>What runs:</strong> a prober in several regions hits a URL, port or DNS name every minute, or a scripted browser walks a journey (open page, log in, add to cart).</li>
+                    <li><strong>Catches:</strong> outages at 3 a.m. when there is no traffic, DNS and TLS failures, CDN and load-balancer errors, expired or soon-to-expire certificates, broken login flows, a region-specific routing problem.</li>
+                    <li><strong>Check types:</strong> uptime (HTTP status, TCP connect, DNS answer), multi-step API (call A, use its result in call B), browser journey.</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h4>Real-user monitoring (RUM)</h4>
+                <ul>
+                    <li><strong>What runs:</strong> a browser or mobile SDK measures page loads, interactions and JavaScript errors in real sessions and sends them as small "beacon" requests to a collector.</li>
+                    <li><strong>Catches:</strong> what users actually see, broken down by page, browser, country, device and network: a slow page on mobile in one country, an interaction made sluggish by a new frontend bundle, errors in one browser version.</li>
+                    <li><strong>Needs traffic:</strong> no users, no data; it cannot tell you the site is down at 3 a.m.</li>
+                </ul>
+            </div>
+        </div>
+
+        <table>
+            <tr><th>Signal</th><th>What it sees</th><th>What it misses</th><th>Noise</th><th>Cost</th></tr>
+            <tr><td>Synthetic checks</td><td>The full path from a probe location through DNS, TLS, CDN and load balancer to your service, 24 hours a day</td><td>Pages and paths it does not script, real devices and networks, logged-in edge cases, problems in regions with no probe</td><td>Low on one probe if you require several regions to agree; a single region's network blips cause false alarms</td><td>Low for HTTP checks; browser checks need a real Chromium and cost far more per run</td></tr>
+            <tr><td>RUM</td><td>Every sampled real page view: load and interaction timings, errors, by page, browser, country, network</td><td>Users whose JavaScript never loaded, beacons blocked by ad blockers or lost when the tab closed, periods with no traffic</td><td>High per session (device and network vary widely); use percentiles and enough samples</td><td>Grows with traffic: control it with sampling and low-cardinality labels</td></tr>
+            <tr><td>Server-side metrics</td><td>Every request that reached your service: rate, errors, latency (RED)</td><td>Anything that failed before your servers (DNS, CDN, TLS, client-side JavaScript) and the time spent in the browser</td><td>Low at high traffic; noisy when traffic is low (one error at night is a large percentage)</td><td>Already part of your metrics stack</td></tr>
+        </table>
+
+        <h3 id="blackbox-exporter">Synthetic Checks with blackbox_exporter</h3>
+        <p>The Prometheus <code>blackbox_exporter</code> (v0.30.0, image <code>prom/blackbox-exporter:v0.30.0</code>) is a prober: Prometheus calls its <code>/probe</code> endpoint with a <code>target</code> and a <code>module</code>, the exporter runs that one check and answers with metrics about it. Modules live in <code>blackbox.yml</code>:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">blackbox.yml</span>
+                <span class="tag tag-blue">blackbox_exporter</span>
+            </div>
+<pre>
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s                       # also capped by Prometheus scrape_timeout
+    http:
+      method: GET
+      valid_status_codes: [200]        # empty list = any 2xx
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      follow_redirects: true           # the status of the final response is checked
+      fail_if_not_ssl: true            # fail if the final response came over plain HTTP
+      preferred_ip_protocol: ip4       # default is ip6
+      ip_protocol_fallback: false      # do not hide a broken IPv4 path by trying IPv6
+      fail_if_body_not_matches_regexp:
+        - '"status": ?"ok"'            # a 200 with an error page inside is a failure
+
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4       # target is host:port, e.g. db.example.com:5432
+
+  dns_a_record:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: shop.example.com     # the name to resolve; the probe target is the DNS server
+      query_type: A
+      valid_rcodes: [NOERROR]
+      preferred_ip_protocol: ip4
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+          - '\tIN\tA\t'                  # at least one A record in the answer
+</pre>
+        </div>
+
+        <p>Run one exporter per region, outside the network that serves the site (another cloud account or provider), so a probe takes the same public path as a user: <code>docker run -d -p 9115:9115 -v $PWD:/config prom/blackbox-exporter:v0.30.0 --config.file=/config/blackbox.yml</code>. Prometheus then scrapes each exporter with the standard relabelling, which turns the listed URL into the <code>target</code> parameter, keeps it as the <code>instance</code> label and sends the scrape to the exporter instead:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">prometheus.yml (excerpt)</span>
+                <span class="tag tag-blue">Prometheus</span>
+            </div>
+<pre>
+scrape_configs:
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    scrape_interval: 60s
+    scrape_timeout: 15s                 # probe timeout = this minus a small margin, capped by the module's 10s
+    static_configs:
+      - labels: {probe_region: eu-west-1}
+        targets: ["https://shop.example.com/healthz", "https://api.example.com/healthz"]
+      - labels: {probe_region: us-east-1}
+        targets: ["https://shop.example.com/healthz", "https://api.example.com/healthz"]
+      - labels: {probe_region: ap-south-1}
+        targets: ["https://shop.example.com/healthz", "https://api.example.com/healthz"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target    # ?target=https://shop.example.com/healthz
+      - source_labels: [__param_target]
+        target_label: instance          # the URL becomes the instance label
+      - source_labels: [probe_region]
+        target_label: __address__       # scrape the exporter in that region
+        replacement: blackbox-${1}.probes.example.net:9115
+
+  # Same pattern for module tcp_connect (targets host:port) and dns_a_record
+  # (targets are DNS servers, e.g. "1.1.1.1:53"), each in its own job.
+</pre>
+        </div>
+
+        <p>Each probe returns these metrics (names as exposed by v0.30.0):</p>
+        <table>
+            <tr><th>Metric</th><th>Meaning</th><th>Use</th></tr>
+            <tr><td><code>probe_success</code></td><td>1 if every check in the module passed, else 0</td><td>Availability alerts and the synthetic SLI</td></tr>
+            <tr><td><code>probe_duration_seconds</code></td><td>Total time the probe took</td><td>End-to-end latency from each region</td></tr>
+            <tr><td><code>probe_http_duration_seconds{phase}</code></td><td>Time per phase: <code>resolve</code>, <code>connect</code>, <code>tls</code>, <code>processing</code>, <code>transfer</code></td><td>Tells DNS slowness from TLS or server slowness</td></tr>
+            <tr><td><code>probe_http_status_code</code></td><td>Status of the final response after redirects</td><td>Shows a 503 from the CDN versus a timeout (0)</td></tr>
+            <tr><td><code>probe_ssl_earliest_cert_expiry</code></td><td>Unix time of the earliest expiry among the certificates the server sent (leaf or intermediate)</td><td>Expiry alert; only present when the TLS handshake succeeded</td></tr>
+            <tr><td><code>probe_dns_lookup_time_seconds</code></td><td>Time to resolve the target's name</td><td>DNS latency per region</td></tr>
+            <tr><td><code>probe_failed_due_to_regex</code></td><td>1 if the body check failed</td><td>Separates "server up but wrong content" from network failures</td></tr>
+        </table>
+        <p>Append <code>&amp;debug=true</code> to a <code>/probe?target=...&amp;module=http_2xx</code> URL on the exporter to see the probe's log when a check fails for a reason you cannot see in the metrics.</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">synthetic-alerts.yml</span>
+                <span class="tag tag-blue">Prometheus rules</span>
+            </div>
+<pre>
+groups:
+  - name: synthetic.rules
+    rules:
+      # Page: the same target fails from at least 2 of the 3 regions for 5 minutes
+      - alert: SyntheticCheckFailingMultiRegion
+        expr: |
+          count by (job, instance) (probe_success{job="blackbox-http"} == 0) &gt;= 2
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.instance }} failing from {{ $value }} of 3 probe regions"
+
+      # Ticket: one region only; usually that region's network or the probe itself
+      - alert: SyntheticCheckFailingOneRegion
+        expr: |
+          count by (job, instance) (probe_success{job="blackbox-http"} == 0) == 1
+        for: 15m
+        labels:
+          severity: ticket
+
+      # Ticket: certificate expires in under 14 days
+      - alert: TLSCertificateExpiringSoon
+        expr: |
+          min by (instance) (probe_ssl_earliest_cert_expiry{job="blackbox-http"}) - time() &lt; 14 * 86400
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Certificate for {{ $labels.instance }} expires in {{ $value | humanizeDuration }}"
+
+      # Ticket: a probe exporter is down, so its region reports nothing at all
+      - alert: SyntheticProberDown
+        expr: up{job="blackbox-http"} == 0
+        for: 10m
+        labels:
+          severity: ticket
+</pre>
+        </div>
+        <p>Why these shapes: <code>probe_success == 0</code> keeps only the failing series, so <code>count by (instance)</code> is the number of regions failing for that URL. When an exporter itself is down, its scrape fails and <code>probe_success</code> for that region is missing, not 0, so the multi-region rule cannot see it: that is what the <code>up</code> rule is for. Once a certificate has expired, the TLS handshake fails, <code>probe_ssl_earliest_cert_expiry</code> disappears and <code>probe_success</code> drops to 0, which is why the expiry alert must fire days before. See <a href="../infrastructure/tls-certificates.html">TLS &amp; Certificates</a> for renewal.</p>
+
+        <h3 id="synthetic-sli">Synthetic Checks as an SLI</h3>
+        <p>A synthetic availability SLI counts good probes instead of good requests:</p>
+        <p><code>availability = successful probes / total probes</code> over the SLO window.</p>
+        <p>At 1 probe per minute per region, a 30-day month gives 60 &times; 24 &times; 30 = <strong>43,200 probes per region</strong>, or 129,600 across 3 regions. A 99.9% target allows 0.1% bad: 43.2 bad minutes, about 43 minutes of full outage a month. Two consequences:</p>
+        <ul>
+            <li><strong>Count a minute as bad only when most regions agree.</strong> Averaging all 129,600 probes lets a 2-hour problem in one region (120 bad probes) spend almost the whole month's budget of 129.6 while users elsewhere are fine. A recording rule turns each minute into one good or bad sample:
+<div class="code-block">
+    <div class="code-header"><span class="filename">synthetic-sli.yml</span><span class="tag tag-blue">Prometheus rules</span></div>
+<pre>
+groups:
+  - name: synthetic.sli
+    interval: 1m
+    rules:
+      # 1 when at least 2 of 3 regions succeed (average above 0.5), else 0
+      - record: instance:probe_success:majority
+        expr: avg by (instance) (probe_success{job="blackbox-http"}) &gt; bool 0.5
+      # 30-day availability = share of good minutes
+      - record: instance:probe_success:availability30d
+        expr: avg_over_time(instance:probe_success:majority[30d])
+</pre>
+</div></li>
+            <li><strong>Burn-rate alerts degrade at this resolution.</strong> The 14.4x fast-burn rule on <a href="#multi-window-burn-rate-alerts">the page's burn-rate alerts</a> fires when 1.44% of the last hour is bad; one bad minute is 1.67% of an hour, so a single failed minute would page. Use the "2 of 3 regions for 5 minutes" rule to page and the SLI for reporting and slow-burn tickets.</li>
+            <li><strong>A probe measures only the path it hits.</strong> <code>/healthz</code> through the CDN says nothing about checkout, search or a logged-in page. One probe per minute also misses outages shorter than a minute, and says nothing about what share of real requests failed.</li>
+            <li><strong>Combine with server-side SLIs.</strong> Keep the request-based SLI (errors / requests from <a href="sre.html">SRE practices</a>) as the main SLO; it counts real users. Add the synthetic SLI for what the server cannot see (DNS, CDN, TLS, the edge) and for low-traffic hours, when one server error is a large share of a few requests. Page on either; review both in the SLO report.</li>
+        </ul>
+
+        <h3 id="browser-and-multi-step-checks">Browser and Multi-Step Checks</h3>
+        <p>An HTTP check proves the page returns 200; it does not prove the login button works. A browser check drives real Chromium through a journey. With k6 2.x (the same tool as on the <a href="load-testing.html">Load Testing</a> page), the <code>k6/browser</code> module is built in and its page methods are asynchronous:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">login-check.js</span>
+                <span class="tag tag-orange">k6</span>
+            </div>
+<pre>
+import { browser } from 'k6/browser';
+import { check } from 'k6';
+
+export const options = {
+  scenarios: {
+    login_journey: {
+      executor: 'shared-iterations',
+      vus: 1,
+      iterations: 1,                       // one run per schedule tick, like a probe
+      options: {
+        browser: { type: 'chromium' },     // required for browser scenarios
+      },
+    },
+  },
+  thresholds: {
+    checks: ['rate==1.0'],                 // any failed check fails the run (non-zero exit)
+    browser_web_vital_lcp: ['p(75) &lt; 2500'],
+  },
+};
+
+export default async function () {
+  const page = await browser.newPage();
+  try {
+    await page.goto('https://shop.example.com/login');
+    await page.locator('input[name="email"]').fill(__ENV.SYNTH_USER);
+    await page.locator('input[name="password"]').fill(__ENV.SYNTH_PASSWORD);
+    await Promise.all([
+      page.waitForNavigation(),
+      page.locator('button[type="submit"]').click(),
+    ]);
+    const heading = await page.locator('h1').textContent();
+    check(heading, {
+      'logged in': (h) =&gt; h !== null &amp;&amp; h.includes('Your orders'),
+    });
+  } finally {
+    await page.close();
+  }
+}
+</pre>
+        </div>
+        <div class="cmd">SYNTH_USER=synthetic@example.com SYNTH_PASSWORD="$(cat /run/secrets/synth-password)" k6 run login-check.js</div>
+        <ul>
+            <li><strong>Schedule it</strong> (a Kubernetes CronJob every 5 to 10 minutes per region is typical: Chromium is heavy) and export results with k6's <code>opentelemetry</code> output so they land next to your other metrics.</li>
+            <li><strong>Use a dedicated synthetic account</strong> with no real data or payment methods, inject its password from a secret store, and mark synthetic traffic (a distinct user agent or header) so it is excluded from business metrics and RUM.</li>
+            <li><strong>Keep journeys short and stable:</strong> select elements by stable attributes (<code>name</code>, <code>data-testid</code>), not by CSS layout, or every redesign breaks the check.</li>
+        </ul>
+        <p><strong>Managed options</strong> run the probes for you from many locations. Grafana Cloud Synthetic Monitoring offers HTTP, ping, DNS, TCP, traceroute and MultiHTTP checks plus k6 scripted and k6 browser checks, from public or your own private probes. Amazon CloudWatch Synthetics runs "canaries" on Lambda with runtimes such as <code>syn-nodejs-playwright-9.0</code> and <code>syn-nodejs-puppeteer-19.0</code> (the newest at the time of writing; AWS deprecates old runtimes, so check the runtime list before you pick one). The trade-off is the usual one: less to operate, a per-check price and less control over where probes sit.</p>
+
+        <h3 id="real-user-monitoring">Real-User Monitoring and Core Web Vitals</h3>
+        <p>Google's <strong>Core Web Vitals</strong> are the standard RUM metrics for web pages. Measure each at the 75th percentile of page views, separately for mobile and desktop; a page is "good" when the p75 is within the threshold:</p>
+        <table>
+            <tr><th>Metric</th><th>Measures</th><th>Good (p75)</th></tr>
+            <tr><td>LCP: Largest Contentful Paint</td><td>Loading: when the largest image or text block in view finished rendering</td><td>2.5 s or less</td></tr>
+            <tr><td>INP: Interaction to Next Paint</td><td>Responsiveness: delay from a click, tap or key press to the next frame drawn, across the page's interactions</td><td>200 ms or less</td></tr>
+            <tr><td>CLS: Cumulative Layout Shift</td><td>Visual stability: how much content jumps while the user reads</td><td>0.1 or less</td></tr>
+        </table>
+        <p>INP replaced First Input Delay (FID) as a Core Web Vital in March 2024; FID only measured the first interaction's input delay. Current tools have dropped FID (the <code>web-vitals</code> library v5 has no <code>onFID</code>, and k6 v2 removed its FID metric), so update any dashboard still showing it.</p>
+
+        <p><strong>Ways to collect them:</strong></p>
+        <ul>
+            <li><strong><code>web-vitals</code> library</strong> (Google, v5): small, measures the metrics the way Chrome does, and leaves sending them to you. The <code>web-vitals/attribution</code> build adds the cause: for INP, the element and the split into <code>inputDelay</code>, <code>processingDuration</code> and <code>presentationDelay</code>.</li>
+            <li><strong>OpenTelemetry browser instrumentation</strong> (<code>@opentelemetry/instrumentation-document-load</code>, <code>@opentelemetry/auto-instrumentations-web</code> and others): traces page loads and fetch calls, so a browser span can join the backend trace. The OpenTelemetry docs mark browser instrumentation as experimental, so expect API changes.</li>
+            <li><strong>Grafana Faro Web SDK</strong>: collects performance metrics, errors, logs and client-side traces; send it to Grafana Cloud Frontend Observability or to a self-hosted Grafana Alloy <code>faro.receiver</code> (default port 12347, CORS through <code>cors_allowed_origins</code>), which forwards logs to Loki and traces to an OTLP endpoint.</li>
+        </ul>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">rum.js</span>
+                <span class="tag tag-yellow">JavaScript</span>
+            </div>
+<pre>
+import { onCLS, onINP, onLCP } from 'web-vitals';
+
+const SAMPLE_RATE = 0.1;                  // keep 10% of page views
+const sampled = Math.random() &lt; SAMPLE_RATE;
+const queue = new Set();
+
+// Route template, not the URL: "/orders/:id", never "/orders/98123?email=..."
+function routeTemplate() {
+  const meta = document.querySelector('meta[name="route-template"]');
+  return meta ? meta.content : 'unknown';
+}
+
+function flushQueue() {
+  if (queue.size === 0) return;
+  const body = JSON.stringify({
+    route: routeTemplate(),
+    sampleRate: SAMPLE_RATE,
+    metrics: [...queue].map((m) =&gt; ({
+      name: m.name, value: m.value, rating: m.rating,
+      id: m.id, navigationType: m.navigationType,
+    })),
+  });
+  // sendBeacon survives the tab closing; fall back to fetch with keepalive
+  if (!(navigator.sendBeacon &amp;&amp; navigator.sendBeacon('/rum', body))) {
+    fetch('/rum', { body, method: 'POST', keepalive: true });
+  }
+  queue.clear();
+}
+
+if (sampled) {
+  onCLS((m) =&gt; queue.add(m));
+  onINP((m) =&gt; queue.add(m));
+  onLCP((m) =&gt; queue.add(m));
+  // CLS and INP are final only when the user leaves: flush when the page is hidden
+  addEventListener('visibilitychange', () =&gt; {
+    if (document.visibilityState === 'hidden') flushQueue();
+  });
+}
+</pre>
+        </div>
+
+        <ul>
+            <li><strong>Beacons go to a collector you run</strong> on your own domain (<code>/rum</code> routed by the CDN to a small ingest service, Alloy's <code>faro.receiver</code>, or an OpenTelemetry Collector). The ingest service validates the payload, adds coarse labels it derives itself (browser family, country from the IP address, mobile or desktop), drops the IP address and writes histograms. A first-party path is also less likely to be dropped by ad blockers than a known third-party analytics domain.</li>
+            <li><strong>Sampling:</strong> decide once per page view, as above, and send the rate with the beacon so totals can be scaled back up. 10% of a large site is plenty for p75; a low-traffic page may need 100% to get enough samples.</li>
+            <li><strong>Privacy:</strong> never send personal data. Strip query strings and IDs from URLs (they hold emails, tokens and order numbers), send no user IDs, and respect consent rules where they apply (in the EU, for example); ask your privacy team whether RUM needs consent in your case.</li>
+            <li><strong>Cardinality:</strong> label by route template, browser family (not the full user-agent string), country, device class and release. The full URL or user agent as a label creates a series per page per visitor and breaks the metrics store (see <a href="#cardinality-and-cost-control">Cardinality and Cost Control</a>).</li>
+        </ul>
+
+        <p><strong>What to alert on.</strong> RUM is noisy per session, so alert on aggregates with enough traffic behind them: p75 LCP or INP per route over 30 minutes, the JavaScript error rate (errors per page view), and a RUM SLI. The metric names below are the ones your ingest service writes (<code>rum_lcp_seconds</code> and <code>rum_inp_seconds</code> as histograms with buckets at 0.2 and 2.5, plus two counters); choose your own, but keep those bucket boundaries so the thresholds are exact:</p>
+
+        <div class="code-block">
+            <div class="code-header">
+                <span class="filename">RUM queries (PromQL)</span>
+                <span class="tag tag-blue">PromQL</span>
+            </div>
+<pre>
+# RUM SLI: share of page views with LCP at or under 2.5 s (the "good" threshold)
+sum(rate(rum_lcp_seconds_bucket{le="2.5"}[1h]))
+  / sum(rate(rum_lcp_seconds_count[1h]))
+
+# p75 INP per route over 30 minutes, only for routes with more than 1 sample per second
+histogram_quantile(0.75, sum by (le, route) (rate(rum_inp_seconds_bucket[30m])))
+  and on (route) sum by (route) (rate(rum_inp_seconds_count[30m])) &gt; 1
+
+# JavaScript errors per page view
+sum(rate(rum_js_errors_total[10m])) / sum(rate(rum_page_views_total[10m]))
+</pre>
+        </div>
+
+        <div class="card card-danger">
+            <h4>Pitfalls</h4>
+            <ul>
+                <li><strong>A passing synthetic check does not mean users are fine.</strong> The probe may get a cached page from the CDN while uncached pages fail, and it walks only the happy path it was scripted for. Compare against server-side errors and RUM before declaring an incident over.</li>
+                <li><strong>Probes inside your own VPC miss the edge.</strong> A prober next to the service skips public DNS, the CDN, the load balancer's public listener and the certificate users see. Run probes from outside, in other networks.</li>
+                <li><strong>Alerting on one region is noise.</strong> A single probe location's network or the prober itself fails more often than your service; page only when at least 2 of 3 regions agree.</li>
+                <li><strong>RUM sees only users whose JavaScript loaded.</strong> If the bundle fails to download or throws before <code>web-vitals</code> runs, those users send nothing, and ad blockers or closed tabs drop some beacons. A drop in RUM page views can be the outage itself: alert on RUM volume falling, not only on RUM latency rising.</li>
+            </ul>
+        </div>
+
+        <!-- ============================================ -->
+        <!-- 6. Alerting Strategy -->
+        <!-- ============================================ -->
+        <h2 id="alerting-strategy">6. Alerting Strategy</h2>
 
         <div class="card card-info">
             <h3 id="alert-on-symptoms-not-causes" class="heading-sm">Alert on Symptoms, Not Causes</h3>
@@ -902,9 +1261,9 @@ spec:
         </div>
 
         <!-- ============================================ -->
-        <!-- 6. Dashboards -->
+        <!-- 7. Dashboards -->
         <!-- ============================================ -->
-        <h2 id="dashboards">6. Dashboards</h2>
+        <h2 id="dashboards">7. Dashboards</h2>
 
         <h3 id="four-golden-signals">Four Golden Signals</h3>
 
@@ -992,9 +1351,9 @@ spec:
         </div>
 
         <!-- ============================================ -->
-        <!-- 7. Interview Q&A -->
+        <!-- 8. Interview Q&A -->
         <!-- ============================================ -->
-        <h2 id="interview-q-a">7. Interview Q&A</h2>
+        <h2 id="interview-q-a">8. Interview Q&A</h2>
 
         <div class="qa">
             <div class="q">Q1: What are the three pillars of observability and how do they complement each other?</div>
@@ -1036,10 +1395,25 @@ spec:
             <div class="a"><p>Threshold alerting (e.g., "error rate > 1%") is static and either too sensitive (alerts on brief spikes) or too slow (misses gradual degradation). Burn rate measures how fast you are consuming your error budget: burn_rate = observed_error_rate / (1 - SLO). A 14.4x burn rate means you will exhaust your 30-day budget in ~2 days. Benefits: (1) Directly tied to SLOs and user impact, (2) Multi-window avoids flapping, (3) Different severities for different burn rates, (4) Covers both fast outages (14.4x page) and slow degradations, provided you keep the slow-burn tier (1x over 3 days, as a ticket); a fast-burn alert alone misses a slow leak. This is the approach recommended in the Google SRE Workbook, chapter 5 ("Alerting on SLOs").</p></div>
         </div>
 
+        <div class="qa">
+            <div class="q">Q9: The site was down for 20 minutes but server-side error rate stayed at 0%. How is that possible, and what would have caught it?</div>
+            <div class="a"><p>Server metrics only count requests that reach the servers. If the failure was before them (a DNS record pointing at the wrong address, an expired certificate, a CDN or load-balancer error, a bad firewall rule), requests never arrive, so the error rate is 0% and request rate simply drops. Synthetic checks from outside, in several regions, would have caught it: <code>probe_success</code> drops to 0 and <code>probe_http_status_code</code> or <code>probe_http_duration_seconds{phase="resolve"}</code> shows where. Also alert on traffic falling below its normal level, and on RUM page-view volume dropping, since "no requests" is itself a symptom.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: Synthetic monitoring or real-user monitoring: when would you use each?</div>
+            <div class="a"><p>Both, for different questions. Synthetic answers "is it up and working from the outside, right now?": it runs with no traffic, covers DNS, TLS and CDN, catches certificate expiry and broken login flows, and gives consistent numbers to compare over time. It sees only the paths it scripts, from a few locations, on a clean machine. RUM answers "what are real users experiencing?": Core Web Vitals (LCP, INP, CLS at p75) and JavaScript errors by page, browser, country and network. It needs traffic, misses users whose JavaScript never loaded, and is noisy per session. Use synthetic for availability alerts and low-traffic hours, RUM for user-experience SLOs and frontend regressions, and server-side metrics as the main request-based SLI.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: Why page on "failing from 2 of 3 regions for 5 minutes" instead of on any failed probe?</div>
+            <div class="a"><p>A single probe location fails for reasons unrelated to your service: its own network, a transit provider, the prober host. Paging on that wakes people for nothing and trains them to ignore the alert. When 2 of 3 independent regions fail the same target for 5 minutes, the problem is almost certainly on your side or on a path most users share. A one-region failure still matters (users in that region may be affected), so raise it as a ticket after 15 minutes and look at RUM for that country. Separately, alert when a prober itself is down (<code>up == 0</code>): a dead prober reports no <code>probe_success</code> at all, so the multi-region rule silently loses a vote.</p></div>
+        </div>
+
         <!-- ============================================ -->
-        <!-- 8. Scenarios -->
+        <!-- 9. Scenarios -->
         <!-- ============================================ -->
-        <h2 id="scenarios">8. Scenarios</h2>
+        <h2 id="scenarios">9. Scenarios</h2>
 
         <div class="card card-warning">
             <h3 id="scenario-1-alert-storm-diagnosis" class="heading-sm">Scenario 1: Alert Storm Diagnosis</h3>
@@ -1099,6 +1473,20 @@ spec:
                 </li>
             </ol>
             <p><strong>Resolution:</strong> Add the missing database index. P99 drops back to 200ms. Create alert for query duration to catch this earlier.</p>
+        </div>
+
+        <div class="card card-warning">
+            <h3 id="scenario-4-slow-ui-with-flat-server-latency" class="heading-sm">Scenario 4: Users Report Slowness While Server p99 Is Flat</h3>
+            <p><strong>Situation:</strong> Support tickets say the product page "freezes" when users pick a size. Server-side p99 latency and error rate are unchanged, and the synthetic checks pass. RUM shows p75 INP on the <code>/products/:id</code> route rose from 150 ms to 450 ms, starting at the frontend release deployed that morning.</p>
+            <p><strong>Approach:</strong></p>
+            <ol>
+                <li><strong>Confirm it is client-side:</strong> INP is time on the browser's main thread between a click and the next frame; no server metric includes it. Flat server latency plus a rising INP points at JavaScript, not the backend.</li>
+                <li><strong>Narrow it down with RUM labels:</strong> split p75 INP by route, release, device class and browser. Here only <code>/products/:id</code> regressed, mostly on mobile, and only on the new release.</li>
+                <li><strong>Find the cause with attribution:</strong> the <code>web-vitals/attribution</code> data shows the slow interactions target the size selector and the time is in <code>processingDuration</code> (the event handler itself), not <code>inputDelay</code> (main thread busy before the handler) or <code>presentationDelay</code> (rendering after it).</li>
+                <li><strong>Reproduce:</strong> record a performance profile of the selector in a browser with CPU throttling: the new release re-renders the whole product gallery synchronously on every size change.</li>
+                <li><strong>Mitigate:</strong> roll back the frontend release; p75 INP returns to about 150 ms within the next hour of traffic.</li>
+            </ol>
+            <p><strong>Resolution:</strong> Fix the handler to update only the price and stock elements and defer the rest. Add an alert on p75 INP per route above 200 ms for 30 minutes, label RUM data with the release so regressions are tied to a deploy, and remember why synthetic checks missed it: they only verified that the page loaded.</p>
         </div>
 
     </div>

@@ -254,7 +254,7 @@
         <!-- ============================================ -->
         <h2 id="k6">4. k6</h2>
 
-        <p><strong>k6</strong> (Grafana Labs) is a load-testing tool written in Go that runs test scripts written in JavaScript (or TypeScript). One k6 process can drive tens of thousands of requests per second, it has open and closed executors, and thresholds turn a run into a pass or fail exit code for CI. This page uses <strong>k6 v2.4.0</strong>.</p>
+        <p><strong>k6</strong> (Grafana Labs) is a load-testing tool written in Go that runs test scripts written in JavaScript (or TypeScript). One k6 process can drive tens of thousands of requests per second, it has open and closed executors, and thresholds turn a run into a pass or fail exit code for CI. This page uses <strong>k6 v2.4.0</strong>. The same tool's browser module also runs scheduled login checks from outside; see <a href="observability.html#browser-and-multi-step-checks">Browser and Multi-Step Checks</a>.</p>
 
         <div class="card card-warning">
             <h3 id="k6-v2-breaking-changes-to-know-before-upgrading-from-v1" class="heading-sm">k6 v2: breaking changes to know before upgrading from v1</h3>
@@ -834,6 +834,8 @@ sum(rate(http_server_request_duration_seconds_count{service="checkout"}[1m]))
         <!-- 8. Capacity planning -->
         <!-- ============================================ -->
         <h2 id="capacity-planning">8. Capacity Planning</h2>
+
+        <p>To size a system from a blank prompt in an interview (traffic, storage, bandwidth), see <a href="../interview/coding-sizing.html#sizing-method">Coding &amp; Sizing Rounds</a>.</p>
 
         <h3 id="why-you-keep-headroom">Why you keep headroom</h3>
 

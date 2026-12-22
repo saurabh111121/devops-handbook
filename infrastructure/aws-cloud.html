@@ -513,6 +513,7 @@ aws eks associate-access-policy \
             <li><strong><code>HttpTokens=required</code></strong> turns IMDSv1 off.</li>
             <li><strong>Hop limit</strong> (<code>HttpPutResponseHopLimit</code>, 1 to 64) is the IP TTL of the token response. A container on a bridge network is one hop further away than the node, so <strong>1 keeps pods out of IMDS</strong> (they use Pod Identity or IRSA instead) and <strong>2 lets containers reach it</strong> (needed only when a pod must use the node role). AMIs marked <code>ImdsSupport: v2.0</code> launch with hop limit 2.</li>
         </ul>
+        <p>IMDS is one part of node hardening; the CIS EKS benchmark and kube-bench check the rest of the worker node. See <a href="../kubernetes-core/security.html#cis-benchmark">CIS Benchmark and Node Hardening</a>.</p>
 
         <div class="code-block">
             <div class="code-header">
