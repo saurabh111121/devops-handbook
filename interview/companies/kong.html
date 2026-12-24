@@ -23,8 +23,8 @@
         <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="../index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Company Interviews</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Kong</span></nav>
 
         <h1>Kong Senior TSE Interview Prep</h1>
-        <p class="subtitle">Interview process, take-home format, Kong Gateway architecture and plugin order, Konnect, Kong Mesh and AI Gateway, troubleshooting scenarios and key commands for the Senior Technical Support Engineer role.</p>
-        <p class="page-meta">Last reviewed: <time datetime="2026-12-21">December 2026</time> · Examples assume: Kong Gateway 3.16 · decK 1.71 · Kong Mesh 2.14</p>
+        <p class="subtitle">Interview process, take-home format and a hands-on lab, Kong Gateway architecture, request flow and error map, plugin order, upgrades and LTS traps, Kubernetes, Konnect, Kong Mesh and AI Gateway, troubleshooting scenarios, code drills, customer calls, the behavioral round and key commands for the Senior Technical Support Engineer role.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-22">December 2026</time> · Examples assume: Kong Gateway 3.16 · decK 1.71 · Kong Ingress Controller 3.5 · AI Gateway 2.4 · Kong Mesh 2.14</p>
 
         <!-- ============================================================ -->
         <!-- KONG INC -->
@@ -35,14 +35,113 @@
         <div class="card card-info">
             <strong>Role:</strong> Senior TSE, supporting Kong customers with complex production/pre-production issues.<br>
             <strong>Location:</strong> Bangalore, India<br>
-            <strong>Shift:</strong> 4 PM – 1 AM IST (EST coverage)<br>
+            <strong>Shift:</strong> 4 PM – 1 AM IST (EST coverage) in the older posting; the December 2026 posting asks for "either EMEA business hours / US EST Business hours"<br>
+            <strong>December 2026 posting:</strong> hybrid (3 days in the office, 2 from home), 3+ years in a customer-facing technical role, department R&amp;D / Customer Reliability Engineering, products "API Gateway and AI Gateway"<br>
             <strong>Company Values (COURAGE):</strong> Customer Champions, Owners, Unstoppable, Real, Accelerators, Global, Explorers
         </div>
 
-        <!-- JD Dropdown -->
+        <div class="card card-warning">
+            <p><strong>How to read this page:</strong> Product facts come from Kong's docs, Kong's open-source code on GitHub and Kong's release posts, checked in December 2026, unless they carry a tag:
+            <span class="tag tag-yellow">unverified</span> means no accessible source confirmed it, and
+            <span class="tag tag-orange">reported</span> means it is self-reported or third-party data (candidate reviews, trackers). Do not state tagged items as fact in the interview.</p>
+            <p><strong>Reality check before round 1:</strong> Kong has run several versions of this posting. The older one says 4 PM – 1 AM IST, 5+ years and "API Gateway and ServiceMesh". The December 2026 one says EMEA or US EST business hours, 3+ years, hybrid and "API Gateway and AI Gateway", while its header also says "On-site". LinkedIn also lists a "Senior Technical Support Engineer (24x7)" variant <span class="tag tag-orange">reported</span>. Ask the recruiter which shift, which office pattern and whether there is weekend on-call. In IST, a 9-to-5 day in EMEA falls between about 12:30 PM and 10:30 PM depending on the country and daylight saving; a US Eastern 9-to-5 is 7:30 PM to 3:30 AM in winter and 6:30 PM to 2:30 AM in summer.</p>
+        </div>
+
+        <!-- In-page TOC -->
+        <div class="card">
+            <h3 id="on-this-page" class="heading-sm">On this page</h3>
+            <div class="grid-2">
+                <ul>
+                    <li><a href="#job-descriptions">Job descriptions (current and older posting)</a></li>
+                    <li><a href="#interview-process-5-6-rounds">Interview process and candidate reports</a></li>
+                    <li><a href="#take-home-assignment-expected-format">Take-home assignment</a></li>
+                    <li><a href="#hands-on-lab">Hands-on lab: build, break, fix</a></li>
+                    <li><a href="#kong-architecture">Kong architecture, ports and defaults</a></li>
+                    <li><a href="#request-flow-and-error-map">Request flow and error map</a></li>
+                    <li><a href="#plugin-execution-order">Plugin execution order</a></li>
+                    <li><a href="#kong-konnect-kong-mesh-and-kong-ai-gateway">Konnect, Mesh and AI Gateway</a></li>
+                    <li><a href="#versions-lts-and-upgrade-traps">Versions, LTS and upgrade traps</a></li>
+                    <li><a href="#kubernetes-ingress-controller-and-operator">Kubernetes: Ingress Controller and Operator</a></li>
+                    <li><a href="#top-technical-questions-expected">Technical questions (31)</a></li>
+                </ul>
+                <ul>
+                    <li><a href="#troubleshooting-framework">Troubleshooting framework</a></li>
+                    <li><a href="#common-troubleshooting-scenarios">Troubleshooting scenarios (15)</a></li>
+                    <li><a href="#code-reading-drills">Code-reading drills (4)</a></li>
+                    <li><a href="#customer-calls-and-written-updates">Customer calls and written updates</a></li>
+                    <li><a href="#key-commands">Key commands</a></li>
+                    <li><a href="#behavioral-and-values-round">Behavioral and values round</a></li>
+                    <li><a href="#questions-to-ask-kong">Questions to ask Kong</a></li>
+                    <li><a href="#skills-to-demonstrate">Skills to demonstrate</a></li>
+                    <li><a href="#study-plan">7 / 14-day study plan</a></li>
+                    <li><a href="#resources">Resources</a></li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- JD Dropdown: December 2026 posting -->
+        <details class="jd-dropdown" id="job-descriptions">
+            <summary class="jd-toggle">
+                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Current Job Description (December 2026: EMEA / US EST hours, hybrid, 3+ years)
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
+            </summary>
+            <div class="jd-content">
+                <p><strong>Location:</strong> Bangalore, India · <strong>Employment Type:</strong> Full time · <strong>Location Type:</strong> On-site · <strong>Department:</strong> All Cost Center / R&amp;D / Customer Reliability Engineering</p>
+
+                <h3 id="jd-2026-help-the-world-move-ai" class="heading-sm">Help the world move AI.</h3>
+                <p>At Kong, we're building the connectivity layer that brings AI, APIs, and applications together. Our work helps organizations innovate faster, more securely, and more efficiently.</p>
+                <p>We're looking for people who think boldly, lead with purpose, and want to make an impact. If you're ready to take on meaningful challenges, do work that matters, and help build what comes next for technology, we'd love to meet you.</p>
+                <p><strong>Technical Support Engineer.</strong> Are you ready to join the API revolution?</p>
+
+                <h3 id="jd-2026-about-the-role" class="heading-sm">About the Role:</h3>
+                <p>You will be working at a hectic and fast-paced startup as an engineer in the Technical Support Engineering (TSE) team. This team is responsible for assisting Kong customers in resolving complex technical issues in production and pre-production environments.</p>
+                <p>You will have the opportunity to work with your teammates and our customers to support many new, leading-edge technologies that solve real challenges. You will work to provide robust feedback and guidance to our product and engineering teams while being a voice for our customers. You want to make our customers and partners successful while strengthening their relationship with Kong. You can make a huge impact and have real ownership for the work you do.</p>
+                <p><strong>This opportunity is hybrid, with 3 days in the office and 2 days working from home, and requires the candidates to operate either EMEA business hours / US EST Business hours</strong></p>
+
+                <h3 id="jd-2026-what-you-ll-do" class="heading-sm">What You'll Do:</h3>
+                <ul>
+                    <li>Working with top developers from around the world; helping to implement Kong Products and Technologies, including our API Gateway and AI Gateway solutions</li>
+                    <li>Leading the investigation of complex technical puzzles and working collaboratively to understand and resolve customer issues via live troubleshooting calls and emails in an enterprise environment</li>
+                    <li>Creating knowledge articles to compliment our documentation and enable customers to better understand product use cases</li>
+                    <li>Work closely with engineering and product by providing real-time feedback about product performance and customer needs</li>
+                    <li>Collaborate closely with other customer-facing teams, including Education, Technical Account Managers, CSMs, and PS for customer issues</li>
+                    <li>Participate in bringing innovation within the support team, the company, and our customers by looking for better ways to do the work we do, improve the tools we use, and improve the way we raise the bar on the service we deliver to our Global 5000 customers</li>
+                    <li>Provide technical mentorship to other team members and participate in any ad hoc projects</li>
+                </ul>
+
+                <h3 id="jd-2026-what-you-ll-bring" class="heading-sm">What You'll Bring:</h3>
+                <ul>
+                    <li>You are a voracious learner who loves to dig into technical mysteries and has the creativity to solve complex technical problems</li>
+                    <li>You can build relationships with like-minded teammates, smart customers, and global partners</li>
+                    <li>Share a growth mindset, learn and adapt quickly</li>
+                </ul>
+                <p>Some of the skills that you will regularly use include:</p>
+                <ul>
+                    <li>REST and RESTful APIs</li>
+                    <li>Coding skills (at a minimum, read and troubleshoot code)</li>
+                    <li>Cloud technologies, containers, cluster deployment, and management tools like Docker, Docker Swarm, Kubernetes, and others</li>
+                    <li>You know your way around web architectures, including HTTP</li>
+                    <li>3+ years of experience in a customer-facing technical role</li>
+                </ul>
+
+                <h3 id="jd-2026-bonus-points" class="heading-sm">Bonus Points:</h3>
+                <ul>
+                    <li>Familiarity with DNS, Linux/Unix-type systems, and/or databases</li>
+                    <li>GoLang and/or Lua experience</li>
+                    <li>Experience with scripting languages such as Perl, Ruby, and Shell</li>
+                </ul>
+
+                <p><em>#LI-PC1</em></p>
+
+                <h3 id="jd-2026-about-kong" class="heading-sm">About Kong:</h3>
+                <p>Kong Inc., the AI Connectivity Company, is building the connectivity layer of AI. Trusted by the Fortune 500® and AI-native startups alike, Kong’s unified API and AI platform enables organizations to secure, manage, accelerate, govern, and monetize the flow of intelligence across APIs and AI traffic — on any model, any cloud. For more information, visit <a href="https://www.konghq.com" target="_blank">www.konghq.com</a>.</p>
+            </div>
+        </details>
+
+        <!-- JD Dropdown: older posting -->
         <details class="jd-dropdown">
             <summary class="jd-toggle">
-                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Full Job Description
+                <span class="jd-icon" aria-hidden="true">&#128196;</span> View Older Job Description (4 PM – 1 AM IST, 5+ years, API Gateway and ServiceMesh)
                 <span class="jd-arrow" aria-hidden="true">&#9662;</span>
             </summary>
             <div class="jd-content">
@@ -128,7 +227,17 @@
                 </div>
             </div>
         </div>
-        <p><strong>Difficulty:</strong> Moderate. <strong>Timeline:</strong> 2-4 weeks typically.</p>
+        <p><strong>Difficulty:</strong> Moderate to hard: the one Staff TSE review on Glassdoor India rates it 4 out of 5 <span class="tag tag-orange">reported</span>. <strong>Timeline:</strong> 2-4 weeks typically; Glassdoor's average across about 72 Kong interviews (all roles) is 26 days <span class="tag tag-orange">reported</span>.</p>
+
+        <div class="card card-warning">
+            <h4>What candidates report <span class="tag tag-orange">reported</span></h4>
+            <ul>
+                <li><strong>Support loop (Staff TSE, Glassdoor India, seen as a search snippet only):</strong> "4 rounds of technical discussion and a couple of managerial rounds. 2nd round was a Technical Assessment where you need to configure and troubleshoot KONG gateway setup". A Senior loop may have one technical round fewer <span class="tag tag-yellow">unverified</span>.</li>
+                <li><strong>Engineering loop (Zitlee, Software Engineer):</strong> a hiring-manager screen, then a take-home, then a technical screen that digs into the take-home.</li>
+                <li><strong>Prepare for both formats:</strong> a take-home you walk through, or a live configure-and-fix session on a screen share. Ask the recruiter which one, how long it runs and which tools you may use, then rehearse with the <a href="#hands-on-lab">hands-on lab</a>.</li>
+                <li><strong>The "couple of managerial rounds"</strong> are probably with Customer Reliability Engineering managers or a director <span class="tag tag-yellow">unverified</span>: bring ownership, escalation and mentoring stories (see the <a href="#behavioral-and-values-round">behavioral round</a>).</li>
+            </ul>
+        </div>
 
         <!-- Assignment -->
         <h3 id="take-home-assignment-expected-format">Take-Home Assignment (Expected Format)</h3>
@@ -141,7 +250,101 @@
                 <li>Reproduce and resolve customer-like scenarios (502s, auth failures, rate limiting issues)</li>
             </ul>
             <p>The subsequent technical screen probes deeper into the assignment decisions.</p>
+            <p>The only support-specific report describes a hands-on "configure and troubleshoot" round, which may run live on a screen share instead of as a take-home <span class="tag tag-orange">reported</span>. The lab below rehearses both.</p>
         </div>
+
+        <!-- Hands-on lab -->
+        <h3 id="hands-on-lab">Hands-On Lab: Build, Break, Fix</h3>
+        <p>The hands-on round scores your method as much as the fix. State a hypothesis, run one check, read the result, then move on; read the logs before you guess; keep notes as if you were writing the customer update. Build this lab once, then have someone (or a script) plant the faults below while you fix them out loud. The commands follow Kong's docs but were not run end to end for this page <span class="tag tag-yellow">unverified</span>.</p>
+
+        <h4>Option 1: Kong's quickstart script</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">get.konghq.com/quickstart</span></div>
+<pre>
+# Default: PostgreSQL 13 + kong/kong-gateway:3.16 in Docker; runs the database migrations for you
+curl -Ls https://get.konghq.com/quickstart | bash
+
+# DB-less instead (-D), plus a mock Service on /mock that points at httpbin.org/anything (-m)
+curl -Ls https://get.konghq.com/quickstart | bash -s -- -D -m
+
+# Remove the containers and network when you are done (-d)
+curl -Ls https://get.konghq.com/quickstart | bash -s -- -d
+</pre>
+        </div>
+        <p>The script publishes the proxy on 8000/8443, the Admin API on 8001 <strong>with no authentication</strong>, and Kong Manager on 8002, so run it only on a machine and network you trust and remove it afterwards. The containers are <code>kong-quickstart-gateway</code> and <code>kong-quickstart-database</code>; <code>-e KONG_LICENSE_DATA</code> passes a license for Enterprise plugins, and <code>-s</code> starts it with RBAC on.</p>
+
+        <h4>Option 2: your own DB-less lab (easier to break on purpose)</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">kong.yml</span></div>
+<pre>
+_format_version: "3.0"
+services:
+  - name: httpbin
+    url: http://httpbin:8080
+    routes:
+      - name: api
+        paths: ["/api"]
+        protocols: ["http", "https"]   # 3.14+: new Routes default to https only (plain HTTP gets 426)
+    plugins:
+      - name: key-auth
+        config:
+          key_names: ["apikey"]
+      - name: rate-limiting
+        config:
+          minute: 5
+          policy: local
+consumers:
+  - username: alice
+    keyauth_credentials:
+      - key: alice-lab-key
+</pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Run and exercise it (host ports bound to 127.0.0.1, so the Admin API stays on your machine)</span></div>
+<pre>
+docker network create kong-lab
+docker run -d --name httpbin --network kong-lab mccutchen/go-httpbin
+docker run -d --name kong --network kong-lab \
+  -v "$PWD/kong.yml:/kong/kong.yml:ro" \
+  -e KONG_DATABASE=off \
+  -e KONG_DECLARATIVE_CONFIG=/kong/kong.yml \
+  -e KONG_ADMIN_LISTEN=0.0.0.0:8001 \
+  -e KONG_STATUS_LISTEN=0.0.0.0:8007 \
+  -e KONG_PROXY_ACCESS_LOG=/dev/stdout \
+  -e KONG_PROXY_ERROR_LOG=/dev/stderr \
+  -p 127.0.0.1:8000:8000 -p 127.0.0.1:8443:8443 \
+  -p 127.0.0.1:8001:8001 -p 127.0.0.1:8007:8007 \
+  kong/kong-gateway:3.16
+
+curl -i localhost:8000/api/anything                              # 401 "No API key found in request"
+curl -i localhost:8000/api/anything -H 'apikey: alice-lab-key'   # 200 with RateLimit-* headers
+for i in 1 2 3 4 5 6; do
+  curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/api/anything -H 'apikey: alice-lab-key'
+done                                                             # 200 until 5 in the minute, then 429
+curl -s localhost:8001/status                                    # connections, memory, configuration_hash
+curl -i localhost:8007/status/ready                              # 200 {"message":"ready"}
+docker logs -f kong                                              # access and error log
+</pre>
+        </div>
+        <p>Look at the headers httpbin echoes back: on 3.14+ it no longer sees the <code>apikey</code> header, because <code>hide_credentials</code> now defaults to true. A DB-less node cannot change its log level live (the Admin API answers 405), so add <code>-e KONG_LOG_LEVEL=debug</code> and recreate the container when you need detail. <strong>Stretch goals:</strong> an Upstream with two targets and active health checks (stop one and watch <code>/upstreams/&lt;name&gt;/health</code>); the Prometheus plugin scraped from <code>/metrics</code>; Postgres mode with a 3.10 to 3.14 upgrade drill; a hybrid control plane and data plane in Docker Compose; kind with the Ingress Controller Helm chart; the AI Gateway quickstart (<code>curl -Ls https://get.konghq.com/ai | bash -s -- -k $KONNECT_TOKEN</code>).</p>
+
+        <h4>Faults to plant, and how each one shows up</h4>
+        <table>
+            <tr><th>Plant this</th><th>Symptom</th><th>What proves it</th></tr>
+            <tr><td>Remove <code>protocols</code> from the Route (3.14+)</td><td>Plain-HTTP calls get 426 "Please use HTTPS protocol"</td><td>The response carries <code>Upgrade: TLS/1.2, HTTP/1.1</code>; the same call to <code>https://localhost:8443</code> (with <code>-k</code>) works</td></tr>
+            <tr><td>Add <code>hosts: ["api.local"]</code> to the Route and call without that Host</td><td>404 "no Route matched with those values"</td><td><code>curl -H 'Host: api.local' ...</code> works</td></tr>
+            <tr><td>Service URL <code>http://localhost:8080</code></td><td>502 "An invalid response was received from the upstream server"</td><td>error.log: <code>connect() failed (111: Connection refused)</code>; inside the container, <code>localhost</code> is Kong itself</td></tr>
+            <tr><td>A typo in the Service host (<code>httpbinn</code>)</td><td>503 "name resolution failed"</td><td>A DNS error in error.log; <code>docker exec kong getent hosts httpbin</code> resolves the right name</td></tr>
+            <tr><td>Service <code>read_timeout: 1000</code>, then call <code>/api/delay/3</code></td><td>504 "The upstream server is timing out" after about 1 s</td><td>error.log: <code>upstream timed out</code> ... <code>while reading response header from upstream</code></td></tr>
+            <tr><td>The client sends <code>x-api-key</code> instead of <code>apikey</code></td><td>401 "No API key found in request"</td><td><code>key_names</code> lists the accepted names; the response has <code>WWW-Authenticate: Key</code></td></tr>
+            <tr><td>A wrong key value; or the <code>apikey</code> header sent twice</td><td>401 "Unauthorized"; 401 "Duplicate API key found"</td><td>The message text tells the two apart</td></tr>
+            <tr><td>An invalid value in kong.yml (for example <code>minute: "five"</code>)</td><td>Kong does not start, or <code>POST /config</code> is rejected</td><td><code>docker logs kong</code>; <code>kong config parse</code> on the file</td></tr>
+            <tr><td><code>KONG_ADMIN_LISTEN</code> left at its default (127.0.0.1)</td><td><code>curl localhost:8001</code> from the host fails</td><td>No <code>KONG_ADMIN_LISTEN</code> in <code>docker inspect kong</code>: the Admin API listens on the container's own loopback, which the port mapping cannot reach</td></tr>
+            <tr><td>An HTTPS backend with a self-signed certificate (3.14+)</td><td>502</td><td>error.log shows an upstream certificate verify error; fix it with <code>ca_certificates</code> on the Service, not by turning verification off</td></tr>
+            <tr><td><code>policy: local</code> on two Kong nodes behind a load balancer</td><td>The effective limit doubles</td><td>Each node's <code>X-RateLimit-Remaining-Minute</code> counts on its own</td></tr>
+            <tr><td>Hybrid: a data plane on a newer minor version than the control plane, or with another cluster certificate</td><td>The data plane never receives config</td><td>CP log "version mismatches", or a TLS error in the DP log</td></tr>
+        </table>
 
         <!-- Kong Architecture -->
         <h3 id="kong-architecture">Kong Architecture</h3>
@@ -179,6 +382,7 @@
             <tr><td><strong>Hybrid</strong></td><td>CP with DB + stateless DP</td><td>Production (recommended)</td><td>CP only</td></tr>
             <tr><td><strong>DB-less</strong></td><td>None (declarative YAML)</td><td>CI/CD, GitOps</td><td>Read-only</td></tr>
             <tr><td><strong>Konnect</strong></td><td>Kong-hosted CP (SaaS); DPs self-managed or Kong-managed</td><td>Most new enterprise deployments</td><td>Konnect UI / API / decK (no DP Admin API writes)</td></tr>
+            <tr><td><strong>Kubernetes</strong></td><td>Usually none: the Kong Ingress Controller (3.5) translates Kubernetes resources and pushes them to DB-less Kong; Kong Operator (2.4) manages the gateway's lifecycle</td><td>Kubernetes-native teams, Gateway API</td><td>Owned by the controller: its next sync replaces changes made by hand (see <a href="#kubernetes-ingress-controller-and-operator">Kubernetes</a>)</td></tr>
         </table>
         <p><strong>Versions (as of December 2026):</strong> Kong Gateway Enterprise 3.16 (3.16.0.0 GA 2026-09-15, latest patch 3.16.0.5; image <code>kong/kong-gateway:3.16.0.5</code>). Open-source GitHub releases stop at 3.9.5 (<code>kong:3.9.5</code>), and the <code>kong</code> Helm chart still defaults to app 3.9, so ask which build a customer runs.</p>
 
@@ -217,6 +421,95 @@
 </pre>
         </div>
 
+        <h4>Ports to know</h4>
+        <table>
+            <tr><th>Port</th><th>What listens</th><th>Default bind (kong.conf.default)</th></tr>
+            <tr><td>8000 / 8443</td><td>Proxy, HTTP / HTTPS (8443 is <code>http2 ssl</code>)</td><td>0.0.0.0</td></tr>
+            <tr><td>8001 / 8444</td><td>Admin API, HTTP / HTTPS</td><td>127.0.0.1, so inside Docker it is unreachable from the host until <code>admin_listen</code> changes</td></tr>
+            <tr><td>8002 / 8445</td><td>Kong Manager (admin UI)</td><td>0.0.0.0</td></tr>
+            <tr><td>8005 / 8006</td><td>Hybrid control plane: config sync (<code>cluster_listen</code>) / telemetry (<code>cluster_telemetry_listen</code>); Konnect uses 443 for both</td><td>0.0.0.0, on a node with <code>role = control_plane</code></td></tr>
+            <tr><td>8007</td><td>Status API: <code>/status</code>, <code>/status/ready</code>, and <code>/metrics</code> with the Prometheus plugin (the Kong Helm chart uses 8100)</td><td>127.0.0.1</td></tr>
+            <tr><td>10256</td><td>Kong Ingress Controller diagnostics (config dumps with <code>CONTROLLER_DUMP_CONFIG=true</code>)</td><td>In the controller pod; reach it with <code>kubectl port-forward</code></td></tr>
+        </table>
+
+        <h4>Defaults that cause tickets</h4>
+        <p>From the open-source <code>kong.conf.default</code>, the entity docs and Kong's breaking-changes page. Enterprise 3.14+ changed the TLS-verification and <code>untrusted_lua</code> defaults (last two rows).</p>
+        <table>
+            <tr><th>Setting</th><th>Default</th><th>Ticket it causes</th></tr>
+            <tr><td>Service <code>connect_timeout</code>, <code>write_timeout</code>, <code>read_timeout</code>; <code>retries</code></td><td>60000 ms each; 5</td><td>504 at exactly 60 s on slow APIs; Kong's retries add to client retries against a struggling backend</td></tr>
+            <tr><td>Route <code>strip_path</code>; <code>preserve_host</code></td><td>true; false</td><td>The backend gets the path without the Route prefix, and the Service's host instead of the client's Host</td></tr>
+            <tr><td>Route <code>protocols</code></td><td><code>["http", "https"]</code>; <code>["https"]</code> for new Routes from 3.14</td><td>426 "Please use HTTPS protocol" for plain-HTTP clients</td></tr>
+            <tr><td>Regex Route paths</td><td>Must start with <code>~</code> (since 3.0)</td><td>Routes stop matching after a 2.x upgrade</td></tr>
+            <tr><td>Certificates and SNIs</td><td>No matching SNI: Kong's default self-signed certificate</td><td>"Wrong certificate" when the client sends no SNI or the SNI entity is missing</td></tr>
+            <tr><td><code>mem_cache_size</code></td><td>128m, for each of two caches</td><td>OOMKilled pods when memory limits ignore the caches and the worker count</td></tr>
+            <tr><td><code>db_update_frequency</code> (traditional mode)</td><td>5 s</td><td>A change takes a few seconds to reach every node</td></tr>
+            <tr><td><code>upstream_keepalive_idle_timeout</code>; pool size; requests per connection</td><td>60 s; 512; 10000</td><td>Intermittent 502 when the backend closes idle connections sooner</td></tr>
+            <tr><td><code>dns_stale_ttl</code>; <code>dns_order</code>; hosts file</td><td>3600 s; LAST,SRV,A,CNAME; <code>/etc/hosts</code> read once at start</td><td>An old IP used for up to an hour while DNS is unreachable; hosts-file edits ignored until a restart</td></tr>
+            <tr><td><code>nginx_http_client_body_buffer_size</code>; <code>nginx_http_client_max_body_size</code></td><td>8k; 0 (no limit)</td><td>Bodies over 8k go to disk and can break plugins that read the body; a 413 usually comes from the Request Size Limiting plugin, a load balancer or the backend</td></tr>
+            <tr><td><code>nginx_http_large_client_header_buffers</code></td><td>4 8k</td><td>400 "Request header or cookie too large" with big cookies or JWTs</td></tr>
+            <tr><td><code>trusted_ips</code>; <code>real_ip_header</code>; <code>real_ip_recursive</code></td><td>empty; X-Real-IP; off</td><td>Behind a load balancer, IP restriction and per-IP rate limits see the load balancer's address</td></tr>
+            <tr><td><code>headers</code>; <code>headers_upstream</code></td><td>server_tokens, latency_tokens, X-Kong-Request-Id; X-Kong-Request-Id</td><td>Security scans flag the <code>Server</code> and <code>Via</code> headers; the request id is the thread to pull in both Kong's and the backend's logs</td></tr>
+            <tr><td><code>log_level</code></td><td>notice, in <code>&lt;prefix&gt;/logs/error.log</code></td><td>Not enough detail to debug; raise it (see <a href="#key-commands">Key Commands</a>)</td></tr>
+            <tr><td><code>nginx_worker_processes</code></td><td>auto</td><td>In containers it can count the node's CPUs instead of the pod's CPU limit, multiplying memory use</td></tr>
+            <tr><td>TLS certificate verification (Enterprise 3.14+)</td><td>On for Services, Postgres, Redis, Vault and plugins</td><td>502s and connection errors to backends with private or self-signed certificates</td></tr>
+            <tr><td><code>hide_credentials</code> on new auth plugins (3.14+); <code>untrusted_lua</code> (Enterprise 3.14+)</td><td>true; <code>strict</code> (no network calls)</td><td>The backend stops receiving <code>Authorization</code> or the API key; inline Lua that calls out fails</td></tr>
+        </table>
+
+        <!-- Request flow and error map -->
+        <h3 id="request-flow-and-error-map">Request Flow and Error Map</h3>
+        <p>If you can say which step of this flow produced an error, you can answer most troubleshooting questions. Kong runs on OpenResty (Nginx plus LuaJIT), and plugins hook into Nginx's request phases.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">One HTTP request through Kong, and the status each step can return</div>
+<pre>
+ Client: DNS, TCP, TLS handshake (SNI picks the certificate)
+   │
+   ▼
+ rewrite phase: global plugins only (no Route matched yet)
+   │
+ Router: host, path, method, headers, SNI ................. 404, 426
+   │
+ access phase: auth, ACL, rate limiting, transforms ....... 401, 403, 429, 500
+   │
+ balancer: DNS lookup, pick a healthy target, retries ..... 503
+   │
+ proxy to the upstream: connect, write, read (60 s) ....... 502, 504
+   │    the upstream's own 4xx/5xx pass through unchanged
+   │
+ header_filter + body_filter (or response: buffered)
+   │
+   ▼
+ Client gets the response; then the log phase runs
+</pre>
+        </div>
+
+        <table>
+            <tr><th>Status</th><th>Kong's message (JSON body)</th><th>Produced by</th><th>Check first</th></tr>
+            <tr><td>400</td><td>"Request header or cookie too large"</td><td>Nginx (its 494 is converted to 400)</td><td>Cookie or JWT size; <code>nginx_http_large_client_header_buffers</code></td></tr>
+            <tr><td>401</td><td>key-auth: "No API key found in request", "Unauthorized", "Duplicate API key found"; jwt: "Unauthorized", "Multiple tokens provided", "Bad token; ...", "Invalid signature", "No credentials found for given 'iss'"</td><td>An auth plugin in the access phase</td><td>Where the credential is sent; <code>key_names</code>; token claims; the <code>WWW-Authenticate</code> header</td></tr>
+            <tr><td>403</td><td>Plugin-specific message</td><td>ACL, IP Restriction and similar plugins</td><td>The Consumer's ACL groups; the client IP as Kong sees it</td></tr>
+            <tr><td>404</td><td>"no Route matched with those values"</td><td>Router</td><td>Host header, path prefix or <code>~</code> regex, method, headers, SNI, Workspace; whether the node has the config</td></tr>
+            <tr><td>426</td><td>"Please use HTTPS protocol"</td><td>Router: the Route allows only https and the request came over HTTP</td><td>The 3.14+ default for new Routes; <code>https_redirect_status_code</code> (301, 302, 307 or 308 sends a redirect instead)</td></tr>
+            <tr><td>429</td><td>Plugin message (configurable)</td><td>Rate Limiting, Rate Limiting Advanced, AI Rate Limiting Advanced; or an LLM provider's own 429 passed through</td><td><code>RateLimit-*</code> and <code>X-RateLimit-*</code> headers; <code>local</code> vs <code>redis</code>; what the limit is keyed on</td></tr>
+            <tr><td>500</td><td>"An unexpected error occurred"</td><td>A Lua error in a plugin or in Kong</td><td>The stack trace in <code>error.log</code> at the request's time</td></tr>
+            <tr><td>502</td><td>"An invalid response was received from the upstream server"</td><td>Proxy step: refused or reset connection, TLS failure to the upstream, keepalive race, oversized response headers, duplicate Content-Length or Transfer-Encoding (3.6+)</td><td>The <code>error.log</code> line for that request; whether the body is Kong's or the backend's</td></tr>
+            <tr><td>503</td><td>"name resolution failed" or "failure to get a peer from the ring-balancer" (balancer); generic text "The upstream server is currently unavailable"</td><td>Balancer: DNS failure or no healthy target</td><td><code>dig</code> from inside Kong; <code>/upstreams/&lt;name&gt;/health</code></td></tr>
+            <tr><td>504</td><td>"The upstream server is timing out"</td><td>Proxy step: <code>connect_timeout</code>, <code>write_timeout</code> or <code>read_timeout</code> (60000 ms each by default)</td><td>Exactly 60 s? Compare Kong's timeouts with the load balancer's idle timeout</td></tr>
+            <tr><td>499</td><td>None: a log-only code</td><td>Nginx: the client closed the connection before Kong answered</td><td>A client timeout shorter than the backend's response time</td></tr>
+        </table>
+
+        <div class="card card-info">
+            <h4>Headers that tell you who answered</h4>
+            <ul>
+                <li><strong>Kong's own errors</strong> are JSON with <code>message</code> and <code>request_id</code> (gRPC errors carry no body). A 4xx or 5xx without them came from the backend, passed through unchanged, or from something in front of Kong.</li>
+                <li><code>X-Kong-Upstream-Latency</code> and <code>X-Kong-Proxy-Latency</code> appear only when Kong proxied the request; <code>X-Kong-Response-Latency</code> appears only when Kong answered by itself (a plugin short-circuited, or an error).</li>
+                <li><code>X-Kong-Request-Id</code> is on by default and is also sent to the backend (<code>headers_upstream</code>), so one id finds the request in Kong's logs and the backend's.</li>
+                <li><code>X-Kong-Upstream-Status</code> (the backend's real status) is opt-in: add it to <code>headers</code>.</li>
+                <li><code>Kong-Debug: 1</code> on a request returns <code>Kong-Route-Id</code>, <code>Kong-Route-Name</code>, <code>Kong-Service-Id</code> and <code>Kong-Service-Name</code>, but only with <code>allow_debug_header = on</code> (off by default, 3.2+).</li>
+                <li><code>WWW-Authenticate</code> names the auth scheme that rejected the call: <code>Key</code> for key-auth, <code>Bearer error="invalid_token"</code> for jwt.</li>
+            </ul>
+        </div>
+
         <!-- Plugin Execution Order -->
         <h3 id="plugin-execution-order">Plugin Execution Order</h3>
 
@@ -227,23 +520,36 @@
 certificate → rewrite (global only) → access → response OR (header_filter + body_filter) → log
 </pre>
         </div>
+        <div class="card">
+            <ul>
+                <li><strong>Not per request:</strong> <code>init_worker</code> runs when each worker starts, and <code>configure</code> (3.4+) runs when the configuration is rebuilt. <strong>WebSocket</strong> Services (Enterprise <code>ws</code>/<code>wss</code>) add <code>ws_handshake</code>, <code>ws_client_frame</code>, <code>ws_upstream_frame</code> and <code>ws_close</code>; <strong>TCP/UDP stream</strong> Routes use <code>preread</code> and <code>log</code>.</li>
+                <li><strong><code>rewrite</code> runs before Kong has matched a Route, Service or Consumer,</strong> so only global plugins run there.</li>
+                <li><strong>A plugin that implements <code>response</code> turns on buffered proxying:</strong> Kong reads the whole upstream response before the client gets a byte. That does not work for HTTP/2 or gRPC upstreams and breaks streaming (SSE, LLM tokens). Kong refuses to start if a plugin implements both <code>response</code> and <code>header_filter</code>/<code>body_filter</code>.</li>
+                <li><strong>Conditional execution (3.15+):</strong> a plugin can run only when a CEL expression matches. 3.16 moved the CEL engine from cel-rust to cel-cpp: a missing map key now raises a "no such key" error instead of returning null, and quote escaping changed, so re-test conditions after upgrading.</li>
+            </ul>
+        </div>
 
         <h4>Priority (Higher = Executes First)</h4>
         <table>
             <tr><th>Plugin</th><th>Priority</th></tr>
             <tr><td>Pre-function</td><td>1,000,000</td></tr>
+            <tr><td>CORS</td><td>2,000</td></tr>
+            <tr><td>mTLS Auth</td><td>1,600</td></tr>
             <tr><td>JWT</td><td>1,450</td></tr>
             <tr><td>OAuth2</td><td>1,400</td></tr>
             <tr><td>Key-Auth</td><td>1,250</td></tr>
             <tr><td>Basic-Auth</td><td>1,100</td></tr>
+            <tr><td>OpenID Connect</td><td>1,050</td></tr>
             <tr><td>IP Restriction</td><td>990</td></tr>
             <tr><td>ACL</td><td>950</td></tr>
             <tr><td>Rate Limiting</td><td>910</td></tr>
+            <tr><td>Service Protection</td><td>901 (915 before the 3.10.0.10, 3.11.0.10, 3.12.0.6, 3.13.0.3 and 3.14.0.2 patches)</td></tr>
             <tr><td>Request Transformer</td><td>801</td></tr>
             <tr><td>Proxy Cache</td><td>100</td></tr>
             <tr><td>HTTP Log</td><td>12</td></tr>
             <tr><td>Post-function</td><td>-1,000</td></tr>
         </table>
+        <p>Priority orders plugins within one phase. CORS (2,000) runs before every auth plugin, so when it applies to the Route it answers a browser preflight with 200 before auth can reject it (unless <code>preflight_continue</code> is set). Service Protection's move from 915 to 901 means it now runs after Rate Limiting (910): an order change that arrived in patch releases.</p>
 
         <h4>Plugin Scoping Precedence (Highest First)</h4>
         <div class="card">
@@ -298,6 +604,151 @@ kumactl inspect dataplanes --mesh default
 kumactl inspect dataplane &lt;name&gt; --mesh default --type=config-dump
 # Control plane API and GUI: port 5681, GUI at /gui
 </pre>
+        </div>
+
+        <h4>AI Gateway 2.x (GA 1 September 2026, now 2.4)</h4>
+        <div class="card">
+            <ul>
+                <li><strong>What changed:</strong> AI Gateway 2.x runs as its own runtime managed in Konnect and is configured through entities instead of plugins: AI Model Provider, AI Model, AI MCP Server, AI Auth Strategy, AI Agent and AI Consumer. Policies attach to them: AI Semantic Cache, AI Prompt Compressor, AI Rate Limiting Advanced, AI Prompt Guard, AI Semantic Prompt Guard, AI Sanitizer, AI Semantic Response Guard, AI AWS Guardrails, AI Azure Content Safety and AI GCP Model Armor.</li>
+                <li><strong>Traffic types:</strong> LLM calls, MCP (agents discovering and calling tools) and A2A (agent-to-agent).</li>
+                <li><strong>MCP server bundling:</strong> one route runs <code>tools/list</code> across several MCP servers and returns one catalogue; with the MCP ACL plugin, tools a caller may not use are invisible at discovery.</li>
+                <li><strong>Kong Identity principals</strong> (off by default) let limits, cost tracking and access follow the calling agent or user, not only the Consumer.</li>
+                <li><strong>Cost:</strong> a pricing catalogue (text, audio, image, video, cache read and write) for <code>ai-proxy-advanced</code>.</li>
+                <li><strong>New at GA:</strong> the Kimi, Microsoft Foundry (<code>azure_service</code> selector; <code>/openai/v1/...</code> and <code>/anthropic/v1/messages</code>) and SageMaker (TGI, TEI, HF, LMI) providers, and AWS SigV4 for Bedrock AgentCore in <code>ai-a2a-proxy</code> and <code>ai-mcp-proxy</code>.</li>
+                <li><strong>The migration story customers will ask about:</strong> the AI plugins stay supported on 3.14 LTS and become opt-in (not bundled) from 3.18; <code>kongctl</code> converts decK config to the 2.x format (see Kong's v2 migration guide). On-prem setups keep the Gateway data model with AI plugins (Docker Compose, or Kong Operator in tech preview).</li>
+                <li><strong>MCP in one breath:</strong> JSON-RPC between an agent and a tool server (<code>tools/list</code>, <code>tools/call</code>), over stdio or Streamable HTTP. A gateway adds auth, per-tool ACLs, rate limits and logging, and can turn REST APIs into MCP tools.</li>
+            </ul>
+        </div>
+
+        <h4>Rest of the portfolio (versions from Kong's docs home, December 2026)</h4>
+        <table>
+            <tr><th>Product</th><th>What it is</th></tr>
+            <tr><td><strong>Event Gateway 1.3</strong></td><td>A Kafka-native gateway: governance, security and cost control for event streams</td></tr>
+            <tr><td><strong>Context Mesh</strong></td><td>Exposes APIs and MCP servers to agents as a single MCP server</td></tr>
+            <tr><td><strong>Kong Ingress Controller 3.5 / Kong Operator 2.4</strong></td><td>Kubernetes: translate Kubernetes resources into Kong config / manage gateway lifecycle (see <a href="#kubernetes-ingress-controller-and-operator">Kubernetes</a>)</td></tr>
+            <tr><td><strong>Insomnia 13.5</strong></td><td>Kong's API client and design tool</td></tr>
+            <tr><td><strong>decK and kongctl</strong></td><td>Configuration as code: decK for Gateway entities (<code>brew install kong/deck/deck</code>), kongctl for Konnect resources (<code>brew install --formula kong/kongctl/kongctl</code>)</td></tr>
+            <tr><td><strong>Konnect MCP server</strong></td><td>Kong's hosted MCP server for Konnect, at <code>https://global.mcp.konghq.com</code></td></tr>
+        </table>
+
+        <!-- Versions, LTS and upgrades -->
+        <h3 id="versions-lts-and-upgrade-traps">Versions, LTS and Upgrade Traps</h3>
+        <p>Expect "plan this upgrade" and "this broke after upgrading" questions. The dates below come from endoflife.ai, a third-party tracker <span class="tag tag-orange">reported</span>; confirm them against Kong's own version support policy before quoting them to a customer.</p>
+        <table>
+            <tr><th>Line</th><th>Released</th><th>Support ends</th><th>Note</th></tr>
+            <tr><td><strong>3.4 LTS</strong></td><td>9 Aug 2023</td><td>Standard support ended 31 Aug 2026; extended to 31 Aug 2027</td><td>Customers here need an upgrade plan</td></tr>
+            <tr><td><strong>3.10 LTS</strong></td><td>27 Mar 2025</td><td>31 Mar 2028</td><td>The previous LTS</td></tr>
+            <tr><td><strong>3.14 LTS</strong></td><td>7 Apr 2026</td><td>7 Apr 2029</td><td>Current LTS, with big default changes (below)</td></tr>
+            <tr><td>3.11 / 3.12 / 3.13</td><td>2025</td><td>3 Jul 2026 / 1 Oct 2026 / 18 Dec 2026</td><td>All ended: move to 3.14 LTS</td></tr>
+            <tr><td>3.15</td><td>2 Jul 2026</td><td>2 Jul 2027</td><td>Conditional plugins (CEL); license-expiry behaviour</td></tr>
+            <tr><td>3.16</td><td>15 Sep 2026</td><td>15 Sep 2027</td><td>Latest (3.16.0.5)</td></tr>
+        </table>
+
+        <h4>Breaking changes that generate tickets (from Kong's breaking-changes page)</h4>
+        <table>
+            <tr><th>Version</th><th>Change</th><th>What the customer sees</th></tr>
+            <tr><td>3.0</td><td>Regex paths need a <code>~</code> prefix; <code>_format_version: "3.0"</code>; <code>lua_ssl_trusted_certificate</code> defaults to <code>system</code>; plugin priorities changed (openid-connect 1050, mtls-auth 1600, vault-auth 1350, acme 1705); allow/deny replaced the old list field names; pre-function <code>config.functions</code> became <code>config.access</code></td><td>Routes stop matching after a 2.x upgrade; plugins run in a new order</td></tr>
+            <tr><td>3.1</td><td>The legacy hybrid protocol was removed</td><td>Hybrid clusters must step 2.8 → 3.0 → 3.1</td></tr>
+            <tr><td>3.2</td><td>lua-resty-session v4 invalidates all sessions (Session, OIDC, SAML, Kong Manager, Dev Portal); <code>allow_debug_header</code> added; JWT denies requests that carry different tokens in different places</td><td>Everyone is logged out after the upgrade; new 401 "Multiple tokens provided"</td></tr>
+            <tr><td>3.3</td><td>PostgreSQL 15: run <code>ALTER DATABASE kong OWNER TO kong</code> or <code>GRANT CREATE ON SCHEMA public TO kong</code> before migrations (revoke afterwards)</td><td><code>kong migrations up</code> fails on permissions</td></tr>
+            <tr><td>3.4 LTS</td><td>Cassandra and the Alpine images removed (3.4.3.5 also moved to OpenSSL security level 2)</td><td>Cassandra users must move to PostgreSQL first</td></tr>
+            <tr><td>3.5</td><td>Dev Portal and Vitals removed from the package (now in Konnect); dynamic plugin ordering needs an Enterprise license</td><td>"Where did my portal go?"; unlicensed nodes cannot use <code>ordering</code></td></tr>
+            <tr><td>3.6</td><td>RFC 9112: duplicate Content-Length, duplicate Transfer-Encoding, or both now give 502; OpenSSL security level 2 (RSA, DSA and DH keys under 2048 bits and ECC under 224 bits rejected); Consumer and Consumer Group listings paginated; 3.6.1.0 disabled TLS 1.1 and lower. Known issues: 3.6.0.0 needed more than 1024 file descriptors (fixed in 3.6.1.0); HTTP/2 body plugins needed Content-Length (fixed in 3.6.1.1)</td><td>Sudden 502s from legacy backends; TLS failures with old keys or clients; scripts that read only the first page of Consumers</td></tr>
+            <tr><td>3.7</td><td>PCRE moved from libpcre 8.45 to libpcre2 10.43; granular tracing removed</td><td>Some regexes become invalid and the config refuses to apply</td></tr>
+            <tr><td>3.8</td><td>AI Proxy <code>log_statistics</code> defaults to false</td><td>AI token metrics disappear from logs</td></tr>
+            <tr><td>3.10 LTS</td><td>AI log key <code>ai.ai-proxy</code> became <code>ai.proxy</code>; the <code>preserve</code> route_type was replaced by <code>llm_format</code>; free mode deprecated</td><td>Log dashboards and parsers break</td></tr>
+            <tr><td>3.11</td><td>Beta Wasm support removed; Datakit is now a Lua plugin. Known issue: the AI license migration from 3.10 failed (fixed in 3.11.0.1)</td><td>Wasm filters are gone</td></tr>
+            <tr><td>3.12</td><td>AI semantic caches invalidated; Kafka Consume lost Service scoping</td><td>The semantic cache starts empty, so cost and latency jump until it refills</td></tr>
+            <tr><td>3.13</td><td>Empty objects are encoded as <code>{}</code> (were arrays)</td><td>Strict JSON clients and tests break</td></tr>
+            <tr><td>3.14 LTS</td><td>TLS certificate verification on by default (Postgres <code>pg_ssl_verify</code>, https/tls/grpcs/wss Services, Redis partials, plugin <code>ssl_verify</code> fields, Vault, event hooks); new Routes default to <code>protocols: ["https"]</code>; <code>hide_credentials</code> true on new auth plugins (basic, hmac, key-auth, key-auth-enc, ldap, ldap-adv, oauth2, oauth2-introspection, OIDC, vault-auth); <code>untrusted_lua</code> defaults to <code>strict</code> (no network calls; <code>lax</code> allows them; <code>sandbox</code> was the old default); OIDC <code>consumer_claim</code> → <code>consumer_claims</code> (an array of arrays) and <code>upstream_headers_*</code> → <code>upstream_headers</code>; SHA1 removed (event hooks use HMAC-SHA256); OpenTelemetry <code>access_logs_endpoint</code> → <code>access_logs.endpoint</code></td><td>TLS errors to backends, Postgres, Redis or Vault; 426 for plain-HTTP clients; backends stop receiving <code>Authorization</code>; inline Lua that calls out fails; OIDC consumer mapping breaks</td></tr>
+            <tr><td>3.10.0.10, 3.11.0.10, 3.12.0.6, 3.13.0.3, 3.14.0.2</td><td>Service Protection priority 915 → 901</td><td>Its order relative to Rate Limiting (910) flips in a patch release</td></tr>
+            <tr><td>3.15</td><td>An expired license makes the Admin API and all interfaces read-only (<code>/licenses</code> still works); Workspace names that clash with Admin API route segments are rejected, and Kong exits at startup if one exists. Known issue: the distroless image with KIC fails with Init:Error, "exec: rm: executable file not found"</td><td>"We can't change anything"; Kong will not start after the upgrade; KIC pods stuck in Init</td></tr>
+            <tr><td>3.16</td><td>CEL engine cel-rust → cel-cpp; a missing map key raises "no such key" (was null); quote-escape changes</td><td>Conditional plugins start or stop running</td></tr>
+            <tr><td>3.18 (announced)</td><td>AI plugins become opt-in instead of bundled</td><td>Plan AI Gateway 2.x migrations now</td></tr>
+        </table>
+
+        <h4>Upgrade playbook: 3.10 LTS to 3.14 LTS</h4>
+        <div class="card card-success">
+            <ol>
+                <li><strong>Read every breaking change between the two versions</strong> (3.11 to 3.14 above) and the known issues of the target patch.</li>
+                <li><strong>Back up:</strong> <code>pg_dump</code> of the Kong database (traditional mode or the hybrid CP) and <code>deck gateway dump</code>.</li>
+                <li><strong>Convert the config:</strong> <code>deck file convert --from 3.10 --to 3.14 --input-file kong.yaml --output-file kong-3.14.yaml</code> (decK 1.57.3+). Where a field was unset, it pins the 3.10 behaviour: Routes get <code>protocols: ["http", "https"]</code>, TLS Services get <code>tls_verify: false</code>, auth plugins get <code>hide_credentials: false</code>, and plugin TLS-verify fields get <code>false</code>. Then agree with the customer which of these to turn back on; verification on is the safer end state.</li>
+                <li><strong>Rehearse in staging</strong> with production config and samples of real traffic.</li>
+                <li><strong>Traditional mode:</strong> <code>kong migrations up</code>, roll the nodes to the new version, then <code>kong migrations finish</code> once no old node remains. <strong>Hybrid:</strong> control plane first, then data planes (a DP minor may not be newer than its CP). <strong>Konnect:</strong> upgrade self-managed DPs; Kong upgrades Dedicated Cloud Gateways.</li>
+                <li><strong>Canary:</strong> send a small share of traffic to new nodes and watch 4xx/5xx rates, the latency headers and error.log.</li>
+                <li><strong>Roll back</strong> by sending traffic back to old nodes. After <code>migrations finish</code>, rolling back means restoring the database backup, so agree on that point of no return in advance.</li>
+            </ol>
+            <p>decK converts only between neighbouring lines: <code>--from 2.8 --to 3.4</code> (decK 1.47.0+), <code>--from 3.4 --to 3.10</code> (1.51.0+), <code>--from 3.10 --to 3.14</code> (1.57.3+), and <code>--from kong-gateway-2.x --to kong-gateway-3.x</code>. A 3.4 customer therefore converts in two steps; check Kong's upgrade guide for the supported database migration path.</p>
+        </div>
+
+        <!-- Kubernetes -->
+        <h3 id="kubernetes-ingress-controller-and-operator">Kubernetes: Ingress Controller and Operator</h3>
+        <p>On Kubernetes, the Kong Ingress Controller (KIC) sits between what the customer writes and what Kong runs, so a ticket can fail in either place. Kong Operator manages the gateway deployments themselves.</p>
+
+        <div class="diagram">
+            <div class="diagram-label">How Kubernetes resources become Kong config</div>
+<pre>
+ Ingress / HTTPRoute / Service / Secret
+ KongPlugin / KongClusterPlugin / KongConsumer
+        │   kubectl apply, Helm, Argo CD
+        ▼
+ ┌────────────────────────────────────────────┐
+ │ Kong Ingress Controller                    │
+ │  1. translate resources into Kong config   │
+ │  2. push the config to Kong's Admin API    │
+ └──────────────────────┬─────────────────────┘
+                        ▼
+ ┌────────────────────────────────────────────┐
+ │ Kong Gateway (DB-less)                     │
+ │  proxies straight to pod IPs by default    │
+ └────────────────────────────────────────────┘
+</pre>
+        </div>
+        <ul>
+            <li><strong>Step 1 fails:</strong> a <code>KongConfigurationTranslationFailed</code> event on the offending resource.</li>
+            <li><strong>Step 2 fails:</strong> a <code>KongConfigurationApplyFailed</code> event, "could not update kong admin" in the controller log, and <code>success="false"</code> on the <code>ingress_controller_translation_count</code> or <code>ingress_controller_configuration_push_count</code> metrics.</li>
+        </ul>
+
+        <h4>Resources and annotations to know</h4>
+        <table>
+            <tr><th>Item</th><th>What to know</th></tr>
+            <tr><td>Ingress class</td><td>An Ingress needs <code>spec.ingressClassName</code> matching the controller's <code>--ingress-class</code> (default <code>kong</code>). The <code>kubernetes.io/ingress.class</code> annotation is required by default on KongClusterPlugin, KongConsumer, TCPIngress, UDPIngress and Secrets labelled <code>ca-cert</code>; without it the controller ignores them (<code>--process-classless-kong-consumer</code> relaxes this for consumers).</td></tr>
+            <tr><td><code>konghq.com/plugins</code></td><td>A comma-separated list of KongPlugin names, on an Ingress, Service, HTTPRoute, KongConsumer or KongConsumerGroup (or a combination). A KongPlugin is namespaced; a KongClusterPlugin is cluster-wide.</td></tr>
+            <tr><td><code>konghq.com/strip-path</code>, <code>konghq.com/protocols</code>, <code>konghq.com/https-redirect-status-code</code></td><td>Route behaviour: strip the matched path ("true" or "false"), the allowed protocols, and the HTTP-to-HTTPS redirect code (301, 302, 307, 308 or 426)</td></tr>
+            <tr><td><code>ingress.kubernetes.io/service-upstream: "true"</code></td><td>Send traffic to the Service's ClusterIP instead of pod IPs, for kube-proxy behaviour or a mesh sidecar. By default Kong balances and health-checks the pod IPs itself.</td></tr>
+            <tr><td>Service annotations</td><td><code>konghq.com/connect-timeout</code>, <code>read-timeout</code>, <code>write-timeout</code>, <code>retries</code>, <code>upstream-policy</code>, <code>tls-verify</code>, <code>ca-certificates-secrets</code></td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Kubernetes troubleshooting</span></div>
+<pre>
+# What did the controller reject?
+kubectl get events -A --field-selector reason=KongConfigurationTranslationFailed
+kubectl get events -A --field-selector reason=KongConfigurationApplyFailed
+kubectl logs -n kong deploy/kong-controller | grep -i "could not update kong admin"
+
+# Compare the last good config with the failed one (needs CONTROLLER_DUMP_CONFIG=true)
+kubectl port-forward -n kong deployments/kong-controller 10256:10256
+curl -s localhost:10256/debug/config/successful &gt; good.json
+curl -s localhost:10256/debug/config/failed &gt; failed.json
+curl -s localhost:10256/debug/config/raw-error
+
+# Pods: crash loops, OOM kills, readiness
+kubectl describe pod -n kong &lt;pod&gt;        # Last State: OOMKilled, Exit Code: 137
+kubectl logs -n kong &lt;pod&gt; --previous
+kubectl get pod -n kong &lt;pod&gt; -o jsonpath='{.spec.containers[*].resources}'
+</pre>
+        </div>
+
+        <div class="card">
+            <ul>
+                <li><strong>OOMKilled (exit code 137):</strong> <code>nginx_worker_processes = auto</code> can count the node's CPUs rather than the pod's CPU limit, so a large node starts many workers inside a small pod. Set <code>KONG_NGINX_WORKER_PROCESSES</code> to match the CPU limit, account for <code>mem_cache_size</code> (128m for each of two caches), and read per-worker memory in <code>/status</code>.</li>
+                <li><strong>Readiness:</strong> probe <code>/status/ready</code> on the Status API (the Helm chart uses port 8100). It returns 200 <code>{"message":"ready"}</code>, or 503 with "failed to connect to database" (traditional mode), "router builds not yet complete", "plugins iterator builds not yet complete", "no configuration available (configuration hash is not initialized)" or "no configuration available (empty configuration present)" (DB-less and data planes). A pod stuck not-ready usually never received config. A <code>POST /status/ready</code> that sets the status to draining makes the node report "draining" so load balancers stop sending it traffic.</li>
+                <li><strong>Graceful shutdown:</strong> the Helm chart's preStop hook runs <code>kong quit --wait=15</code> with <code>terminationGracePeriodSeconds: 30</code>; the wait plus quit's 10-second default timeout must stay under the grace period.</li>
+                <li><strong>DNS from pods:</strong> with <code>ndots:5</code>, a name with fewer than five dots is tried against every search domain first, so one external hostname can cost several lookups. Use fully qualified in-cluster names (<code>svc.namespace.svc.cluster.local</code>) or lower <code>ndots</code> in the pod's <code>dnsConfig</code>.</li>
+                <li><strong>3.15 known issue:</strong> the distroless image with KIC fails with Init:Error and "exec: rm: executable file not found".</li>
+                <li><strong>Plain Docker and Swarm:</strong> <code>localhost</code> inside the Kong container is the container itself, so use the Compose service name, <code>host.docker.internal</code> (Docker Desktop) or host networking. On Swarm: <code>docker service ps</code>, <code>docker service logs</code>, overlay networks and the routing mesh.</li>
+            </ul>
         </div>
 
         <!-- Technical Questions -->
@@ -366,6 +817,112 @@ kumactl inspect dataplane &lt;name&gt; --mesh default --type=config-dump
             <div class="a"><strong>Check in order:</strong> (1) DP logs for the connect error; (2) outbound 443 from the DP to the <code>cp</code> and <code>tp</code> hostnames of the right region (firewalls should allowlist the <code>ingressIPs</code> Kong publishes, or use a forward proxy); (3) the DP cert and key match what was registered in Konnect and are not expired; (4) <code>cluster_server_name</code> and <code>lua_ssl_trusted_certificate = system</code>; (5) the DP version is not newer than the control plane's. A disconnected DP keeps serving its cached config, so traffic often still flows while new config does not arrive.</div>
         </div>
 
+        <div class="qa">
+            <div class="q">12. Walk me through one request, client to backend and back. Where does the time go?</div>
+            <div class="a"><strong>Client side:</strong> DNS for the gateway's name, TCP connect, the TLS handshake (SNI picks the certificate, ALPN picks HTTP/1.1 or HTTP/2), often a load balancer in front.<br>
+            <strong>Inside Kong:</strong> <code>rewrite</code> (global plugins), the router (404 or 426 if nothing fits), <code>access</code> plugins (auth, ACL, rate limiting, transforms), the balancer (DNS for the upstream host, a healthy target), a pooled keepalive connection to the backend, then <code>header_filter</code>/<code>body_filter</code> plugins, and finally <code>log</code> after the client has its answer (see the <a href="#request-flow-and-error-map">request flow</a>).<br>
+            <strong>Splitting the time:</strong> <code>curl -w</code> gives <code>time_namelookup</code>, <code>time_connect</code>, <code>time_appconnect</code>, <code>time_starttransfer</code> and <code>time_total</code>. <code>X-Kong-Proxy-Latency</code> is the time Kong spent before proxying (routing and plugins); <code>X-Kong-Upstream-Latency</code> is how long the backend took to start answering. High proxy latency points at plugins making network calls, DNS or CPU; high upstream latency points at the backend.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">13. 401 vs 403, 404 vs 405, 502 vs 503 vs 504. And what is 499?</div>
+            <div class="a"><strong>401:</strong> no valid credentials ("who are you?"), with a <code>WWW-Authenticate</code> header. <strong>403:</strong> identified but not allowed (ACL, IP Restriction). <strong>404 from Kong:</strong> "no Route matched with those values"; a 404 with the backend's own body means the Route matched and the backend path is wrong (often <code>strip_path</code>). <strong>405:</strong> comes from the backend; when no Route accepts a method, Kong itself answers 404. <strong>502:</strong> the backend's response was unusable (refused, reset, TLS failure, malformed). <strong>503:</strong> no usable backend (DNS failure, no healthy target) or the backend's own 503. <strong>504:</strong> a timeout expired. <strong>499:</strong> Nginx's log-only code for "the client closed the connection first"; the client never sees it, and it usually means the client's timeout is shorter than the backend's response time.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">14. How does a config change reach a node in each deployment mode?</div>
+            <div class="a"><strong>Traditional:</strong> the change lands in PostgreSQL; each node polls every <code>db_update_frequency</code> (5 s) and invalidates its cache, so there is a short delay.<br>
+            <strong>DB-less:</strong> the whole declarative config is replaced at once (<code>POST /config</code> or a restart); there are no partial writes.<br>
+            <strong>Hybrid and Konnect:</strong> the CP pushes config to connected DPs over the cluster link (8005, or 443 for Konnect), incrementally since 3.10. Each DP validates it and keeps its old config if it cannot apply the new one.<br>
+            <strong>Kubernetes:</strong> the Ingress Controller translates resources and pushes a full config to DB-less Kong.<br>
+            <strong>To check:</strong> compare the node's <code>configuration_hash</code> in <code>/status</code> with the CP's view in <code>/clustering/data-planes</code> (Konnect exposes an expected config hash to compare against).</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">15. PostgreSQL goes down in traditional mode. What happens?</div>
+            <div class="a">Nodes keep proxying with the entities already in their memory cache. With the default <code>db_cache_ttl = 0</code>, cached entities never expire; with a TTL, expired entries are reused for <code>db_resurrect_ttl</code> (30 s) while the database is unreachable. Anything not cached yet (for example a credential no request has used since the cache was cleared) fails, and Admin API writes fail. <code>/status/ready</code> returns 503 "failed to connect to database", so readiness probes can pull every traditional node out of rotation even though the nodes could still proxy. That is one argument for hybrid mode, where data planes never talk to the database.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">16. The control plane goes down in hybrid mode. What happens?</div>
+            <div class="a">Data planes keep proxying on their cached config (<code>dbless.lmdb</code> under the prefix) and can even restart with it. No config changes reach them until the CP is back, and telemetry to the CP stops. Exceptions: a DP whose cache was deleted starts empty, and per Kong's hybrid docs, "If the license that the Data Plane node received from the Control Plane expires, the node stops working." Recovery: restore the CP (from its database backup if needed); DPs reconnect and resync by themselves.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">17. How does Kong resolve upstream hostnames, and how do DNS changes bite?</div>
+            <div class="a">Kong uses its own DNS client with the nameservers from <code>/etc/resolv.conf</code>. <code>dns_order</code> is LAST,SRV,A,CNAME (the type that last worked is tried first), SRV records can carry ports, answers follow their TTL, and <code>/etc/hosts</code> is read once at start. If the DNS server is unreachable, Kong keeps using a stale answer for up to <code>dns_stale_ttl</code> (3600 s); NXDOMAIN is cached for <code>dns_not_found_ttl</code> (30 s) and errors for <code>dns_error_ttl</code> (1 s). In Kubernetes, search domains and <code>ndots:5</code> add lookups. A newer client exists (<code>new_dns_client</code>, with stats at <code>/status/dns</code>). Debug with <code>dig</code> from inside the Kong container or pod, then the error.log at debug level.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">18. Compare API keys, JWT, OAuth 2.0 / OIDC and mTLS. What does hide_credentials do?</div>
+            <div class="a"><strong>API key</strong> (key-auth): a shared secret per Consumer, revoked by deleting it and checked against Kong's own store; easy to leak through logs and query strings. <strong>JWT</strong> (jwt plugin): a signed token. Kong finds the credential by the <code>iss</code> claim (<code>key_claim_name</code>), checks the signature (HS256 with a secret, RS256 or ES256 with a public key) and optionally <code>exp</code>/<code>nbf</code>; hard to revoke before it expires. <strong>OAuth 2.0 / OIDC</strong> (Enterprise openid-connect): tokens from an identity provider, validated locally with its JWKS (fast, slow to notice revocation) or by introspection (revocable, one network call per request unless cached). <strong>mTLS</strong> (mtls-auth): client certificates checked against CA Certificates; strong, but the certificate lifecycle is real work. <strong><code>hide_credentials</code></strong> strips the credential before the request goes upstream. Since 3.14 it defaults to true on new auth plugins, so a backend that read <code>Authorization</code> itself stops seeing it.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">19. A customer sees Kong's default certificate instead of theirs</div>
+            <div class="a">Kong picks the certificate by SNI. Causes: no SNI entity matching the hostname (including wildcard mismatches), a client that sends no SNI (calls by IP, very old clients, some health checkers), the certificate attached to the wrong SNI or Workspace, or TLS actually terminating at a load balancer in front. Check with <code>openssl s_client -connect host:443 -servername host -showcerts</code>, with and without <code>-servername</code>, and list <code>/certificates</code> and <code>/snis</code>. Without a match, Kong serves its default self-signed certificate.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">20. After upgrading to 3.14, calls to HTTPS backends (or Postgres, Redis, Vault) fail. What changed, and what do you recommend?</div>
+            <div class="a">3.14 turns TLS certificate verification on by default, so backends with self-signed or private-CA certificates now fail the handshake (clients see 502; error.log shows the verify error). Recommend trusting the CA rather than disabling verification: <code>lua_ssl_trusted_certificate</code> for Kong-wide CAs, the Service's <code>ca_certificates</code> (with <code>tls_verify</code>), and each plugin's own CA or verify fields. <code>deck file convert --from 3.10 --to 3.14</code> pins <code>tls_verify: false</code> where it was unset: a bridge, not an end state. Also check 3.6's OpenSSL security level 2, which rejects RSA keys under 2048 bits.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">21. kong.ctx.shared vs kong.ctx.plugin vs kong.cache. How do you build and ship a custom plugin?</div>
+            <div class="a"><code>kong.ctx.shared</code> is a per-request table all plugins share (an auth plugin passes data to a logging plugin); <code>kong.ctx.plugin</code> is per request and private to one plugin; <code>kong.cache</code> is a node-wide cache with TTLs and invalidation, for lookups that should outlive a request. Module-level variables persist across requests in one worker, differ between workers and leak data between requests, so avoid them. <strong>Shipping:</strong> <code>handler.lua</code> (<code>PRIORITY</code>, <code>VERSION</code>, phase functions) and <code>schema.lua</code>, enabled with <code>plugins = bundled,&lt;name&gt;</code>; in hybrid mode, the same version on the CP and every DP; tests with Pongo (Kong's plugin test tool). Go, Python and JavaScript plugins run as external plugin servers.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">22. How would you tune Kong for throughput?</div>
+            <div class="a">Set <code>nginx_worker_processes</code> to the CPUs the container really has; keep upstream keepalive on and sized for the traffic (pool 512, 10000 requests per connection, 60 s idle by default); size <code>mem_cache_size</code> so hot entities stay cached; avoid body buffering and body-reading plugins on hot paths; cache external lookups (OIDC introspection, custom auth); log in batches rather than synchronously; scale out horizontally. Measure with <code>X-Kong-Proxy-Latency</code> and Prometheus before and after each change.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">23. PostgreSQL reports "too many connections" after scaling Kong</div>
+            <div class="a">Connections multiply: every worker on every node keeps its own pool (<code>pg_pool_size</code> is per worker and inherits <code>lua_socket_pool_size</code>), and with <code>pg_max_concurrent_queries</code> at its default of 0 nothing caps concurrent queries. Twenty pods with 8 workers each is already 160 workers, against PostgreSQL's default <code>max_connections</code> of 100. Fixes: set the worker count explicitly, lower <code>pg_pool_size</code> or cap <code>pg_max_concurrent_queries</code>, put PgBouncer in front, send reads to a replica with <code>pg_ro_host</code>, or move to hybrid mode so only the CP talks to the database.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">24. What is decK and how do teams use it?</div>
+            <div class="a">decK manages Kong Gateway and Konnect config as files: <code>deck gateway dump</code> (export), <code>diff</code> (preview), <code>sync</code> (apply) and <code>validate</code>. <code>deck file</code> commands lint, merge, patch, convert OpenAPI specs (<code>deck file openapi2kong</code>) and convert between versions (<code>deck file convert</code>). Teams keep the file in git and run diff, then sync, in CI; <code>select_tags</code> split ownership so one team's sync does not delete another team's entities. The gotcha: <code>sync</code> deletes whatever is missing from the file (within the selected tags), so always diff first.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">25. What does an AI gateway solve? What does AI Proxy do with an OpenAI-format request sent to Anthropic or Bedrock?</div>
+            <div class="a">One governed entry point to many model providers: provider keys held centrally (apps never see them), routing and failover across models and providers, token- and cost-based limits per team, prompt guards and PII redaction, semantic caching, audit logs and usage analytics. AI Proxy takes an OpenAI-style request, adds the provider's credentials, translates it to the provider's format, calls the configured model, normalises the response, records token counts and supports streaming. AI Proxy Advanced adds balancing (round-robin, consistent-hashing, least-connections, lowest-latency, lowest-usage, semantic, priority) and failover through <code>config.balancer.failover_criteria</code>.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">26. What is MCP, and how does Kong govern MCP traffic?</div>
+            <div class="a">The Model Context Protocol: JSON-RPC between an AI agent and a tool server, with <code>tools/list</code> to discover tools and <code>tools/call</code> to run one, over stdio (local) or Streamable HTTP (remote). Kong's <code>ai-mcp-proxy</code> (3.12+) proxies MCP servers and can expose REST APIs as MCP tools. AI Gateway 2.x adds server bundling (one route, one combined <code>tools/list</code>) and the MCP ACL plugin, so a caller sees only the tools it may use. The usual gateway controls apply on top: auth, rate limits and logging.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">27. AI Gateway 2.x vs the AI plugins: how would you plan a customer's migration?</div>
+            <div class="a">Inventory the AI plugins and Routes in use (<code>deck gateway dump</code>), map them to 2.x entities (AI Model Provider, AI Model, AI MCP Server, AI Auth Strategy) and policies, and convert with <code>kongctl</code> following Kong's v2 migration guide. Run old and new side by side and compare token counts, latency and errors before switching traffic. The timeline to quote: AI plugins stay supported on 3.14 LTS and become opt-in from 3.18, so nothing forces a cutover on 3.14. Watch log parsers too: the AI log key has been <code>ai.proxy</code> since 3.10.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">28. API gateway vs service mesh: when does a customer need which?</div>
+            <div class="a">A gateway handles north-south traffic entering the system: auth for external clients, rate limits, transformation and API products, in one proxy tier. A mesh (Kong Mesh, built on Kuma and Envoy) handles east-west, service-to-service traffic: an mTLS identity for every workload, traffic permissions, per-service retries and timeouts, multi-zone. Many customers run both: Kong Gateway at the edge, Kong Mesh inside.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">29. How do you tell a bug from a misconfiguration from a missing feature?</div>
+            <div class="a">Reproduce on the customer's exact version with a minimal config. Compare with the docs, the changelog and the breaking changes for that version, and Kong's source when the docs run out (<code>kong/runloop/handler.lua</code>, <code>kong/error_handlers.lua</code>). If the docs promise it and a minimal repro fails, it is a bug: file it with the version, minimal config, steps, logs and business impact. If a config change fixes it, it is a misconfiguration: write the knowledge article. If it was never supported, it is a feature request: record the impact and offer a workaround (inline Lua, a custom plugin, another plugin).</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">30. Linux side: "too many open files", ephemeral ports and TIME_WAIT under load</div>
+            <div class="a">Every client and upstream connection holds a file descriptor: check the Kong process's limit (<code>cat /proc/&lt;pid&gt;/limits</code>) and usage (<code>ls /proc/&lt;pid&gt;/fd | wc -l</code>). Kong 3.6.0.0 needed more than 1024 descriptors (fixed in 3.6.1.0). Many short-lived upstream connections exhaust ephemeral ports and pile up TIME_WAIT (<code>ss -s</code>, <code>ss -tan state time-wait | wc -l</code>); fix that with upstream keepalive before tuning the kernel.</div>
+        </div>
+
+        <div class="qa">
+            <div class="q">31. kong reload vs kong quit vs kong stop</div>
+            <div class="a"><code>kong reload</code> starts new workers with the new configuration and retires the old ones once their requests finish, without dropping connections. <code>kong quit</code> shuts down gracefully, letting in-flight requests finish: <code>--wait</code> pauses first so load balancers can stop sending traffic, and <code>--timeout</code> (10 s by default) caps the drain. <code>kong stop</code> shuts down fast. In Kubernetes, the Helm chart's preStop hook runs <code>kong quit --wait=15</code> with <code>terminationGracePeriodSeconds: 30</code>.</div>
+        </div>
+
         <!-- Troubleshooting Framework -->
         <h3 id="troubleshooting-framework">Troubleshooting Framework</h3>
         <div class="card card-info">
@@ -394,6 +951,7 @@ kumactl inspect dataplane &lt;name&gt; --mesh default --type=config-dump
                 <div class="point-num">6</div>
                 <div class="point-content"><span class="point-title">Document</span> — Root cause, resolution, prevention (knowledge article).</div>
             </div>
+            <p><strong>On a P1, mitigate before you diagnose:</strong> once the scope is clear, propose the fastest safe way to stop the impact (roll back the last config change or version, bypass a failing plugin, scale out, fail over), then find the root cause. Ask early for the failing request's <code>X-Kong-Request-Id</code> and an exact <code>curl -v</code>; they make every later step faster.</p>
         </div>
 
         <!-- Common Scenarios -->
@@ -486,6 +1044,334 @@ kumactl inspect dataplane &lt;name&gt; --mesh default --type=config-dump
             </div>
         </div>
 
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">404 "no Route matched with those values"</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Causes:</strong></p>
+                <ul>
+                    <li>The Host header doesn't match the Route's <code>hosts</code> (the client calls by IP, or a load balancer rewrites Host)</li>
+                    <li>A regex path without the <code>~</code> prefix (classic after a 2.x upgrade), or a method or header condition that doesn't match</li>
+                    <li>The Route is in another Workspace, or the data plane never received the config</li>
+                    <li>Kubernetes: the Ingress has no or the wrong <code>ingressClassName</code>, or translation failed (<code>KongConfigurationTranslationFailed</code> event)</li>
+                </ul>
+                <p><strong>Debug:</strong> replay with <code>curl -v -H 'Host: &lt;host&gt;'</code>; send <code>Kong-Debug: 1</code> on a request that works (needs <code>allow_debug_header = on</code>); compare config hashes. A 404 with the <em>backend's</em> body means the Route matched: check <code>strip_path</code> and the Service path.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">504 After Exactly 60 Seconds</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Two suspects:</strong> the Service's <code>read_timeout</code> (60000 ms by default), or a load balancer in front with a 60-second idle timeout.</p>
+                <p><strong>Tell them apart:</strong> Kong's JSON body ("The upstream server is timing out", with a <code>request_id</code>) and an error.log line <code>upstream timed out</code> ... <code>while reading response header from upstream</code> mean Kong timed out; without them, the load balancer did.</p>
+                <p><strong>Fix:</strong> raise the timeout on that one Service, or make the API asynchronous (202 plus polling) or streaming. Make each outer timeout at least as long as the one inside it (client, load balancer, Kong, backend), so the innermost layer fails first with a clear error.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">TLS: Wrong Certificate or Verify Failures</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Client to Kong:</strong> no SNI entity matches the hostname, or the client sends no SNI, so Kong serves its default self-signed certificate; a missing intermediate gives "unable to get local issuer certificate"; 3.6.1.0 disabled TLS 1.1 and lower, so very old clients fail.</p>
+                <p><strong>Kong to the backend:</strong> from 3.14, verification is on by default, so self-signed or private-CA backends fail with 502; 3.6 moved to OpenSSL security level 2, which rejects RSA keys under 2048 bits.</p>
+                <p><strong>mTLS has two directions:</strong> client to Kong uses the mTLS Auth plugin with CA Certificates; Kong to the backend uses the Service's <code>client_certificate</code>, <code>tls_verify</code> and <code>ca_certificates</code>.</p>
+                <p><strong>Debug:</strong> <code>openssl s_client -connect host:443 -servername host -showcerts</code>, the error.log at debug level, and <code>curl -v --cacert ca.pem</code> straight to the backend.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">Latency Jumped After Enabling Plugins</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Split the time:</strong> <code>X-Kong-Proxy-Latency</code> (Kong and plugins) against <code>X-Kong-Upstream-Latency</code> (the backend).</p>
+                <p><strong>Suspects:</strong> network calls on every request (OIDC introspection without caching, a distant Redis for rate limiting), body buffering and transformations, synchronous logging, DNS lookups, CPU saturation.</p>
+                <p><strong>Confirm:</strong> OpenTelemetry traces or Prometheus latency metrics; remove plugins one at a time on a test Route.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">413 on Uploads, or 400 "Request header or cookie too large"</span>
+            </div>
+            <div class="scenario-body">
+                <ul>
+                    <li><strong>413:</strong> Kong's <code>nginx_http_client_max_body_size</code> defaults to 0 (no limit), so look first at the Request Size Limiting plugin, the load balancer and the backend</li>
+                    <li>Bodies larger than <code>nginx_http_client_body_buffer_size</code> (8k) are buffered to disk, which can break plugins that read the body; raise the buffer if a plugin must read large bodies</li>
+                    <li><strong>400 header too large:</strong> big cookies or JWTs; raise <code>nginx_http_large_client_header_buffers</code> (default <code>4 8k</code>)</li>
+                    <li><strong>The mirror case:</strong> oversized <em>response</em> headers from the backend show up as 502 with <code>upstream sent too big header</code> in error.log; raise <code>nginx_proxy_proxy_buffer_size</code></li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">CORS Errors in the Browser</span>
+            </div>
+            <div class="scenario-body">
+                <ul>
+                    <li>The preflight is an <code>OPTIONS</code> request and must match a Route: a Route limited to GET and POST answers the preflight with 404</li>
+                    <li>The CORS plugin (priority 2,000) answers a matching preflight itself with 200 unless <code>preflight_continue</code> is set. Without CORS on that Route, auth plugins see the preflight: key-auth checks <code>OPTIONS</code> requests by default (<code>run_on_preflight</code> is true), so the browser gets a 401</li>
+                    <li>Also: the <code>origins</code> list, <code>credentials</code> combined with <code>*</code>, and duplicate CORS headers when both Kong and the backend add them</li>
+                </ul>
+                <p><strong>Debug:</strong> replay the preflight: <code>curl -i -X OPTIONS -H 'Origin: https://app.example.com' -H 'Access-Control-Request-Method: POST' &lt;url&gt;</code>.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">IP Restriction Blocks Everyone, or Nobody</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Cause:</strong> Kong sees the load balancer's address: <code>trusted_ips</code> is empty and <code>real_ip_header</code> is <code>X-Real-IP</code> by default.</p>
+                <p><strong>Fix:</strong> set <code>trusted_ips</code> to the load balancer's ranges, <code>real_ip_header</code> to <code>X-Forwarded-For</code> (or <code>proxy_protocol</code>), and <code>real_ip_recursive = on</code> when there are several hops. Never trust <code>X-Forwarded-For</code> from anywhere: clients can spoof it. The same root cause makes per-IP rate limits throttle everyone together.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">Monday Morning: Config Changes Rejected, Some Data Planes Stopped</span>
+            </div>
+            <div class="scenario-body">
+                <p><strong>Likely cause:</strong> an expired license. From 3.15, an expired license makes the Admin API and all interfaces read-only (<code>/licenses</code> still accepts a new one). In hybrid mode, a data plane stops working when the license it received from the control plane expires.</p>
+                <p><strong>Fix:</strong> upload the renewed license through <code>/licenses</code>, confirm the data planes resync, and add an expiry alert.</p>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">AI Traffic: Streaming Arrives in One Block, Random 429s, Costs Don't Match</span>
+            </div>
+            <div class="scenario-body">
+                <ul>
+                    <li><strong>Streaming:</strong> something buffers the response: a plugin that implements the <code>response</code> phase, the Route's <code>response_buffering</code>, or a load balancer or CDN. Check for <code>"stream": true</code> in the request and <code>Content-Type: text/event-stream</code> in the response</li>
+                    <li><strong>429s:</strong> the provider's own limit passed through, or Kong's token limits (AI Rate Limiting Advanced)? Fail over across models or providers with <code>failover_criteria</code> such as <code>http_429</code></li>
+                    <li><strong>Timeouts:</strong> long generations exceed the Service's <code>read_timeout</code></li>
+                    <li><strong>Costs:</strong> compare token counts in Kong's AI logs (key <code>ai.proxy</code> since 3.10; <code>log_statistics</code> is false by default since 3.8) with the provider's bill and the pricing catalogue</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="scenario">
+            <div class="scenario-header">
+                <span class="title">After Upgrading to 3.14 LTS, Several Things Broke</span>
+            </div>
+            <div class="scenario-body">
+                <ul>
+                    <li>TLS errors to backends, Redis, Postgres or Vault: verification is on by default; add the CA bundles</li>
+                    <li>Plain-HTTP clients get 426: Routes created after the upgrade, or applied from files that never set <code>protocols</code>, accept only HTTPS</li>
+                    <li>Backends stop receiving <code>Authorization</code>: <code>hide_credentials</code> is true on new auth plugins</li>
+                    <li>Inline Lua (pre-function, post-function) that makes network calls fails: <code>untrusted_lua</code> is now <code>strict</code></li>
+                    <li>OIDC consumer mapping breaks: <code>consumer_claim</code> became <code>consumer_claims</code></li>
+                </ul>
+                <p><strong>The lesson to state:</strong> read every breaking change between the versions, rehearse in staging, and use <code>deck file convert --from 3.10 --to 3.14</code> (see <a href="#versions-lts-and-upgrade-traps">upgrade traps</a>).</p>
+            </div>
+        </div>
+
+        <!-- Code drills -->
+        <h3 id="code-reading-drills">Code-Reading Drills</h3>
+        <p>The JD asks you to "read and troubleshoot code" and names Go and Lua. Read each snippet, list the bugs out loud in order of impact, then open the answer.</p>
+
+        <h4>Drill 1: a custom Lua plugin</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">handler.lua</span></div>
+<pre>
+local MyAuth = { PRIORITY = 1000, VERSION = "1.0.0" }
+
+cache = {}
+
+function MyAuth:access(conf)
+  local key = kong.request.get_header("x-api-key")
+  if cache[key] == nil then
+    local httpc = require("resty.http").new()
+    local res = httpc:request_uri(conf.auth_url .. "?key=" .. key)
+    cache[key] = res.status == 200
+  end
+  if not cache[key] then
+    return kong.response.exit(401, { message = "denied" })
+  end
+end
+
+function MyAuth:log(conf)
+  local httpc = require("resty.http").new()
+  httpc:request_uri(conf.audit_url, {
+    method = "POST",
+    body = kong.request.get_raw_body(),
+  })
+end
+
+return MyAuth
+</pre>
+        </div>
+        <details class="jd-dropdown">
+            <summary class="jd-toggle">
+                <span class="jd-icon" aria-hidden="true">&#128269;</span> Show the bugs
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
+            </summary>
+            <div class="jd-content">
+                <ul>
+                    <li><strong><code>cache</code> is a global.</strong> Every Route using the plugin shares it within a worker; it differs between workers, never expires and grows without limit. Use <code>kong.cache</code> with a TTL.</li>
+                    <li><strong>A missing header makes <code>key</code> nil.</strong> Concatenating nil raises an error, so the client gets a 500 instead of a 401.</li>
+                    <li><strong>Network failures are not handled.</strong> <code>request_uri</code> returns <code>nil, err</code> on failure, so <code>res.status</code> crashes. There is no timeout, the key is not URL-encoded, and keys in query strings end up in logs.</li>
+                    <li><strong>Results are cached forever, including transient failures.</strong> A revoked key stays valid until the worker restarts.</li>
+                    <li><strong>The <code>log</code> handler cannot work.</strong> Network calls (cosockets) are not available in the log phase, and neither is <code>kong.request.get_raw_body()</code>. Use <code>ngx.timer.at</code> or the HTTP Log plugin, and watch for PII in logged bodies.</li>
+                    <li><strong><code>PRIORITY</code> 1000</strong> runs it after key-auth (1250) and OpenID Connect (1050) and before rate limiting (910). Ask whether that order is intended.</li>
+                </ul>
+            </div>
+        </details>
+
+        <h4>Drill 2: Go</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">token.go</span></div>
+<pre>
+func fetchToken(url string) (string, error) {
+    resp, err := http.Get(url)
+    body, _ := io.ReadAll(resp.Body)
+    if err != nil {
+        return "", err
+    }
+    var t struct {
+        AccessToken string `json:"access_token"`
+    }
+    json.Unmarshal(body, &amp;t)
+    return t.AccessToken, nil
+}
+</pre>
+        </div>
+        <details class="jd-dropdown">
+            <summary class="jd-toggle">
+                <span class="jd-icon" aria-hidden="true">&#128269;</span> Show the bugs
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
+            </summary>
+            <div class="jd-content">
+                <ul>
+                    <li><strong>It uses <code>resp</code> before checking <code>err</code>.</strong> When the network call fails, the program panics on a nil pointer.</li>
+                    <li><strong>The body is never closed.</strong> Connections and file descriptors leak, and keep-alive cannot reuse connections. Add <code>defer resp.Body.Close()</code> after the error check.</li>
+                    <li><strong><code>http.Get</code> has no timeout.</strong> A hung server blocks forever; use <code>&amp;http.Client{Timeout: 10 * time.Second}</code>.</li>
+                    <li><strong>The status code is not checked.</strong> A 401 or 500 error page gets parsed as JSON.</li>
+                    <li><strong>The <code>Unmarshal</code> error is ignored.</strong> The caller gets an empty token and no error, then sends <code>Authorization: Bearer </code> and sees confusing 401s.</li>
+                </ul>
+            </div>
+        </details>
+
+        <h4>Drill 3: Bash, rotating a key through the Admin API</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">rotate-key.sh</span></div>
+<pre>
+#!/bin/bash
+CONSUMER=$1
+OLD=$(curl -s localhost:8001/consumers/$CONSUMER/key-auth | jq -r '.data[0].id')
+curl -s -X DELETE localhost:8001/consumers/$CONSUMER/key-auth/$OLD
+curl -s -X POST localhost:8001/consumers/$CONSUMER/key-auth
+</pre>
+        </div>
+        <details class="jd-dropdown">
+            <summary class="jd-toggle">
+                <span class="jd-icon" aria-hidden="true">&#128269;</span> Show the bugs
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
+            </summary>
+            <div class="jd-content">
+                <ul>
+                    <li><strong>It deletes the old key before creating the new one,</strong> so the customer has an outage window. Create the new key, hand it over, watch the old key's traffic fall to zero, then delete the old one.</li>
+                    <li><strong>No <code>set -euo pipefail</code>, no argument check, unquoted variables.</strong> An empty <code>$1</code> builds a wrong URL.</li>
+                    <li><strong><code>curl -s</code> hides HTTP failures;</strong> use <code>--fail</code>. <code>jq</code> prints <code>null</code> when there is no key, so the script sends <code>DELETE .../null</code>, and it only ever handles the first key.</li>
+                    <li><strong>Kong-specific:</strong> in DB-less mode the Admin API is read-only; in hybrid mode the script must target the control plane; Enterprise RBAC needs a <code>Kong-Admin-Token</code> header; Konnect needs its own API or decK.</li>
+                    <li><strong>The new key is printed to stdout,</strong> so the secret lands in terminal or CI logs.</li>
+                </ul>
+            </div>
+        </details>
+
+        <h4>Drill 4: a Python retry wrapper</h4>
+        <div class="code-block">
+            <div class="code-header"><span class="filename">client.py</span></div>
+<pre>
+import requests
+
+def call(url, payload):
+    for attempt in range(5):
+        try:
+            r = requests.post(url, json=payload)
+            return r.json()
+        except Exception:
+            time.sleep(1)
+</pre>
+        </div>
+        <details class="jd-dropdown">
+            <summary class="jd-toggle">
+                <span class="jd-icon" aria-hidden="true">&#128269;</span> Show the bugs
+                <span class="jd-arrow" aria-hidden="true">&#9662;</span>
+            </summary>
+            <div class="jd-content">
+                <ul>
+                    <li><strong>No timeout.</strong> <code>requests</code> waits forever by default.</li>
+                    <li><strong>It retries a POST that may not be safe to repeat,</strong> which can create duplicate orders or payments. Use an idempotency key, or retry only errors known to be safe.</li>
+                    <li><strong><code>time</code> is not imported.</strong> The first failure raises <code>NameError</code> from inside the <code>except</code> block.</li>
+                    <li><strong>Errors look like success.</strong> 4xx and 5xx responses are returned as if they worked; an HTML error page makes <code>r.json()</code> raise, which is retried blindly; after 5 failures it silently returns <code>None</code>.</li>
+                    <li><strong>Poor retry behaviour:</strong> a fixed 1-second sleep, no backoff or jitter, and <code>Retry-After</code> ignored.</li>
+                    <li><strong>The Kong angle:</strong> Kong already retries failed upstream connections up to the Service's <code>retries</code> (5 by default). Stacking client retries on top multiplies the load on a struggling backend.</li>
+                </ul>
+            </div>
+        </details>
+
+        <!-- Customer calls -->
+        <h3 id="customer-calls-and-written-updates">Customer Calls and Written Updates</h3>
+        <p>The JD stresses "live troubleshooting calls and emails in an enterprise environment", so expect a role-play or a written-update exercise.</p>
+
+        <div class="card card-info">
+            <h4>Running a P1 call</h4>
+            <ol>
+                <li><strong>Open:</strong> confirm who is on the call, the business impact, the scope (all APIs or some, every region or one) and the start time; ask what changed.</li>
+                <li><strong>Set the rhythm:</strong> agree the next update time (every 30 minutes on a P1, even with no news, unless the support policy says otherwise) and one channel for updates.</li>
+                <li><strong>Collect while you mitigate:</strong> request ids, an exact failing <code>curl -v</code>, error.log around the time, versions, recent changes (a decK diff, deploy history); propose a mitigation in parallel (roll back, bypass, scale out, fail over).</li>
+                <li><strong>Escalate early:</strong> bring in engineering as soon as it looks like a product defect or the impact is wide, with a clean summary rather than the raw thread.</li>
+                <li><strong>Keep a timeline</strong> as you go; it becomes the root-cause report.</li>
+                <li><strong>Close:</strong> confirm the fix with the customer's own test, then agree the follow-ups (RCA date, knowledge article, bug or feature request) and who owns each.</li>
+            </ol>
+        </div>
+
+        <h4>Role-play prompts</h4>
+        <table>
+            <tr><th>Prompt</th><th>What a strong answer does</th></tr>
+            <tr><td>"Every API returns 5xx since 10 minutes ago; our CTO is on the call."</td><td>Confirms scope and start time, asks what changed, collects request ids while proposing a rollback of the last config change or DP version, sets an update cadence, pulls in engineering early and keeps a timeline.</td></tr>
+            <tr><td>"It's your bug", but the evidence points at their backend.</td><td>Shows the data without blame (Kong's error.log line, the latency headers, a direct curl to the backend), offers a joint call with the backend team and reproduces it in a lab.</td></tr>
+            <tr><td>The customer can't share logs for compliance reasons.</td><td>Asks for redacted excerpts, a screen share or specific commands to run, gives them a redaction one-liner, and writes down what was seen.</td></tr>
+            <tr><td>They want a feature Kong doesn't have.</td><td>Confirms it is unsupported, offers a workaround (inline Lua, a custom plugin, another plugin), files a feature request with the business impact, loops in the account team and promises nothing about the roadmap.</td></tr>
+            <tr><td>They run a line past standard support (for example 3.4).</td><td>Helps within the support policy now, and gives an upgrade path (3.4 → 3.10 → 3.14 with <code>deck file convert</code>) with a rehearsal plan.</td></tr>
+            <tr><td>You don't know the answer on a live call.</td><td>Says so, explains how they will find out, commits to a time and follows up in writing.</td></tr>
+            <tr><td>The third reopen, and the customer is angry.</td><td>Acknowledges it, takes ownership, summarises what is known and unknown, gives a dated plan and involves their manager if needed.</td></tr>
+            <tr><td>You hand off a live P1 to a colleague in another region.</td><td>Writes down the impact, timeline, what was tested and ruled out, next steps, contacts and promises made, and joins the handoff call.</td></tr>
+        </table>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">Customer update skeleton (the numbers are illustrative)</span></div>
+<pre>
+Subject: [P1] 502s on /payments | update 3 | next update 15:30 IST
+
+Summary: Intermittent 502s on /payments since 13:05 IST, about 4% of requests.
+What we found: Kong's error.log shows "upstream prematurely closed connection".
+  Your payments service closes idle connections after 30s; Kong reuses them for up to 60s.
+What we need from you: confirm the service's keep-alive timeout, and one failing request ID.
+Workaround: set upstream_keepalive_idle_timeout to 25 on the data planes (rolling reload, steps below).
+Next update: 15:30 IST, or sooner if anything changes.
+</pre>
+        </div>
+
+        <div class="card">
+            <h4>What to ask the customer for</h4>
+            <ul>
+                <li>Kong version and edition (<code>kong version</code>, or <code>curl -s localhost:8001 | jq .version</code>), the deployment mode, and where it runs (VMs, Kubernetes, Konnect)</li>
+                <li>The exact failing request (<code>curl -v</code>), its <code>X-Kong-Request-Id</code>, and the time with its time zone</li>
+                <li>error.log around that time (debug level if possible) and the access-log lines for that request id</li>
+                <li>The config involved: <code>deck gateway dump --select-tag &lt;tag&gt;</code> or the Route, Service and plugin JSON, with secrets redacted</li>
+                <li>What changed recently: config, version, certificates, network, backend deploys</li>
+                <li>Hybrid or Konnect: CP and DP versions, <code>/clustering/data-planes</code> output, DP logs. Kubernetes: controller logs, <code>kubectl get events</code>, the resources' YAML, <code>kubectl describe pod</code></li>
+            </ul>
+        </div>
+
         <!-- Key Commands -->
         <h3 id="key-commands">Key Commands</h3>
 
@@ -518,6 +1404,109 @@ deck gateway sync kong.yaml
 </pre>
         </div>
 
+        <div class="code-block">
+            <div class="code-header"><span class="filename">More support commands</span></div>
+<pre>
+# Raise the log level live (nodes with a database: traditional mode or a hybrid CP)
+# It reverts after ?timeout seconds (default 60)
+curl -X PUT "localhost:8001/debug/node/log-level/debug?timeout=300"
+curl localhost:8001/debug/node/log-level             # {"message":"log level: debug"}
+curl -X PUT localhost:8001/debug/cluster/log-level/debug
+# on a hybrid CP the cluster route is /debug/cluster/control-planes-nodes/log-level/debug
+# DB-less nodes and data planes answer 405 "cannot change log level when not using a database":
+# set KONG_LOG_LEVEL=debug and restart instead
+
+# Readiness and config hash
+curl -i localhost:8007/status/ready                  # 200 {"message":"ready"} or 503 with the reason
+curl -s localhost:8001/status | jq '{configuration_hash, memory}'
+
+# Which Route and Service matched? (needs allow_debug_header = on)
+curl -si https://api.example.com/orders -H 'Kong-Debug: 1' | grep -i '^kong-'
+
+# Follow one request id through the logs (default prefix /usr/local/kong)
+grep '&lt;request-id&gt;' /usr/local/kong/logs/error.log /usr/local/kong/logs/access.log
+
+# Validate and convert config before touching production
+deck file validate kong.yaml
+deck gateway validate kong.yaml
+deck file convert --from 3.10 --to 3.14 --input-file kong.yaml --output-file kong-3.14.yaml
+kong config parse kong.yml                           # a DB-less file, against this node's loaded plugins
+
+# Access-log one-liners (combined format: the status is field 9)
+awk '{print $9}' access.log | sort | uniq -c | sort -rn
+awk '$9 == 502' access.log | tail -20
+
+# Kubernetes
+kubectl get events -A | grep KongConfiguration
+kubectl logs -n kong deploy/kong-controller | grep -i "could not update kong admin"
+
+# More headers to inspect
+# X-Kong-Response-Latency: Kong answered by itself (plugin short-circuit or error), nothing was proxied
+# X-Kong-Request-Id: on by default, and also sent to the backend; quote it in every ticket
+# X-Kong-Upstream-Status: the backend's real status, only if added to the headers setting
+</pre>
+        </div>
+
+        <!-- Behavioral -->
+        <h3 id="behavioral-and-values-round">Behavioral and Values Round (COURAGE)</h3>
+        <p>Kong's careers page groups seven values under "COURAGE": Customer Champions, Owners, Unstoppable, Real, Accelerators, Global and Explorers. Only one description could be read from the page: <strong>Owners: "See it, own it, finish it… 'Not my job' isn't in the vocabulary."</strong> Read the other six in a browser before the managerial rounds; the story ideas for them below are inferred from their names <span class="tag tag-yellow">unverified</span>.</p>
+        <table>
+            <tr><th>Value</th><th>Story to prepare</th><th>Proof to bring</th></tr>
+            <tr><td><strong>Customer Champions</strong></td><td>An escalation you turned around</td><td>CSAT, a renewal, the customer's own words</td></tr>
+            <tr><td><strong>Owners</strong></td><td>Something you owned beyond your role, or a "not our bug" case you solved anyway</td><td>What you did end to end, and the outcome</td></tr>
+            <tr><td><strong>Unstoppable</strong></td><td>A nasty root cause you kept digging at</td><td>Time to resolution, what you ruled out</td></tr>
+            <tr><td><strong>Real</strong></td><td>A mistake you made with a customer, and what you changed</td><td>The change, and that it held</td></tr>
+            <tr><td><strong>Accelerators</strong></td><td>A process or tool you improved</td><td>Hours saved, tickets prevented</td></tr>
+            <tr><td><strong>Global</strong></td><td>Working across time zones; a clean P1 handoff</td><td>The handoff note, the outcome</td></tr>
+            <tr><td><strong>Explorers</strong></td><td>A technology you learned fast under pressure</td><td>How fast, and what you shipped with it</td></tr>
+        </table>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>Likely behavioral questions</h4>
+                <ol>
+                    <li>The hardest technical problem you solved</li>
+                    <li>Something you owned beyond your role</li>
+                    <li>A disagreement with engineering or product about severity or a fix</li>
+                    <li>A mistake you made with a customer, and what you changed afterwards</li>
+                    <li>An escalation you turned around</li>
+                    <li>Someone you mentored, and how they grew</li>
+                    <li>A process or tool you improved, with numbers</li>
+                    <li>A technology you learned fast under pressure</li>
+                    <li>Product feedback you gave that changed something</li>
+                    <li>Five open tickets, two of them P1s: how do you prioritise?</li>
+                    <li>Working across time zones, and staying effective on a late shift</li>
+                    <li>Why leave your current role; why Kong; where you want to be in 2-3 years</li>
+                </ol>
+            </div>
+            <div class="card">
+                <h4>Hiring-manager questions and what they listen for</h4>
+                <ul>
+                    <li><strong>"What do you know about our products?"</strong> 60 seconds: Kong Gateway (open-source core, plugins), Konnect (the hosted platform and control plane), AI Gateway (LLM, MCP and agent traffic), Event Gateway (Kafka), Kong Mesh, the Ingress Controller and Operator for Kubernetes, Insomnia.</li>
+                    <li><strong>"What makes a great knowledge article?"</strong> A title in the customer's words or the exact error message, the versions affected, the cause, a numbered fix, how to verify it, related links.</li>
+                    <li><strong>"Which support metrics matter?"</strong> First response time, time to resolution, CSAT, backlog age, reopen rate, escalation rate, tickets avoided by articles, and how chasing one metric can hurt customers.</li>
+                    <li><strong>"How do you mentor?"</strong> Pairing on live tickets, case reviews, shared labs, direct feedback.</li>
+                    <li><strong>"Why Kong?"</strong> Kong's careers page cites more than 1 trillion API and AI requests a day and more than 1,000 employees; tie it to the open-source core and to customers who are developers themselves.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card card-success">
+            <h4>Prepare 8 STAR stories, each ending with a number</h4>
+            <p>Situation, Task, Action, Result: keep the situation to two sentences, spend most of the time on what <em>you</em> did, and end with a measured result. Cover a P1 you led, a nasty root cause, a "not our bug" case you solved anyway, an automation you built, a knowledge article or runbook others reused, a mentoring outcome, a conflict, and a failure with what you learned.</p>
+            <p><strong>What signals Senior here:</strong> you lead escalations end to end, reproduce issues quickly, read Kong's source when the docs run out (the <a href="https://github.com/Kong/kong/blob/master/kong/runloop/handler.lua" target="_blank">request handler</a> and the <a href="https://github.com/Kong/kong/blob/master/kong/error_handlers.lua" target="_blank">error messages</a>), write knowledge articles that get reused, and back product feedback with data.</p>
+        </div>
+
+        <!-- Questions to ask -->
+        <h3 id="questions-to-ask-kong">Questions to Ask Kong</h3>
+        <table>
+            <tr><th>Who</th><th>Ask</th></tr>
+            <tr><td><strong>Recruiter</strong></td><td>Which shift: EMEA, US Eastern or 24x7? Is there a rotation, weekend on-call or a shift allowance? The posting says both "On-site" and "hybrid": which applies? Is the assessment live or take-home, how long is it, and which tools are allowed?</td></tr>
+            <tr><td><strong>Hiring manager</strong></td><td>How big is the team in Bangalore and globally? What is the case mix across Gateway, Konnect, Kubernetes and AI Gateway? How many tickets does each engineer carry? How do escalations to engineering work? What does success look like at 6 and 12 months, and what is the path to Staff?</td></tr>
+            <tr><td><strong>Engineers</strong></td><td>What was your hardest recent case? What lab environments do you have? How much MCP and AI Gateway 2.x work shows up in tickets? How are knowledge articles reviewed?</td></tr>
+            <tr><td><strong>Director</strong></td><td>What is the biggest support challenge for 2027? How does Customer Reliability Engineering feed the product roadmap? How does the team use AI in support?</td></tr>
+        </table>
+
         <!-- Skills -->
         <h3 id="skills-to-demonstrate">Skills to Demonstrate</h3>
 
@@ -540,8 +1529,68 @@ deck gateway sync kong.yaml
                     <li>decK CLI (declarative Kong config)</li>
                     <li>Redis troubleshooting</li>
                     <li>Prometheus/Grafana (Kong metrics)</li>
+                    <li>Kong Ingress Controller and Gateway API (translation failures, KongPlugin, annotations)</li>
+                    <li>AI Gateway and MCP (AI Proxy, token rate limits, MCP ACLs, the 2.x migration)</li>
+                    <li>Upgrade planning across LTS lines (breaking changes, <code>deck file convert</code>)</li>
+                    <li>Writing: customer updates, RCAs and knowledge articles</li>
                 </ul>
             </div>
+        </div>
+
+        <!-- Study plan -->
+        <h3 id="study-plan">7 / 14-Day Study Plan</h3>
+        <div class="grid-2">
+            <div class="card">
+                <h4>14 days</h4>
+                <table>
+                    <tr><th>Day</th><th>Focus</th></tr>
+                    <tr><td>1-2</td><td>Quickstart (DB-less with <code>-D</code>, then Postgres), Admin API, Services, Routes and plugins; the request-flow and plugin docs</td></tr>
+                    <tr><td>3</td><td>Postgres mode, migrations, a 3.10 to 3.14 upgrade drill, decK dump/diff/sync and <code>deck file convert</code></td></tr>
+                    <tr><td>4</td><td>Hybrid CP plus DP in Docker Compose; break the certificates and versions; read both logs</td></tr>
+                    <tr><td>5</td><td>key-auth, JWT, ACL; OpenID Connect with Keycloak if you can; rate limiting with <code>local</code> vs <code>redis</code></td></tr>
+                    <tr><td>6</td><td>Upstreams, health checks, timeouts and keepalive; produce 502, 503 and 504 on purpose</td></tr>
+                    <tr><td>7</td><td>kind plus the Ingress Controller via Helm; Ingress and Gateway API; KongPlugin; events and config dumps</td></tr>
+                    <tr><td>8</td><td>Konnect: connect a data plane, explore Observability, run the AI Gateway quickstart</td></tr>
+                    <tr><td>9</td><td>Write a tiny Lua plugin; do the code drills</td></tr>
+                    <tr><td>10</td><td>HTTP, TLS, DNS and Linux drills: <code>curl -w</code>, <code>openssl s_client</code>, <code>dig</code>, <code>ss</code>, <code>tcpdump</code></td></tr>
+                    <tr><td>11</td><td>Write 2 knowledge articles from your lab (for example "Intermittent 502: upstream prematurely closed connection")</td></tr>
+                    <tr><td>12</td><td>Prepare 8 STAR stories mapped to the values</td></tr>
+                    <tr><td>13</td><td>Mock rounds: one hands-on, one customer role-play, one behavioral</td></tr>
+                    <tr><td>14</td><td>Review the scenarios and the error map, then rest</td></tr>
+                </table>
+            </div>
+            <div class="card">
+                <h4>7 days</h4>
+                <table>
+                    <tr><th>Day</th><th>Focus</th></tr>
+                    <tr><td>1</td><td>Quickstart, Admin API, the DB-less lab</td></tr>
+                    <tr><td>2</td><td>Plant and fix the lab faults (404, 426, 401, 429, 502, 503, 504)</td></tr>
+                    <tr><td>3</td><td>Hybrid CP plus DP; break and fix it</td></tr>
+                    <tr><td>4</td><td>Upstreams, health checks, timeouts and keepalive</td></tr>
+                    <tr><td>5</td><td>The Ingress Controller on kind; skim the upgrade traps and AI Gateway</td></tr>
+                    <tr><td>6</td><td>STAR stories and questions to ask</td></tr>
+                    <tr><td>7</td><td>Mock rounds, then rest</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <!-- Resources -->
+        <h3 id="resources">Resources</h3>
+        <div class="card">
+            <ul>
+                <li><a href="https://developer.konghq.com/" target="_blank">Kong docs home</a> (current product versions)</li>
+                <li><a href="https://developer.konghq.com/gateway/breaking-changes/" target="_blank">Kong Gateway breaking changes</a> and <a href="https://developer.konghq.com/gateway/changelog/" target="_blank">changelog</a></li>
+                <li><a href="https://developer.konghq.com/gateway/hybrid-mode/" target="_blank">Hybrid mode</a></li>
+                <li><a href="https://developer.konghq.com/gateway/entities/plugin/" target="_blank">Plugin entity: phases, priority, precedence</a></li>
+                <li>Kong's open-source source: <a href="https://github.com/Kong/kong/blob/master/kong.conf.default" target="_blank">kong.conf.default</a>, <a href="https://github.com/Kong/kong/blob/master/kong/error_handlers.lua" target="_blank">error_handlers.lua</a>, <a href="https://github.com/Kong/kong/blob/master/kong/runloop/handler.lua" target="_blank">runloop/handler.lua</a></li>
+                <li><a href="https://developer.konghq.com/deck/file/convert/" target="_blank">deck file convert</a></li>
+                <li><a href="https://developer.konghq.com/kubernetes-ingress-controller/troubleshooting/kong-gateway-configuration/" target="_blank">Ingress Controller: debugging Kong Gateway configuration</a></li>
+                <li><a href="https://developer.konghq.com/ai-gateway/" target="_blank">AI Gateway docs</a>, the <a href="https://developer.konghq.com/ai-gateway/v2-migration-guide/" target="_blank">v2 migration guide</a> and the <a href="https://konghq.com/blog/product-releases/kong-ai-gateway-2-0-ga" target="_blank">AI Gateway 2.0 GA announcement</a></li>
+                <li><a href="https://get.konghq.com/quickstart" target="_blank">Quickstart script</a></li>
+                <li><a href="https://careers.konghq.com/" target="_blank">Kong careers</a> (values, benefits)</li>
+                <li><a href="https://endoflife.ai/kong-gateway" target="_blank">endoflife.ai: Kong Gateway</a> (release and support dates) <span class="tag tag-orange">reported</span></li>
+                <li>Candidate reports, cited by name only because the sites block automated reads <span class="tag tag-orange">reported</span>: Glassdoor India (Kong Staff Technical Support Engineer), Glassdoor (all Kong interviews), Zitlee (Kong Software Engineer)</li>
+            </ul>
         </div>
 
         <hr>
