@@ -6,6 +6,7 @@ For each page it lists, this script reads the h2 and h3 headings inside the page
 writes [page path, heading id, heading text] rows. Headings inside index cards and "Official
 Documentation" headings are left out. A heading without an id gets the id js/app.js gives it at
 run time (same slug rule, same de-duplication), so a search result always lands on its heading.
+Pages in a private/ folder (local-only, git-ignored) are never indexed, even if listed.
 
 Usage, from anywhere:
     python3 tools/build_search_index.py           write js/search-index.js if it changed
@@ -161,6 +162,8 @@ def all_ids(parser):
 def build_rows(root=ROOT):
     rows = []
     for _, page in site_pages(load_site_map(root)):
+        if 'private' in page['path'].split('/'):
+            continue  # local-only page: tools/check_site.py reports it as an error
         path = os.path.join(root, page['path'])
         if not os.path.isfile(path):
             continue  # tools/check_site.py reports missing pages

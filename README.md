@@ -16,9 +16,9 @@ A study and reference site for DevOps and SRE engineers, from Docker and Kuberne
 | **DevOps** | 11 | Git, CI/CD, Jenkins, Supply-Chain Security, Secrets Management, SRE Principles, Load Testing & Capacity, Observability, Terraform, Ansible, Platform Engineering |
 | **Infrastructure** | 9 | Linux & Networking, Linux Performance & eBPF, AWS Cloud, AWS Organizations & Guardrails, TLS & Certificates, Databases, Message Queues, Cost & FinOps, Disaster Recovery |
 | **Application** | 6 | Microservices, API & REST, Bash & Python Scripting, Prometheus & Grafana, Logging Stacks, OpenTelemetry & Grafana Alloy |
-| **Interview** | 7 | Interview Prep (system design, scenarios, gotchas, AWS, behavioural), Coding & Sizing Rounds + company prep: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks |
+| **Interview** | 8 | Interview Prep (system design, scenarios, gotchas, AWS, behavioural), Coding & Sizing Rounds, Behavioral Interviews (STAR-L, story bank, Leadership Principles, worked answers) + company prep: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks |
 
-**Total: 51 topic pages (61 HTML files including the index pages and the 404 page) | 7 categories | 380+ YAML examples | 540+ interview Q&A**
+**Total: 52 topic pages (62 HTML files including the index pages and the 404 page) | 7 categories | 380+ YAML examples | 570+ interview Q&A**
 
 Every topic page starts with a "Last reviewed" line that names the tool versions its examples assume (for example Kubernetes 1.37). Cloud examples are AWS-first; the AWS pages note the GCP and Azure equivalents.
 
@@ -61,7 +61,7 @@ devops-handbook/
 ├── devops/                     ← Git, CI/CD, Jenkins, Supply Chain, Secrets, SRE, Load Testing, Observability, Terraform, Ansible, Platform Eng.
 ├── infrastructure/             ← Linux, Linux Performance, AWS, AWS Organizations, TLS, Databases, Queues, FinOps, DR
 ├── application/                ← Microservices, APIs, Scripting, Prometheus, Logging, OpenTelemetry
-└── interview/                  ← Interview prep, Coding & Sizing Rounds
+└── interview/                  ← Interview prep, Coding & Sizing Rounds, Behavioral Interviews
     └── companies/              ← Company hub: Kong, Okta, Okta Troubleshooting, Salesforce, Databricks
 ```
 
@@ -93,6 +93,10 @@ No build step, no dependencies, no internet required.
    ```
 
 The **Site check** GitHub workflow runs the same check on every push to `main` and every pull request, and the external-link check every Monday.
+
+### Local-only pages
+
+To keep a page on your own machine only (personal notes, or material you may not publish), put it in a folder named `private/` inside a section folder. Git ignores every `private/` folder, `check_site.py` skips them, and the search index never includes them. The check fails if the site map or a public page links into a `private/` folder, so the published site never points at a page that is not there. A local-only page can still load `css/style.css` and `js/app.js`: it gets the menu, the theme and a breadcrumb, but no menu entry and no search results.
 
 ---
 

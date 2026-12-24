@@ -13,11 +13,15 @@ Errors (exit code 1):
   - a relative link, script or image points at a missing file, or a #fragment at a missing id
   - an id is used twice on one page
   - js/search-index.js is out of date (fix: python3 tools/build_search_index.py)
+  - the site map or a public page points into a private/ folder (local-only pages are never published)
   - with --external: an external link answers 404 or 410, or its host does not resolve
 Warnings: other external-link failures (timeouts, 403 or 429 from bot protection, 5xx).
 
 404.html is checked with its absolute /devops-handbook/ paths, since GitHub Pages serves it at
 any unknown URL.
+
+Folders named private/ hold local-only pages: .gitignore keeps them out of git, so this check
+skips them.
 """
 import concurrent.futures
 import importlib.util
@@ -33,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SITE_BASE = '/devops-handbook/'          # path of the site on GitHub Pages
 SKIP_DIRS = {'tools', 'node_modules'}
+PRIVATE_DIR = 'private'                  # local-only pages: git-ignored, never published
 EXTERNAL_SCHEMES = ('http:', 'https:', '//')
 IGNORED_SCHEMES = ('mailto:', 'tel:', 'javascript:', 'data:')
 
@@ -48,7 +53,8 @@ def load_index_builder():
 
 def html_files():
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith('.') and d not in SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith('.') and d not in SKIP_DIRS and d != PRIVATE_DIR)
         for name in sorted(filenames):
             if name.endswith('.html'):
                 yield os.path.relpath(os.path.join(dirpath, name), ROOT).replace(os.sep, '/')
@@ -132,6 +138,8 @@ def main(argv):
         if page['path'] in mapped:
             report.error('js/app.js', f"{page['path']} is listed twice in the site map")
         mapped[page['path']] = page
+        if PRIVATE_DIR in page['path'].split('/'):
+            report.error('js/app.js', f"site map lists {page['path']}, a local-only page in a private/ folder")
         if not os.path.isfile(os.path.join(ROOT, page['path'])):
             report.error('js/app.js', f"site map lists {page['path']}, which does not exist")
     section_dirs = {s['dir'] for s in site['sections']}
@@ -199,6 +207,9 @@ def main(argv):
                 report.error(f'{rel}:{line}', f'absolute path outside the site: {value}')
                 continue
             path, fragment = target
+            if PRIVATE_DIR in path.split('/'):
+                report.error(f'{rel}:{line}', f'link to a local-only page in a private/ folder: {value}')
+                continue
             if not os.path.isfile(os.path.join(ROOT, path)):
                 report.error(f'{rel}:{line}', f'link to a missing file: {value}')
                 continue

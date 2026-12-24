@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Behavioral Interviews - DevOps/SRE Reference</title>
+    <meta name="description" content="Behavioral interview prep for DevOps, SRE and TSE roles: STAR-L answers, a story bank, Amazon's Leadership Principles and six worked examples.">
+    <link rel="canonical" href="https://saurabh111121.github.io/devops-handbook/interview/behavioral.html">
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="DevOps Handbook">
+    <meta property="og:title" content="Behavioral Interviews">
+    <meta property="og:description" content="Behavioral interview prep for DevOps, SRE and TSE roles: STAR-L answers, a story bank, Amazon's Leadership Principles and six worked examples.">
+    <meta property="og:url" content="https://saurabh111121.github.io/devops-handbook/interview/behavioral.html">
+    <meta name="twitter:card" content="summary">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/app.js"></script>
+</head>
+<body>
+
+    <!-- Top Navigation -->
+    <div id="topnav"></div>
+
+    <div class="container">
+
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><a href="index.html">Interview</a><span class="crumb-sep" aria-hidden="true">&rsaquo;</span><span aria-current="page">Behavioral Interviews</span></nav>
+
+        <h1>Behavioral Interviews</h1>
+        <p class="subtitle">A complete reference for the behavioral part of DevOps, SRE and technical support engineer (TSE) loops: how the rounds are run, how to structure and bank your stories, Amazon's 16 Leadership Principles and other companies' competencies mapped to operations work, six worked answers, and a two-week plan.</p>
+        <p class="page-meta">Last reviewed: <time datetime="2026-12-23">December 2026</time></p>
+
+        <!-- ============================================ -->
+        <!-- 1. How behavioral rounds work -->
+        <!-- ============================================ -->
+        <h2 id="how-behavioral-rounds-work">1. How Behavioral Rounds Work</h2>
+
+        <p>A behavioral round asks you to describe real situations from your past work: an outage you handled, a decision you disagreed with, a mistake you made. Many loops give it as much weight as the technical rounds, and for senior roles it often decides the level you are offered. This page is the handbook's full reference; the short version is in <a href="interview-prep.html#behavioral-prep-star-format">Interview Prep: Behavioral Prep (STAR Format)</a>. Processes differ between companies and teams, so treat the descriptions below as common patterns and ask your recruiter how your loop is run.</p>
+
+        <h3 id="why-past-behavior">Why interviewers ask about past behavior</h3>
+
+        <ul>
+            <li><strong>What you did predicts what you will do.</strong> How you behaved in a real incident is better evidence than how you say you would behave in an imagined one.</li>
+            <li><strong>Details are hard to invent.</strong> Someone who led an incident can say which graph they looked at first and who they paged. A borrowed story does not survive three follow-up questions.</li>
+            <li><strong>It is fairer.</strong> Asking every candidate for the same kinds of evidence makes them easier to compare than an unstructured chat.</li>
+            <li><strong>Operations work is judgment under pressure.</strong> Rollback or fix forward, push back on a release or let it go: these decisions only show up in stories.</li>
+        </ul>
+
+        <h3 id="what-interviewers-write-down">What interviewers write down</h3>
+
+        <p>Most interviewers type notes while you talk, often close to word for word, because those notes are what they bring to the debrief. They are listening for:</p>
+
+        <table>
+            <tr><th>They note</th><th>Example of what lands in the notes</th></tr>
+            <tr><td>The situation, in one line</td><td>"Checkout 5xx at 18% during evening peak, 40-service payments platform"</td></tr>
+            <tr><td>Your specific actions</td><td>"Declared SEV-2, assigned roles, split error rate by version, rolled back release"</td></tr>
+            <tr><td>Scope</td><td>Team size, number of services or customers, money, how many teams you had to move</td></tr>
+            <tr><td>The result, with numbers</td><td>"Mitigated in 14 min; median SEV-2 mitigation 41 to 22 min over two quarters"</td></tr>
+            <tr><td>What you learned</td><td>"Now pages a comms lead automatically at SEV-2"</td></tr>
+            <tr><td>How you treated people</td><td>Whether you credited others, how you handled the person who disagreed, whether you blamed anyone</td></tr>
+        </table>
+
+        <p>Anything you do not say does not reach the notes. "We fixed it" gives the interviewer nothing to write under your name.</p>
+
+        <h3 id="how-a-loop-works">How a loop works</h3>
+
+        <div class="point"><div class="point-num">1</div><div class="point-content"><div class="point-title">Competencies are split across interviewers</div>Each interviewer is usually assigned 2 or 3 competencies or values and asks one or two questions on each, with follow-ups. A 45 to 60 minute round holds about 3 to 5 stories, not 10.</div></div>
+        <div class="point"><div class="point-num">2</div><div class="point-content"><div class="point-title">Each interviewer writes up evidence on their own</div>Interviewers record what you said and a rating per competency, usually before hearing anyone else's view.</div></div>
+        <div class="point"><div class="point-num">3</div><div class="point-content"><div class="point-title">Ratings run from a clear concern to a clear strength</div>Scales differ, but most have four or five points from a clear concern to a clear strength, often with no neutral middle. A rating needs evidence: "seemed sharp" does not count, a specific action does.</div></div>
+        <div class="point"><div class="point-num">4</div><div class="point-content"><div class="point-title">A debrief compares the evidence</div>The interviewers compare their evidence against the level of the role. A gap, where an interviewer got no usable story for their competency, counts against you almost as much as a weak story.</div></div>
+        <div class="point"><div class="point-num">5</div><div class="point-content"><div class="point-title">The decision follows the evidence</div>A hiring manager or a designated decision maker makes the call. Consistent, specific stories across the loop are what get through.</div></div>
+
+        <h3 id="follow-up-probing">Follow-up probing</h3>
+
+        <p>Your first answer is only the opening. Expect the interviewer to dig 2 to 4 levels into one part of it: "What did you look at first?", "Why that and not a failover?", "Who disagreed?", "How do you know the fix worked?". Probing checks three things: that the story is yours, how deep your understanding goes, and how you think when the prepared part runs out. Prepare every story with three layers of detail below the summary (section 7 lists the common probes).</p>
+
+        <h3 id="signals-interviewers-look-for">Signals interviewers look for</h3>
+
+        <table>
+            <tr><th>Signal</th><th>What a strong answer shows</th><th>What loses points</th></tr>
+            <tr><td>Ownership</td><td>You acted beyond your ticket: you chased the action item, fixed the shared runbook, stayed until it was done</td><td>"It wasn't my service, so I raised a ticket" with no follow-through</td></tr>
+            <tr><td>Specific actions</td><td>Concrete verbs: queried the access logs, paged the database on-call, wrote the rollback plan</td><td>"We looked into it and resolved it"</td></tr>
+            <tr><td>Scope</td><td>Size stated plainly: 40 services, 3 teams, $38,000 a month, 2 million requests an hour</td><td>No sense of size, or inflated size that collapses under follow-up</td></tr>
+            <tr><td>Results</td><td>A measured outcome and how it was measured: time to mitigate, error rate, pages per week, cost</td><td>"It went well"; a result that is only "the project shipped"</td></tr>
+            <tr><td>Judgment</td><td>The options you weighed, what you knew at the time, why you chose one</td><td>A choice presented as obvious, or a lucky outcome presented as skill</td></tr>
+            <tr><td>Learning</td><td>One concrete change you made afterwards, ideally already proven</td><td>"I learned communication is important"</td></tr>
+            <tr><td>Collaboration</td><td>Others credited by role, disagreement handled with data and respect</td><td>Blaming another team; colleagues described as obstacles</td></tr>
+            <tr><td>Self-awareness</td><td>Real mistakes and limits, told plainly</td><td>A story in which you never put a foot wrong</td></tr>
+            <tr><td>Communication</td><td>A clear 2-minute first answer that invites follow-ups</td><td>Five minutes of setup before anything happens</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 2. Structuring an answer -->
+        <!-- ============================================ -->
+        <h2 id="structuring-an-answer">2. Structuring an Answer</h2>
+
+        <h3 id="star-plus-learning">STAR plus Learning (STAR-L)</h3>
+
+        <p>STAR (Situation, Task, Action, Result) is the most common structure, and Amazon's own interview guidance suggests it as one helpful way to organize an answer. Add a fifth part, <strong>Learning</strong>: what you would do differently or what you changed afterwards. Interviewers ask for it so often that leaving it out costs you a follow-up question.</p>
+
+        <table>
+            <tr><th>Part</th><th>What it answers</th><th>Share of a 2-minute answer</th><th>Example line</th></tr>
+            <tr><td><strong>Situation</strong></td><td>Where, when, what was at stake</td><td>About 15 seconds</td><td>"Last March I was primary on-call for our payments platform when checkout errors hit 18%."</td></tr>
+            <tr><td><strong>Task</strong></td><td>Your role and goal in it</td><td>About 10 seconds</td><td>"I was incident commander: restore checkout and keep support informed."</td></tr>
+            <tr><td><strong>Action</strong></td><td>What you did, step by step, and why</td><td>60 to 70 seconds: the longest part</td><td>"I split the error rate by version, saw only new pods failing, and rolled back the release rather than the config change."</td></tr>
+            <tr><td><strong>Result</strong></td><td>What changed, with numbers</td><td>About 20 seconds</td><td>"Mitigated 14 minutes after the page; about 2,100 failed attempts, most retried."</td></tr>
+            <tr><td><strong>Learning</strong></td><td>What you would do differently, what you changed</td><td>About 10 seconds</td><td>"I now page a comms lead automatically at SEV-2."</td></tr>
+        </table>
+
+        <p>The common failure is the reverse proportion: a minute of background, twenty seconds of action, no result. If you notice yourself explaining the architecture, stop and jump to what you did.</p>
+
+        <h3 id="answer-length">How long to talk</h3>
+
+        <ul>
+            <li><strong>First pass: about 2 minutes</strong> (roughly 250 to 350 spoken words). Long enough to contain the whole arc and two or three numbers, short enough that the interviewer can steer.</li>
+            <li><strong>Then stop.</strong> End on the result or the learning and let them choose what to probe. "Happy to go deeper on the debugging or the rollout" is a good closing line.</li>
+            <li><strong>Whole question: 6 to 12 minutes</strong> including follow-ups. If you run past 4 minutes before the first follow-up, you are using up time meant for another competency.</li>
+            <li><strong>Under a minute is too short</strong>: there is not enough evidence to rate, and the interviewer has to pull every detail out of you.</li>
+        </ul>
+
+        <h3 id="i-versus-we">"I" versus "we"</h3>
+
+        <ul>
+            <li>Use <strong>"we"</strong> for the team's goal and context: "We ran about 40 services on EKS."</li>
+            <li>Use <strong>"I"</strong> for every action you took: "I pulled the access logs", "I proposed the canary conditions".</li>
+            <li>Credit others by role: "the database on-call confirmed the replica lag". It makes your own part clearer, not smaller.</li>
+            <li>If you led, say what leading meant: assigning roles, choosing the order of steps, making the call, unblocking people.</li>
+            <li>Never claim what others did. Follow-ups expose it, and the debrief may include someone who knows the story.</li>
+        </ul>
+
+        <h3 id="answer-skeleton">A fill-in skeleton</h3>
+
+        <p>Write each story in this shape as bullet notes, not as a script you memorize word for word.</p>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">star-l-skeleton.txt</span><span class="tag tag-blue">Template</span></div>
+<pre>
+STORY: [short name, e.g. "checkout 5xx rollback"]
+WHEN / ROLE: [month and year] / [your title and team]
+COMPETENCIES: [2 to 4 it shows best]
+
+S  In [month, year], [team/system, with one size number] was [problem].
+   It mattered because [customer or business impact].
+T  I was [role]. My goal was [specific goal] by [deadline or constraint].
+A  1. First I [action], because [reason or data].
+   2. Then I [action]; I chose this over [alternative] because [trade-off].
+   3. When [obstacle or disagreement], I [how you handled it, with whom].
+   4. To make it stick, I [follow-up: automation, runbook, check, review].
+R  [Metric] went from [before] to [after], measured by [source].
+   [Second outcome: adoption, time saved, incidents avoided.]
+L  Next time I would [one concrete change]. Since then I [what you changed].
+
+FOLLOW-UP LAYERS
+- What I looked at first and what it showed: ...
+- The option I rejected and why: ...
+- Who disagreed and how it ended: ...
+- How I know the fix worked: ...
+</pre>
+        </div>
+
+        <h3 id="numbers-that-make-a-result">Numbers that make a result</h3>
+
+        <table>
+            <tr><th>Kind of story</th><th>Useful numbers</th></tr>
+            <tr><td>Incident</td><td>Time to detect, time to mitigate, error rate or failed requests, customers affected, SLO budget burned</td></tr>
+            <tr><td>Reliability work</td><td>Availability or SLO attainment before and after, p99 latency, number of repeat incidents</td></tr>
+            <tr><td>Delivery and CI/CD</td><td>Deployment frequency, lead time for changes, change failure rate, time to restore, build time</td></tr>
+            <tr><td>On-call and toil</td><td>Pages per week, after-hours pages, hours of manual work per week, tickets closed without a human</td></tr>
+            <tr><td>Cost</td><td>Monthly spend before and after, savings per year, cost per request or per customer</td></tr>
+            <tr><td>People and process</td><td>Engineers trained, time to first solo on-call shift, adoption across teams, action items closed</td></tr>
+            <tr><td>Support (TSE)</td><td>Time to first response, time to resolution, escalations to engineering, repeat tickets, customer satisfaction score</td></tr>
+        </table>
+
+        <p>If you do not know an exact figure, give an honest approximation and say so: "roughly a third of the pages", "about $20,000 a month". A rounded number you can defend beats a precise one you cannot.</p>
+
+        <!-- ============================================ -->
+        <!-- 3. Building a story bank -->
+        <!-- ============================================ -->
+        <h2 id="building-a-story-bank">3. Building a Story Bank</h2>
+
+        <h3 id="how-many-stories">How many stories, from when</h3>
+
+        <ul>
+            <li><strong>8 to 12 stories.</strong> A full loop can ask for 12 to 20 answers, but each good story covers 2 to 4 competencies, so about 10 is enough if they are varied.</li>
+            <li><strong>Mostly from the last 3 years.</strong> Recent work matches your current level and you remember the details. One or two older stories are fine when they are your best example of something (see Q10).</li>
+            <li><strong>Real and yours.</strong> Every story must survive four follow-up questions. If you were a bystander, it is not your story.</li>
+            <li><strong>Each with tension.</strong> A story where nothing was hard proves nothing. Look for a deadline, a disagreement, a trade-off, a surprise or a mistake.</li>
+        </ul>
+
+        <h3 id="story-mix">The mix to cover</h3>
+
+        <table>
+            <tr><th>Story type</th><th>What it proves</th><th>DevOps/SRE example</th></tr>
+            <tr><td>An incident you led</td><td>Calm judgment, coordination, communication</td><td>Commanding a checkout outage to mitigation (see <a href="../devops/sre.html#incident-roles">incident roles</a>)</td></tr>
+            <tr><td>Delivery under pressure</td><td>Prioritizing, cutting scope without cutting safety</td><td>Finishing a cluster upgrade before an end-of-support date</td></tr>
+            <tr><td>A disagreement</td><td>Backbone with respect, then commitment</td><td>Arguing against a release during a change freeze</td></tr>
+            <tr><td>Your own mistake</td><td>Honesty, ownership, safeguards</td><td>A Terraform change of yours that removed a rule production needed</td></tr>
+            <tr><td>Ambiguity</td><td>Making progress without a clear plan or owner</td><td>Migrating 40 services off a CI system nobody owned</td></tr>
+            <tr><td>Customer impact</td><td>Starting from what users experience</td><td>Finding intermittent 502s that dashboards averaged away</td></tr>
+            <tr><td>A cost saving</td><td>Frugality with measured results</td><td>Cutting log ingestion spend by half without losing an alert</td></tr>
+            <tr><td>A process improvement</td><td>Raising the bar, reducing <a href="../devops/sre.html#toil">toil</a></td><td>Cutting on-call pages from 60 a week to 12</td></tr>
+            <tr><td>Learning fast</td><td>Curiosity, ramp-up speed</td><td>Learning eBPF tracing to find a kernel-level latency source</td></tr>
+            <tr><td>Influencing without authority</td><td>Persuasion with data, building allies</td><td>Getting 12 product teams to adopt a shared deployment template</td></tr>
+            <tr><td>Mentoring or hiring</td><td>Developing others</td><td>Training three new engineers to their first solo on-call shift</td></tr>
+            <tr><td>Using AI tools well</td><td>Judgment, verification, protecting data</td><td>Catching an over-broad IAM policy an assistant drafted, then adding a CI check</td></tr>
+        </table>
+
+        <div class="card card-info">
+            <h4>For TSE loops</h4>
+            <p>Technical support engineer interviews weigh customer handling more heavily. Add stories about a difficult escalation you calmed down, explaining a technical root cause to a non-technical customer, saying no to a customer request while keeping their trust, and a support pattern you turned into a product fix or a knowledge-base article that cut repeat tickets.</p>
+        </div>
+
+        <h3 id="story-matrix">A story matrix</h3>
+
+        <p>Put your stories in rows and the competencies you expect in columns, then tick only where the story is strong evidence, not a passing mention. Gaps show up at once. Below is an example for an SRE preparing for an Amazon loop, using 10 of the 16 principles (section 4); the same layout works with any company's competency list.</p>
+
+        <table>
+            <tr><th>Story</th><th>Customer Obsession</th><th>Ownership</th><th>Dive Deep</th><th>Bias for Action</th><th>Backbone; Disagree and Commit</th><th>Earn Trust</th><th>Highest Standards</th><th>Learn and Be Curious</th><th>Frugality</th><th>Deliver Results</th></tr>
+            <tr><td>1. Led the checkout outage to mitigation</td><td>&#10003;</td><td>&#10003;</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td></td><td></td><td>&#10003;</td></tr>
+            <tr><td>2. Found the cause of intermittent 502s</td><td>&#10003;</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td></td><td></td></tr>
+            <tr><td>3. Pushed back on a release during the freeze</td><td>&#10003;</td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td></td><td></td><td></td><td></td></tr>
+            <tr><td>4. My security group change broke production</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td></td><td></td><td></td></tr>
+            <tr><td>5. Halved log ingestion spend</td><td></td><td></td><td>&#10003;</td><td></td><td></td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td></tr>
+            <tr><td>6. Caught an over-broad AI-drafted IAM policy</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td></td><td></td></tr>
+            <tr><td>7. Cut pages from 60 a week to 12 and trained 3 new on-call engineers</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td></td><td></td><td>&#10003;</td></tr>
+            <tr><td>8. Migrated 40 services off an unowned CI system</td><td></td><td>&#10003;</td><td></td><td>&#10003;</td><td></td><td></td><td></td><td>&#10003;</td><td>&#10003;</td><td>&#10003;</td></tr>
+            <tr><td><strong>Stories covering it</strong></td><td>3</td><td>5</td><td>2</td><td>2</td><td>1</td><td>3</td><td>4</td><td>3</td><td>2</td><td>4</td></tr>
+        </table>
+
+        <p>Reading this matrix: Have Backbone; Disagree and Commit has only one story, so a second disagreement story is the first gap to fill. Mentoring (Hire and Develop the Best) lives only inside story 7, so the candidate should be able to tell that half on its own. Story 8 could also cover Invent and Simplify, and story 1 Are Right, A Lot.</p>
+
+        <h3 id="choosing-a-story-live">Choosing a story in the room</h3>
+
+        <ol>
+            <li><strong>Find the competency behind the question.</strong> "Tell me about a time a plan fell apart" is about adaptability or delivering results, not about planning.</li>
+            <li><strong>Pick the story where that competency is the main point</strong>, not a side note. A cost story told for a customer question sounds forced.</li>
+            <li><strong>Avoid repeats in one round</strong>, and in a loop prefer a fresh story for each interviewer, because the debrief reads all the notes side by side.</li>
+            <li><strong>Take a few seconds.</strong> "Let me think of the best example" is normal and reads as care, not hesitation.</li>
+            <li><strong>Say the one-line summary first</strong> ("This is the time I found why our API returned random 502s") so the interviewer can redirect you before you invest two minutes.</li>
+        </ol>
+
+        <h3 id="keeping-facts-consistent">Keeping facts consistent across rounds</h3>
+
+        <ul>
+            <li>Keep a fact sheet per story: dates, your title then, team size, the 3 or 4 key numbers, who else was involved (by role).</li>
+            <li>Use the same numbers every time, and never let one grow between rounds: the debrief compares notes.</li>
+            <li>Keep dates consistent with your CV.</li>
+            <li>Remove confidential details while preparing, not live: "a large retail customer", not the name; "a payments service", not the internal code name.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 4. Amazon's Leadership Principles -->
+        <!-- ============================================ -->
+        <h2 id="amazon-leadership-principles">4. Amazon's 16 Leadership Principles for DevOps and SRE Candidates</h2>
+
+        <h3 id="how-amazon-uses-the-principles">How Amazon uses the principles in interviews</h3>
+
+        <p>Amazon's public hiring pages say that every candidate is evaluated through the lens of its Leadership Principles and that its interviews focus on behavioral questions asking for real examples from past experience. They suggest the STAR method as one way, not the only way, to structure an answer, and say a loop usually means meeting two to seven people, each for 45 minutes to an hour, possibly including a Bar Raiser, an interviewer from another team who focuses on hiring quality. Source: <a href="https://atoz.amazon/en-us/jobs/hiring-process/interview-loop">Amazon careers: Interview loop</a> (checked December 2026).</p>
+
+        <div class="card card-warning">
+            <p><strong>These summaries are this handbook's own.</strong> The principle names are Amazon's; the other columns are this handbook's interpretation for operations candidates, not Amazon's wording. Read the official text for each principle on <a href="https://atoz.amazon/en-us/discover/leadership-principles">Amazon: Leadership Principles</a> before your loop.</p>
+        </div>
+
+        <h3 id="principles-table">The 16 principles, applied to DevOps and SRE work</h3>
+
+        <p>In the order Amazon lists them (checked December 2026):</p>
+
+        <table>
+            <tr><th>Principle</th><th>What the interviewer is testing</th><th>Story ideas from DevOps/SRE work</th><th>Common pitfall</th></tr>
+            <tr><td><strong>Customer Obsession</strong></td><td>Whether you start from what the customer experiences and give it priority over internal convenience</td><td>Setting SLOs on user journeys instead of host metrics; keeping the status page honest during an outage; rolling back a feature that hurt latency</td><td>"The customer" turns out to be your manager; no mention of actual user impact</td></tr>
+            <tr><td><strong>Ownership</strong></td><td>Whether you act for the long term and take on problems beyond your own task</td><td>Adopting an orphaned alert or runbook; fixing a shared CI pipeline nobody owned; seeing postmortem actions through to closed</td><td>"Not my service, so I filed a ticket" with no follow-through</td></tr>
+            <tr><td><strong>Invent and Simplify</strong></td><td>Whether you find new approaches and remove complexity rather than add it</td><td>Replacing 30 hand-written deploy scripts with one pipeline template; self-service environments that removed a ticket queue</td><td>A clever tool nobody adopted; invention that made operations harder</td></tr>
+            <tr><td><strong>Are Right, A Lot</strong></td><td>Your judgment with incomplete data, and whether you look for evidence against your own view</td><td>Choosing rollback over fix-forward; a capacity call before peak; changing your mind when a load test disagreed with you</td><td>A story where you were right and everyone else was wrong, with no checking of your own assumptions</td></tr>
+            <tr><td><strong>Learn and Be Curious</strong></td><td>How quickly you learn unfamiliar areas, and whether you go looking for them</td><td>Learning eBPF tracing to explain tail latency; ramping onto a new cloud or tool in weeks; turning an incident into a learning session</td><td>A list of courses or certificates with nothing you did with them</td></tr>
+            <tr><td><strong>Hire and Develop the Best</strong></td><td>Whether you raise the bar through hiring and by growing the people around you</td><td>Building an on-call training program; coaching a junior engineer to run their first incident; interviewing and calibrating</td><td>ICs answering "not applicable": mentoring and interviewing count</td></tr>
+            <tr><td><strong>Insist on the Highest Standards</strong></td><td>Whether you refuse to accept "good enough" and raise standards for others</td><td>Introducing production readiness reviews; making postmortems lead to real fixes; requiring plan review and tests for infrastructure code</td><td>A standard that only blocked work, with no path to meet it</td></tr>
+            <tr><td><strong>Think Big</strong></td><td>Whether you set a direction bigger than the next ticket and bring others along</td><td>Proposing a multi-region strategy; a paved-road platform vision; a plan to retire a whole class of incidents</td><td>A grand vision with no adoption and no result</td></tr>
+            <tr><td><strong>Bias for Action</strong></td><td>Whether you move quickly on reversible decisions and take sensible, calculated risks</td><td>Mitigating first (rollback, failover, shedding load) and finding the root cause afterwards; shipping a temporary rate limit the same day</td><td>Reckless action on an irreversible change; or a story about waiting for permission</td></tr>
+            <tr><td><strong>Frugality</strong></td><td>Whether you get more done with fewer resources and treat spend as your own</td><td>Rightsizing and Graviton moves with measured savings; log volume cuts; reusing existing tooling instead of buying</td><td>Savings that quietly cost reliability; no numbers</td></tr>
+            <tr><td><strong>Earn Trust</strong></td><td>Candor, listening, respect, and whether you are open about your own mistakes</td><td>Naming your own change in a postmortem; repairing a relationship with a dev team after a paging dispute</td><td>A story in which you look flawless; criticizing others to look better</td></tr>
+            <tr><td><strong>Dive Deep</strong></td><td>Whether you stay close to the details and dig when the numbers and the reports disagree</td><td>Finding intermittent 502s that the averaged dashboard hid; tracing a cost spike to one log group</td><td>Staying at summary level; "the team investigated"</td></tr>
+            <tr><td><strong>Have Backbone; Disagree and Commit</strong></td><td>Whether you challenge decisions respectfully with data, then fully support the final decision</td><td>Pushing back on a release during a change freeze; arguing against a migration timeline, then helping deliver it</td><td>Disagreeing only privately; or committing grudgingly ("told you so")</td></tr>
+            <tr><td><strong>Deliver Results</strong></td><td>Whether you deliver the outcomes that matter, on time and at quality, despite setbacks</td><td>A cluster upgrade finished before end of support; a CI migration on a fixed date</td><td>A vague result, or a goal quietly redefined so it looked met</td></tr>
+            <tr><td><strong>Strive to be Earth's Best Employer</strong></td><td>Whether you make work safer, fairer and better for the people around you</td><td>Cutting after-hours pages; a fair on-call rotation and compensation; making it safe for newcomers to escalate</td><td>Treating it as a manager-only principle; generic statements with no action</td></tr>
+            <tr><td><strong>Success and Scale Bring Broad Responsibility</strong></td><td>Whether you consider effects beyond your team: users, security, privacy, communities, the environment</td><td>Removing customer data from logs; cutting idle compute and its energy use; considering accessibility of a status page</td><td>Abstract talk about values with nothing you actually did</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 5. Competencies other companies rate -->
+        <!-- ============================================ -->
+        <h2 id="competencies-other-companies-rate">5. Competencies Other Companies Rate</h2>
+
+        <p>Most companies that run structured behavioral interviews rate a list of competencies rather than named principles. The names differ, but the same 10 to 15 themes appear again and again. Map your story bank to the list below, and the right column shows which Amazon principle is closest, so one bank serves every loop.</p>
+
+        <h3 id="competency-table">Common competencies in operations terms</h3>
+
+        <table>
+            <tr><th>Competency</th><th>What it looks like in DevOps/SRE work</th><th>A story that shows it</th><th>Closest Amazon principle</th></tr>
+            <tr><td><strong>Adaptability</strong></td><td>Switching from planned work to an incident and back; re-planning when a vendor deprecates a feature you depend on</td><td>Re-sequencing a migration after a managed service you relied on announced end of support</td><td>Learn and Be Curious</td></tr>
+            <tr><td><strong>Collaboration</strong></td><td>Shared on-call with dev teams, clean handoffs, agreeing SLOs with product teams</td><td>Building an SLO with a product team that did not trust the existing metrics</td><td>Earn Trust</td></tr>
+            <tr><td><strong>Dealing with ambiguity</strong></td><td>Unclear ownership, incomplete data mid-incident, requests like "make it more reliable"</td><td>Migrating 40 services when nobody had a list of owners</td><td>Bias for Action</td></tr>
+            <tr><td><strong>Judgment and decision making</strong></td><td>Rollback or fix forward, when to fail over, when to declare an incident, when a risk is acceptable</td><td>Choosing which of two recent changes to roll back first</td><td>Are Right, A Lot</td></tr>
+            <tr><td><strong>Influencing</strong></td><td>Changing other teams' practices without authority over them</td><td>Getting 12 teams onto a shared deployment template with a pilot and data</td><td>Have Backbone; Disagree and Commit</td></tr>
+            <tr><td><strong>Planning and prioritizing</strong></td><td>Balancing toil, project work and incident follow-ups; ordering upgrades by risk</td><td>Ranking 60 open postmortem actions by risk and closing the top 15 in a quarter</td><td>Deliver Results</td></tr>
+            <tr><td><strong>Learning orientation</strong></td><td>Picking up new technology fast; learning from incidents and feedback</td><td>Learning eBPF tools to explain a latency spike nobody could reproduce</td><td>Learn and Be Curious</td></tr>
+            <tr><td><strong>Customer orientation</strong></td><td>SLOs on user journeys; for TSEs, handling escalations and writing clear updates</td><td>Keeping an enterprise customer informed hourly during a regional outage</td><td>Customer Obsession</td></tr>
+            <tr><td><strong>Conscientiousness</strong> (follow-through and attention to detail)</td><td>Closing action items, keeping runbooks current, careful change review, checklists</td><td>The safeguard built after your own security group mistake</td><td>Insist on the Highest Standards</td></tr>
+            <tr><td><strong>Data analysis and interpretation</strong></td><td>Reading logs, metrics and traces; avoiding misleading averages; capacity forecasting</td><td>Access-log analysis that explained the 502s; a per-service cost breakdown</td><td>Dive Deep</td></tr>
+            <tr><td><strong>People management</strong></td><td>Hiring, coaching, handling performance problems, keeping on-call sustainable</td><td>Rebuilding an on-call rotation after two engineers burned out</td><td>Hire and Develop the Best</td></tr>
+            <tr><td><strong>Vision and strategy</strong></td><td>A multi-year reliability roadmap; platform direction; deciding what not to build</td><td>Proposing a paved-road platform and the plan to retire the old tooling</td><td>Think Big</td></tr>
+            <tr><td><strong>GenAI fluency</strong></td><td>Deciding when an AI tool helps, checking its output, keeping sensitive data out of prompts, a named person accountable for what ships</td><td>Catching an over-broad IAM policy an assistant drafted and adding a CI check (example f, section 6)</td><td>Insist on the Highest Standards</td></tr>
+        </table>
+
+        <h3 id="company-values-rounds">Company values rounds in this handbook</h3>
+
+        <p>Several company guides in this handbook describe their own behavioral or values round: <a href="companies/databricks.html#behavioral">Databricks</a>, <a href="companies/okta.html#behavioral-values-round">Okta</a> and <a href="companies/salesforce.html#behavioral-values-round">Salesforce</a>, plus the <a href="companies/kong.html">Kong</a> guide. Read the one for your loop, list its values or competencies as columns in your story matrix (section 3), and check that every column has at least two strong stories.</p>
+
+        <!-- ============================================ -->
+        <!-- 6. Worked example answers -->
+        <!-- ============================================ -->
+        <h2 id="worked-example-answers">6. Worked Example Answers</h2>
+
+        <div class="card card-warning">
+            <p><strong>Examples to adapt, not scripts.</strong> These six answers show the shape, length and level of detail that works. The people, systems and numbers are invented for illustration. Use your own real stories: an interviewer will probe details, and only a story you lived holds up.</p>
+        </div>
+
+        <h3 id="example-leading-an-incident">(a) Leading an incident to mitigation</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Ownership</span> <span class="tag tag-blue">Bias for Action</span> <span class="tag tag-blue">Customer Obsession</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Last March I was primary on-call for our payments platform, about 40 services on Kubernetes. At 19:10 on a weekday, during evening peak, the checkout alert fired: 5xx responses from the payment authorization API had gone from a 0.1% baseline to 18%.</p>
+            <p><strong>Task.</strong> I took the incident commander role. My job was to restore checkout, coordinate the three engineers who joined, and keep support and leadership informed.</p>
+            <p><strong>Action.</strong> I declared a SEV-2 within four minutes and gave out roles: one engineer as operations lead on the authorization service, one on communications to support and the status page, while I kept command. The deploy log showed two recent changes: a release of the authorization service at 18:55 and a connection-pool setting on the database proxy at 19:02. A teammate wanted to revert the config change first because it was closer in time. I split the error-rate graph by version label first: only pods on the new release were failing. So I rolled back the release, which our pipeline does in about three minutes, and errors were at baseline by 19:24. I watched for 30 minutes, handed over with a written timeline, and ran the blameless postmortem the next day. The release had added a synchronous call to a fraud-scoring service with no client timeout, so under peak load request threads piled up waiting on it.</p>
+            <p><strong>Result.</strong> Checkout was mitigated 14 minutes after the page; about 2,100 payment attempts failed, most of them retried successfully. I tracked the four postmortem actions to closure: default client timeouts in our service template, per-version error checks in canary analysis, an incident-roles cheat sheet, and automatic paging of a comms lead. Over the next two quarters our median SEV-2 mitigation time fell from 41 minutes to 22.</p>
+            <p><strong>Learning.</strong> For the first ten minutes I was both commanding and writing updates, and one customer update went out late. I would get a dedicated communications lead in place immediately, and that is now automatic for every SEV-2.</p>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>It shows a decision with a real alternative: the config change looked more likely, and the candidate used data (errors by version) to pick the other one.</li>
+            <li>Mitigation comes before root cause, which is what interviewers want from an incident commander (see <a href="../devops/sre.html#incident-management">incident management</a>).</li>
+            <li>The result has three numbers and a lasting improvement beyond this one incident.</li>
+            <li>The learning is a real gap, already fixed, not a disguised boast.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"Why not fix forward with a timeout?"</strong> Say a rollback was faster and known to be safe; a new change under pressure adds risk.</li>
+            <li><strong>"What did you tell customers and when?"</strong> Give the cadence (every 15 minutes) and what the first update said (see <a href="../devops/sre.html#communication-during-incidents">communication during incidents</a>).</li>
+            <li><strong>"What if the rollback had not worked?"</strong> Name the next step you had ready: revert the proxy setting, then shed non-critical traffic.</li>
+            <li><strong>"How did you handle the teammate who wanted the other rollback?"</strong> Explain that you showed them the per-version graph and agreed to revert the proxy change next if needed.</li>
+        </ul>
+
+        <h3 id="example-hard-root-cause">(b) Digging out a hard root cause</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Dive Deep</span> <span class="tag tag-blue">Customer Obsession</span> <span class="tag tag-blue">Insist on the Highest Standards</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Our public API runs behind an AWS Application Load Balancer (ALB). For about six weeks, roughly 0.3% of requests returned 502 Bad Gateway. Aggregate dashboards looked healthy, but we were burning error budget against a 99.9% SLO, and support had around 20 tickets a week about failed webhook deliveries.</p>
+            <p><strong>Task.</strong> Two engineers had closed the issue as "transient network errors". I was not on-call that month, but I asked to own the investigation because the tickets kept coming.</p>
+            <p><strong>Action.</strong> Instead of the dashboards, I queried the ALB access logs with Athena. The 502s had a target status code of "-" (the target sent no response) and a target processing time of -1, which AWS documents as the load balancer failing to dispatch the request, for example because the target closed the connection. They were spread evenly across hosts and did not follow deploys or CPU, which pointed at connection handling rather than application errors. So I compared timeouts: the ALB idle timeout was the default 60 seconds, while our Node.js services used the HTTP server's default keep-alive timeout of 5 seconds. The backend was closing idle connections that the load balancer still treated as reusable, and a request sent at that moment failed. To prove it, I ran a staging load test with 5 to 6 second pauses between requests, and the 502 rate rose to about 2%. The fix was one setting: a server keep-alive timeout of 65 seconds, above the load balancer's 60. I put it in our shared service template so all 14 Node.js services got it.</p>
+            <p><strong>Result.</strong> The 502 rate dropped from about 0.3% to a handful a day, and webhook-failure tickets went from around 20 a week to zero or one. I added a line to our production readiness review: the application's idle timeout must be longer than the load balancer's.</p>
+            <p><strong>Learning.</strong> I would go to raw request logs on day one. The access log answered in an hour what six weeks of averaged dashboards had hidden.</p>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>It shows skepticism when the dashboards and the customer reports disagreed, which is the heart of digging deep.</li>
+            <li>Each step narrows the cause with evidence, and the hypothesis is proven with a reproduction before the fix.</li>
+            <li>The fix is general (the shared template and a review check), not a patch on one service.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"Why not lower the ALB idle timeout instead?"</strong> Say that it would also work, but long-running requests and uploads need the longer timeout, and AWS recommends the application's timeout be the larger one.</li>
+            <li><strong>"What does the -1 processing time mean exactly?"</strong> Explain that the load balancer could not dispatch the request to the target, for example because the target closed the connection first.</li>
+            <li><strong>"How did you query the logs?"</strong> Describe the Athena table over the S3 log bucket and the filter on status 502 grouped by target and time.</li>
+            <li><strong>"Why did two engineers miss it?"</strong> Say without blame that the rate was low and averaged away; the real fix was better visibility, such as an alert on 502s with no target response.</li>
+        </ul>
+
+        <h3 id="example-disagree-and-commit">(c) Disagreeing with a release during a change freeze</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Have Backbone; Disagree and Commit</span> <span class="tag tag-blue">Earn Trust</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Two weeks into our year-end change freeze, which protects peak retail traffic, the product team asked for an exception to release a new promotions engine because a marketing campaign was already scheduled.</p>
+            <p><strong>Task.</strong> I was the SRE on the change review board, and my role was to give the risk view.</p>
+            <p><strong>Action.</strong> I disagreed with releasing as planned, and I wanted the case to rest on data rather than on the freeze rule. I gathered four facts: the release changed the pricing path; it included a database schema migration whose rollback took about 40 minutes; the last two releases of this service had both been rolled back; and traffic was running at three times normal. I wrote a one-page risk note with three alternatives: ship the code dark behind a feature flag, split the migration so the first step only added columns, or move the campaign by five days. I talked it through with the product director before the review so the meeting held no surprises. The director decided the campaign was worth the risk and approved the release. I committed fully. I asked for three conditions, all accepted: release at 06:00 when traffic is lowest, a canary at 5% for one hour with automatic rollback on error rate, and the additive-only migration. I staffed the release myself and wrote the rollback runbook the night before.</p>
+            <p><strong>Result.</strong> The canary caught a 2% error rate on one promotion type at 5% of traffic and rolled back automatically. The developers fixed it in three hours, and the second attempt was clean. The campaign launched on time with no customer-facing incident during the freeze. My exception template (risk, rollback time, canary plan) became our standard and was used for six exceptions the next season.</p>
+            <p><strong>Learning.</strong> I raised the risk only two days before the review. Next time I would join planning as soon as a freeze-period release is proposed; with more time, the dark launch would likely have been the choice.</p>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>The disagreement is respectful, specific and backed by data, and it offers alternatives instead of only saying no.</li>
+            <li>Commitment is visible in action (staffing the release, writing the runbook), not just stated.</li>
+            <li>The candidate does not claim to have been right: the safeguards made the decision safe, and the story credits the director's call. See <a href="../devops/sre.html#change-management">change management</a>.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"What if the director had refused your conditions?"</strong> Say you would escalate the specific risk once, in writing, and then support the decision.</li>
+            <li><strong>"Were you frustrated?"</strong> Be honest, briefly, then explain why the business reason was legitimate.</li>
+            <li><strong>"When would you not commit?"</strong> Name the line: a legal, safety or security problem you would escalate rather than accept.</li>
+            <li><strong>"How did the relationship with the product team end up?"</strong> Give evidence, such as being invited to their next planning session.</li>
+        </ul>
+
+        <h3 id="example-production-mistake">(d) A production mistake and the safeguard you built</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Earn Trust</span> <span class="tag tag-blue">Ownership</span> <span class="tag tag-blue">Insist on the Highest Standards</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Last year I was cleaning up unused security group rules in our production AWS account with Terraform, a task I had taken on to reduce our attack surface.</p>
+            <p><strong>Task.</strong> The cleanup was mine end to end, so when it caused an outage, restoring service and preventing a repeat were mine too.</p>
+            <p><strong>Action.</strong> The plan showed 14 rules to remove. It matched the list I expected, so I applied it after a quick read, without my usual staging run, because it was "just deletes". One rule allowed the application tier to reach our Redis cache. I had mistaken the security group it referenced for one from a deleted environment. The application fell back to the database, p99 latency went from 120 milliseconds to 2.4 seconds, and database CPU hit 95%. The latency alarm fired three minutes after my apply. Because of the timing I suspected my change at once and said so in the incident channel, which saved the responders from searching elsewhere. I reverted the commit and re-applied, and latency recovered six minutes later. I wrote the blameless postmortem and named my change plainly. The causes were a review done only by me, rules with no recorded purpose, and no automated check on deletes. I then built three safeguards: CI now posts the plan to the pull request and a policy check requires a second approver for any security group rule deletion in production; a lint rule requires a description on every rule; and cleanups follow a "tag, watch flow logs for 14 days, then delete" process.</p>
+            <p><strong>Result.</strong> Checkout was degraded for about 12 minutes and roughly 4% of requests timed out, with no data loss. In the ten months since, the deletion check has flagged seven changes for second review, and two of them would have removed rules that were still in use.</p>
+            <p><strong>Learning.</strong> I now treat cleanup changes as seriously as feature changes. A change that removes things can break production just as badly as one that adds them.</p>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>The mistake is real and plainly owned, including the shortcut that caused it.</li>
+            <li>The candidate raised their hand early, which shortened the incident: honesty with a measurable benefit.</li>
+            <li>The safeguards are systemic and proven (seven flags, two real catches), so it does not rely on "I will be more careful". See <a href="../devops/sre.html#blameless-postmortems">blameless postmortems</a> and the <a href="../devops/sre.html#postmortem-template">postmortem template</a>.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"How did your manager react?"</strong> Describe the response factually, and that the postmortem focused on the system.</li>
+            <li><strong>"Why did the app fall back to the database instead of failing?"</strong> Explain the cache-aside design and that it hid the problem as latency instead of errors.</li>
+            <li><strong>"Did the extra approval slow the team down?"</strong> Give the cost: only seven changes needed it in ten months, and a second review takes minutes, so the delay is small.</li>
+            <li><strong>"What is your biggest weakness?"</strong> This story can answer it: the habit of skipping steps on "small" changes, and the check you now run on yourself.</li>
+        </ul>
+
+        <h3 id="example-cost-reduction">(e) A cost reduction with measured savings</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Frugality</span> <span class="tag tag-blue">Dive Deep</span> <span class="tag tag-blue">Deliver Results</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Our CloudWatch Logs bill for three Kubernetes clusters had grown about 8% a month to roughly $38,000 a month. Finance asked every team to cut 15% of cloud spend within a quarter.</p>
+            <p><strong>Task.</strong> I volunteered for the observability line, the second-largest item, with a constraint I set myself: no alert or investigation capability could be lost.</p>
+            <p><strong>Action.</strong> First I measured. Breaking ingestion down by log group showed that three services produced 61% of the volume, mostly DEBUG logging left on in production and access logs for health checks. Before changing anything, I listed every metric filter, alarm and saved query that read those logs, so I would know what had to keep working. Then I worked with the three owning teams: production log level moved to INFO with a runtime switch for debugging, and the log collector (Fluent Bit) dropped health-check access lines before they left the node. I set retention that had been "never expire" to 30 days for application logs and kept audit logs for a year, exporting older ones to S3. Two high-volume groups that we read only during investigations moved to the Infrequent Access log class, which costs less to ingest. I rolled out one service at a time and checked its alarms after each step.</p>
+            <p><strong>Result.</strong> Ingestion fell about 55%. Over the next two billing cycles, measured in Cost Explorer, the bill dropped from about $38,000 to about $17,000 a month, saving roughly $250,000 a year and covering more than our team's whole 15% target. No alarm was lost, and one dashboard needed a new query. I added a monthly per-service log-volume report so growth would be visible early.</p>
+            <p><strong>Learning.</strong> Three months later one service's volume crept back up until the report flagged it. I would set per-team log budgets with alerts from the start, rather than rely on a cleanup.</p>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>It starts with measurement and names the protection against false savings (the inventory of alarms and queries).</li>
+            <li>The savings are measured from billing data over two cycles, not estimated from a spreadsheet.</li>
+            <li>It shows influence: three other teams changed their logging.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"How did you get the other teams to change?"</strong> Show each team its own cost and offer the runtime switch so they lost no debugging ability.</li>
+            <li><strong>"What did you not cut, and why?"</strong> Name audit logs and security logs, kept for compliance and investigations.</li>
+            <li><strong>"What is the trade-off of the Infrequent Access class?"</strong> Say that it supports fewer features than the standard class, so you used it only for logs nobody alerts on.</li>
+            <li><strong>"How do you know the savings were yours, not lower traffic?"</strong> Compare bytes ingested per request before and after, not only the total.</li>
+        </ul>
+
+        <h3 id="example-ai-assistant">(f) Using an AI assistant safely</h3>
+
+        <p><span class="tag tag-orange">Example to adapt</span> <span class="tag tag-blue">Insist on the Highest Standards</span> <span class="tag tag-blue">Ownership</span> <span class="tag tag-blue">GenAI fluency</span></p>
+
+        <div class="card">
+            <p><strong>Situation.</strong> Six months ago our team started using an AI coding assistant for Terraform. I needed an IAM role for a new Lambda function that reads report files from one S3 bucket and writes results to one DynamoDB table.</p>
+            <p><strong>Task.</strong> I wanted the role shipped the same day and as narrow as the function needed.</p>
+            <p><strong>Action.</strong> The assistant drafted the role in seconds, and it looked tidy. Reading it line by line, I found it granted <code>s3:*</code> on every bucket and <code>dynamodb:*</code> on every table: delete and policy-change rights the function never needed. I rewrote it to allow only <code>s3:GetObject</code> on that bucket's objects and <code>PutItem</code> and <code>UpdateItem</code> on that table, ran IAM Access Analyzer policy validation, and tested in staging. Then I searched two months of merged AI-assisted Terraform and found three more policies with wildcard actions, one in production. That role's last-accessed data showed it had only used read actions, so I narrowed it and confirmed nothing broke. To make this systematic, I added a CI step with an infrastructure-as-code scanner that fails on wildcard actions over all resources, and wrote a one-page team guideline: AI output is reviewed like code from a new contributor, the person who merges it is accountable, no secrets or customer data go into prompts, and IAM changes always get a second reviewer.</p>
+            <p><strong>Result.</strong> In the next quarter, the CI check stopped nine over-broad policies before human review, about one in five IAM changes. With the assistant drafting and the checks catching mistakes, writing a new role went from about an hour to about 20 minutes, review included.</p>
+            <p><strong>Learning.</strong> Asking the assistant for least privilege helps, but it is not a control. The check has to live in the pipeline, not in people's memory.</p>
+        </div>
+
+        <p>The policy after review, for reference:</p>
+
+        <div class="code-block">
+            <div class="code-header"><span class="filename">report-reader-policy.json</span><span class="tag tag-orange">IAM</span></div>
+<pre>
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadReportObjects",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::example-reports-bucket/*"
+    },
+    {
+      "Sid": "WriteResults",
+      "Effect": "Allow",
+      "Action": ["dynamodb:PutItem", "dynamodb:UpdateItem"],
+      "Resource": "arn:aws:dynamodb:us-east-1:111122223333:table/report-results"
+    }
+  ]
+}
+</pre>
+        </div>
+
+        <h4>Why it works</h4>
+        <ul>
+            <li>It shows the four parts of GenAI fluency: choosing a good use, checking the output, protecting data, and keeping a named person accountable.</li>
+            <li>The candidate went from one catch to a search for the same mistake elsewhere, then to a control that does not depend on people.</li>
+            <li>It reports both sides: speed gained and risk contained. See also <a href="../devops/sre.html#ai-on-call">AI in on-call</a>.</li>
+        </ul>
+
+        <h4>Follow-ups to expect</h4>
+        <ul>
+            <li><strong>"Would you let an AI tool apply changes to production?"</strong> Say not without a human approval step and the same checks as any change, and explain why.</li>
+            <li><strong>"Where does AI help you most, and where not?"</strong> Give concrete cases: drafting boilerplate and queries helps; security-sensitive logic and unfamiliar systems need extra review.</li>
+            <li><strong>"How do you stop sensitive data reaching the tool?"</strong> Mention the approved tool list, the no-secrets rule, and redacting logs before pasting them.</li>
+            <li><strong>"Why did the production policy exist in the first place?"</strong> Say the reviewer trusted output that looked tidy, which is why the fix was a pipeline check rather than a reminder.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 7. Handling follow-ups -->
+        <!-- ============================================ -->
+        <h2 id="handling-follow-ups">7. Handling Follow-ups</h2>
+
+        <h3 id="common-probes">The common probes</h3>
+
+        <table>
+            <tr><th>Probe</th><th>What they are checking</th><th>How to answer</th></tr>
+            <tr><td>"What did you do, specifically?"</td><td>Ownership; whether the story is yours</td><td>Two or three actions with verbs, and who did the rest, by role</td></tr>
+            <tr><td>"Why that option?"</td><td>Judgment</td><td>The alternatives, what you knew then, the trade-off you accepted</td></tr>
+            <tr><td>"What data did you have?"</td><td>Depth</td><td>The exact graph, log field or number, and what it showed</td></tr>
+            <tr><td>"Who disagreed?"</td><td>Collaboration</td><td>The person by role, their reason (stated fairly), how it was settled</td></tr>
+            <tr><td>"How do you know it worked?"</td><td>Results</td><td>The measurement, its source and the time window</td></tr>
+            <tr><td>"What happened after?"</td><td>Durability</td><td>Whether the fix held, what you followed up on</td></tr>
+            <tr><td>"What would you do differently?"</td><td>Learning</td><td>One concrete change, ideally one you have since made</td></tr>
+            <tr><td>"What was the hardest part?"</td><td>Self-awareness</td><td>A real difficulty, not "nothing, it went smoothly"</td></tr>
+            <tr><td>"How big was this?"</td><td>Scope and level</td><td>Users, services, money, team size, number of teams involved</td></tr>
+        </table>
+
+        <h3 id="no-example">When you have no example</h3>
+
+        <ul>
+            <li><strong>Say so, briefly.</strong> "I haven't managed a performance problem directly."</li>
+            <li><strong>Offer the nearest real one.</strong> "The closest is when I mentored an engineer who was struggling with on-call. Would that be useful?" Let the interviewer decide.</li>
+            <li><strong>Never invent.</strong> Made-up stories fall apart under follow-ups, and a caught fabrication ends the loop. An honest gap on one competency is survivable.</li>
+            <li><strong>If you have nothing close</strong>, say how you would approach it and why, and label it as hypothetical.</li>
+        </ul>
+
+        <h3 id="hypothetical-questions">"What would you do if...?" questions</h3>
+
+        <ul>
+            <li>Answer the hypothetical directly, in steps: first, then, and what would change your plan.</li>
+            <li>Then anchor it in experience: "When something similar happened last year, I..." A real example is stronger evidence than a plan.</li>
+            <li>Ask a clarifying question if the scenario is vague: "Is this a customer-facing service? Is there a rollback path?"</li>
+            <li>For incident hypotheticals, show the order: mitigate, communicate, investigate, prevent.</li>
+        </ul>
+
+        <h3 id="being-interrupted">Being interrupted</h3>
+
+        <ul>
+            <li>An interruption usually means the interviewer has enough on one part and wants another, or the time is short. It is rarely a bad sign.</li>
+            <li>Stop at once and answer the new question. Do not finish your sentence or circle back to your prepared order.</li>
+            <li>If they cut you off during setup, your setup was too long: jump straight to your actions in the next answer.</li>
+            <li>If you lose track, ask: "Would you like me to continue with what happened next, or go deeper here?"</li>
+        </ul>
+
+        <h3 id="conflict-and-failure-questions">Questions about conflict or failure</h3>
+
+        <ul>
+            <li><strong>Conflict:</strong> pick a disagreement about work (a design, a timeline, a risk), not a personality clash; describe the other view fairly and show how it was settled (data, compromise, a clean escalation, or disagree and commit).</li>
+            <li><strong>Failure:</strong> pick one that mattered and was at least partly your fault, and spend most of the time on what you changed (see Q3 and Q5).</li>
+            <li><strong>Avoid</strong> stories that end with the other person proven wrong, and failures that were really someone else's.</li>
+        </ul>
+
+        <!-- ============================================ -->
+        <!-- 8. Mistakes that cost offers -->
+        <!-- ============================================ -->
+        <h2 id="mistakes-that-cost-offers">8. Mistakes That Cost Offers</h2>
+
+        <table>
+            <tr><th>Mistake</th><th>Why it costs you</th><th>Fix</th></tr>
+            <tr><td>Blaming others</td><td>Signals poor collaboration and low ownership</td><td>Describe the system that allowed the problem, and your part in it</td></tr>
+            <tr><td>"We" with no "I"</td><td>Nothing for the interviewer to rate under your name</td><td>"We" for context, "I" for every action</td></tr>
+            <tr><td>No result or no numbers</td><td>The story has no proof it mattered</td><td>End with one or two measured outcomes and how you measured them</td></tr>
+            <tr><td>No tension</td><td>A smooth project shows no judgment</td><td>Pick stories with a deadline, trade-off, disagreement or surprise</td></tr>
+            <tr><td>Long setup</td><td>Uses the time meant for your actions; invites interruption</td><td>Situation and task in under 30 seconds</td></tr>
+            <tr><td>Old stories</td><td>Suggests you have not grown, or not done much recently</td><td>Mostly the last 3 years; explain why an older one is the best example</td></tr>
+            <tr><td>Inflated scope</td><td>Follow-ups expose it and it undermines every other story</td><td>Describe your real part; real scope at your level is enough</td></tr>
+            <tr><td>Confidential details or customer names</td><td>Shows poor judgment about information you will be trusted with</td><td>"A large financial-services customer", "an internal billing service"</td></tr>
+            <tr><td>Negativity about past employers</td><td>Interviewers wonder how you will talk about them</td><td>State facts neutrally and say what you are moving towards</td></tr>
+            <tr><td>Over-rehearsed delivery</td><td>Sounds like a script; breaks badly under follow-up</td><td>Practice from bullet notes, never memorize sentences</td></tr>
+            <tr><td>One story for everything</td><td>Thin evidence, and the debrief sees the repetition</td><td>A bank of 8 to 12 stories with a matrix (section 3)</td></tr>
+            <tr><td>A "weakness" that is a boast</td><td>"I work too hard" reads as evasive</td><td>A real weakness, its cost, and what you do about it now</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 9. Senior and manager variants -->
+        <!-- ============================================ -->
+        <h2 id="senior-and-manager-variants">9. Senior and Manager Variants</h2>
+
+        <p>The questions often sound the same at every level. What changes is the scope of the story the interviewer expects and what you are expected to have influenced.</p>
+
+        <div class="grid-2">
+            <div class="card card-info">
+                <h3 id="senior-ic-variant" class="heading-sm">Senior individual contributors</h3>
+                <ul>
+                    <li><strong>Influence across teams:</strong> changes you drove in teams you did not belong to.</li>
+                    <li><strong>Technical direction:</strong> a design or platform choice you set, the alternatives, and how it held up a year later.</li>
+                    <li><strong>Raising operational standards:</strong> readiness reviews, SLO practice, postmortem quality, on-call health across an organization.</li>
+                    <li><strong>Mentoring:</strong> engineers you grew, and evidence they grew (their first incident command, a promotion).</li>
+                    <li><strong>Ambiguity at a larger scale:</strong> problems with no owner and no clear answer, where you defined the problem as well as solving it.</li>
+                </ul>
+            </div>
+            <div class="card card-info">
+                <h3 id="manager-variant" class="heading-sm">Managers</h3>
+                <ul>
+                    <li><strong>Hiring:</strong> how you define the bar, a hire you got wrong, how you sell the role.</li>
+                    <li><strong>Performance problems:</strong> the conversation, the plan, the outcome either way, and how you kept it fair.</li>
+                    <li><strong>Developing people:</strong> career growth for specific people, including someone who left for a better role.</li>
+                    <li><strong>Team health:</strong> on-call load, burnout, psychological safety in postmortems.</li>
+                    <li><strong>Prioritization and protecting focus:</strong> what you said no to, how you shielded the team from churn, how reliability work got roadmap time.</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 id="ic-vs-manager-table">Same theme, different focus</h3>
+
+        <table>
+            <tr><th>Theme</th><th>IC answer focus</th><th>Manager answer focus</th></tr>
+            <tr><td>Incident</td><td>Your commands, your debugging, your call on rollback</td><td>How you built the incident process, staffed it and supported the people in it</td></tr>
+            <tr><td>Disagreement</td><td>A technical disagreement settled with data</td><td>A conflict between teams or with leadership about priorities or headcount</td></tr>
+            <tr><td>Failure</td><td>A change you made that broke something</td><td>A team outcome you owned: a missed goal, a bad hire, a burned-out engineer</td></tr>
+            <tr><td>Raising the bar</td><td>A check, review or standard you introduced</td><td>A standard you made the team's habit, and how you held people to it</td></tr>
+            <tr><td>Developing others</td><td>Mentoring and pairing</td><td>Growth plans, promotions, and coaching through a performance problem</td></tr>
+            <tr><td>Prioritization</td><td>Ordering your own work and toil against projects</td><td>Setting the team's roadmap, saying no to stakeholders, funding reliability work</td></tr>
+            <tr><td>On-call health</td><td>Cutting noisy alerts you owned</td><td>Rotation design, compensation, load targets and follow-up time</td></tr>
+            <tr><td>Delivery</td><td>A hard project you shipped</td><td>A portfolio you delivered through others, with trade-offs you negotiated</td></tr>
+        </table>
+
+        <!-- ============================================ -->
+        <!-- 10. Preparation plan -->
+        <!-- ============================================ -->
+        <h2 id="preparation-plan">10. Preparation Plan</h2>
+
+        <h3 id="two-week-plan">A two-week plan</h3>
+
+        <table>
+            <tr><th>Days</th><th>Focus</th><th>Output</th></tr>
+            <tr><td>1 to 2</td><td>List 20 candidate stories from the last 3 years: incidents, projects, conflicts, mistakes, people you helped</td><td>A long list with a one-line summary each</td></tr>
+            <tr><td>3 to 4</td><td>Pick 10 and write each in the STAR-L skeleton as bullets; gather the real numbers</td><td>10 story sheets with fact lists</td></tr>
+            <tr><td>5</td><td>Build the story matrix for your target company; find the gaps</td><td>A matrix with at least two stories per column</td></tr>
+            <tr><td>6 to 7</td><td>Say every story aloud and time it; cut the setup until each first pass is about 2 minutes</td><td>Timed stories</td></tr>
+            <tr><td>8</td><td>Write three follow-up layers for each story (section 7)</td><td>Follow-up notes</td></tr>
+            <tr><td>9</td><td>First mock with a peer who will interrupt and probe</td><td>A list of weak spots</td></tr>
+            <tr><td>10</td><td>Read the company's values or principles and its values-round guide; prepare your questions</td><td>Company notes; 6 to 8 questions to ask</td></tr>
+            <tr><td>11</td><td>Record yourself answering three random questions; review</td><td>Fixes to pace, filler words and "we"</td></tr>
+            <tr><td>12</td><td>Second mock, harder: hypotheticals, failure, conflict, interruptions</td><td>Final story changes</td></tr>
+            <tr><td>13</td><td>Adjust stories to the level (section 9); balance with technical prep</td><td>Level-appropriate versions</td></tr>
+            <tr><td>14</td><td>Light review of summaries only; logistics; rest</td><td>Night-before checklist done</td></tr>
+        </table>
+
+        <p>Behavioral preparation sits alongside the technical rounds: see <a href="interview-prep.html#mock-system-design">mock system design</a> and <a href="coding-sizing.html">Coding &amp; Sizing Rounds</a> for those.</p>
+
+        <h3 id="mock-practice">Mock practice</h3>
+
+        <ul>
+            <li>Practice with someone who will interrupt and ask "what did you do?" and "how do you know?". A listener who only nods teaches you little.</li>
+            <li>Give them the competency list and let them pick questions you have not seen.</li>
+            <li>Ask for notes on three things: was your role clear, was there a number, and where did they get lost.</li>
+            <li>Do at least two mocks a few days apart.</li>
+        </ul>
+
+        <h3 id="recording-yourself">Recording yourself</h3>
+
+        <ul>
+            <li>Record three answers on video. Watch once for content and once with the sound off for body language.</li>
+            <li>Count the "we"s in your actions, the seconds before your first action, and the jargon only your current team would know.</li>
+            <li>Check that each answer ends on a result or learning, not "...so yeah".</li>
+        </ul>
+
+        <h3 id="night-before-checklist">Night-before checklist</h3>
+
+        <ul>
+            <li>One-line summaries of all your stories on a single page; read them, do not rehearse full answers.</li>
+            <li>The key numbers for each story, so they are identical in every round.</li>
+            <li>The company's values or principles and which stories you will lead with for each.</li>
+            <li>Your questions for each interviewer, at least two per round.</li>
+            <li>A short, neutral answer to "why are you leaving?" and "why this role?".</li>
+            <li>Logistics: interview links tested, camera and microphone working, water, a quiet room, the schedule with names.</li>
+            <li>Sleep. A rested two-minute answer beats a tired five-minute one.</li>
+        </ul>
+
+        <h3 id="questions-to-ask-interviewers">Good questions to ask SRE interviewers</h3>
+
+        <ul>
+            <li>What does a typical on-call week look like: how many pages, how many after hours, and how is follow-up time protected? (Compare with <a href="../devops/sre.html#on-call-best-practices">on-call best practices</a>.)</li>
+            <li>What happens when a service runs out of its error budget? Has that policy been used in the last year?</li>
+            <li>Can you walk me through a recent postmortem and what changed because of it?</li>
+            <li>How would you measure success for this role at six months?</li>
+            <li>How is operational ownership split between SRE and the product development teams?</li>
+            <li>Roughly how much of the team's time goes to toil versus project work, and how is that tracked?</li>
+            <li>How are production changes reviewed and rolled out, and what does a rollback look like?</li>
+            <li>What is the biggest reliability risk on the roadmap this year?</li>
+        </ul>
+
+        <p>For TSE roles, also ask how escalations to engineering work and how support feedback reaches the product roadmap.</p>
+
+        <!-- ============================================ -->
+        <!-- 11. Interview questions -->
+        <!-- ============================================ -->
+        <h2 id="interview-questions">11. Interview Questions</h2>
+
+        <p>Questions candidates often ask about the behavioral round itself.</p>
+
+        <div class="qa">
+            <div class="q">Q1: How long should a behavioral answer be?</div>
+            <div class="a"><p>About 2 minutes for the first pass (roughly 250 to 350 spoken words), then stop and let the interviewer probe; with follow-ups a question takes 6 to 12 minutes. Under a minute gives too little to rate, and over 4 minutes eats into time meant for other competencies. Spend most of it on your actions.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q2: Can I use the same story for two different questions?</div>
+            <div class="a"><p>Across different rounds, occasionally, if you tell it from a different angle (the cost story as Frugality with one interviewer, as Dive Deep with another). Within one round, avoid it: the interviewer needs separate evidence for each competency. Because the debrief reads all the notes side by side, a bank of 8 to 12 stories that lets you give each interviewer fresh material is the safer plan.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q3: What if I don't have a failure story?</div>
+            <div class="a"><p>Everyone who has worked in operations for a few years has one; most people dismiss theirs as too small. Look at changes that needed a rollback, alerts that misfired, estimates you missed, a handoff that went badly. Pick one where you were genuinely at fault and something real was at stake, own it in one sentence, and spend most of the answer on what you built or changed afterwards. "I can't think of one" reads as low self-awareness.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q4: My best work was a team effort. How do I talk about it without just saying "we"?</div>
+            <div class="a"><p>Use "we" for the team's goal and context and "I" for each action you took, and name others by role so your part stands out without taking theirs (section 2). If you led, say what leading meant: assigning roles, ordering the work, making the call. If your honest part was small, choose a story where it was larger.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q5: Should I talk about an incident I caused?</div>
+            <div class="a"><p>Yes, it is one of the strongest stories you can tell. State plainly what you did wrong, show that you raised it quickly, and spend most of the time on the systemic safeguard you built (a pipeline check, a review rule, a safer default) and evidence it has worked since. Do not minimize the impact or shift blame. Example (d) in section 6 shows the shape.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q6: How should I handle hypothetical "what would you do" questions?</div>
+            <div class="a"><p>Answer directly in steps (for an incident: mitigate, communicate, investigate, prevent), say what information would change your plan, and ask a clarifying question if the scenario is vague. Then, if you can, add a real example: "Something similar happened last year, and here is what I did." Real past behavior is the evidence most interviewers are trying to get to, so a hypothetical answer backed by a story scores higher.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q7: The interviewer keeps interrupting me. Is that a bad sign?</div>
+            <div class="a"><p>Usually not. It most often means they have what they need on one part, want a detail elsewhere, or are watching the clock so they can cover all their competencies. Stop at once, answer the new question, and do not return to your prepared order. If they interrupt during the setup, shorten the setup for your remaining answers and get to your actions sooner.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q8: How do I tell which principle or competency a question is testing?</div>
+            <div class="a"><p>Listen for the tension in the question: moving fast with incomplete information points to bias for action or judgment; disagreeing points to backbone; a metric that did not match what customers said points to digging deep. If you cannot tell, ask: "Are you more interested in the technical decision or how I handled the people involved?" Then pick the story where that theme is the main point.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q9: How do I answer questions about using generative AI tools at work?</div>
+            <div class="a"><p>Interviewers are checking judgment, not enthusiasm. Use a real example that shows four things: you chose a task where the tool helps (drafting, summarizing, searching), you verified the output (review, tests, a scanner), you protected sensitive data (no secrets or customer data in prompts, approved tools only), and a named person stayed accountable for what shipped. Mention a limit you found and the check you added, as in example (f) in section 6.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q10: How far back can my stories go?</div>
+            <div class="a"><p>Aim for most stories from the last 3 years, because they match your current level and you remember the details. An older story is fine when it is clearly your best example of something (a major outage you led, a rare situation), but say why you chose it. If several of your stories are five or more years old, interviewers may wonder what you have done recently, so refresh the bank first.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q11: How do I explain why I am leaving my current job?</div>
+            <div class="a"><p>Keep it short, true and forward-looking: what you want more of and why this role offers it ("I want to work on reliability at larger scale", "I want to move from support into SRE"). Avoid criticizing your employer, manager or team, even if the reason is unpleasant; state facts neutrally if you must ("my team was reorganized"). Two or three sentences, then move on to why this company.</p></div>
+        </div>
+
+        <div class="qa">
+            <div class="q">Q12: Two interviewers ask me almost the same question. Should I give the same answer?</div>
+            <div class="a"><p>Prefer a different story: the second interviewer is probably covering another competency, and the debrief sees both sets of notes. If you have no other good example, say so ("I mentioned this to your colleague; I will focus on a different part") and tell it from the new angle. Never change the facts or numbers between tellings.</p></div>
+        </div>
+
+        <!-- Footer -->
+        <div id="footer"></div>
+
+    </div>
+
+</body>
+</html>
